@@ -1,0 +1,255 @@
+# Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 6.
+- name: Accommodation Supplement caps by area and applicant category in 2023
+  period: "2023-04-01"
+  input: &cap_inputs
+    accommodation_supplement_area: [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]
+    accommodation_supplement_is_partnered: [false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true]
+    accommodation_supplement_dependent_children: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]
+    accommodation_supplement_is_homeowner: [false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true]
+    accommodation_supplement_weekly_costs: [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400]
+  output: &cap_outputs
+    accommodation_supplement_weekly_rate_before_abatement: [165, 235, 235, 305, 105, 155, 155, 220, 80, 105, 105, 160, 70, 80, 80, 120]
+
+- name: Accommodation Supplement caps in 2024
+  period: "2024-04-01"
+  input: *cap_inputs
+  output: *cap_outputs
+
+- name: Accommodation Supplement caps in 2025
+  period: "2025-04-01"
+  input: *cap_inputs
+  output: *cap_outputs
+
+- name: Accommodation Supplement caps in 2026
+  period: "2026-04-01"
+  input: *cap_inputs
+  output: *cap_outputs
+
+# Schedule 4, Part 7, clauses 1 to 6. A base rate of $400 gives entry
+# thresholds of $100 for rent or board and $120 for homeowner costs.
+- name: Accommodation Supplement shares and thresholds by tenure
+  period: "2026-04-01"
+  input:
+    accommodation_supplement_area: [1, 1, 1, 1, 1, 1, 0]
+    accommodation_supplement_is_homeowner: [false, false, false, true, true, true, false]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 400, 400, 400, 400]
+    accommodation_supplement_weekly_costs: [90, 100, 180.25, 110, 120, 180, 180]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [0, 0, 56.175, 0, 0, 42, 0]
+
+# Schedule 4, Part 7, clauses 1 to 3, 6A and 7.
+- name: Accommodation Supplement caps for sole parents, community spouses and excluded children
+  period: "2026-04-01"
+  input:
+    accommodation_supplement_area: [1, 1, 1, 1]
+    accommodation_supplement_is_partnered: [false, true, true, false]
+    accommodation_supplement_is_community_spouse: [false, true, true, false]
+    accommodation_supplement_dependent_children: [2, 0, 1, 1]
+    accommodation_supplement_excluded_children: [0, 0, 0, 1]
+    accommodation_supplement_weekly_costs: [1000, 1000, 1000, 1000]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 400]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [305, 165, 235, 165]
+
+# Clauses 1 and 4: a couple with any dependent child gets the largest cap in
+# each area. With $1,000 costs and a $400 base rate every cap binds.
+- name: Accommodation Supplement caps for couples with two or more children
+  period: "2024-04-01"
+  input:
+    accommodation_supplement_area: [1, 2, 3, 4, 1]
+    accommodation_supplement_is_partnered: [true, true, true, true, true]
+    accommodation_supplement_dependent_children: [2, 2, 2, 2, 3]
+    accommodation_supplement_is_homeowner: [false, false, false, false, true]
+    accommodation_supplement_weekly_costs: [1000, 1000, 1000, 1000, 1000]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 400, 400]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [305, 220, 160, 120, 305]
+
+# Clause 7 removes children covered by an orphan's or unsupported child's
+# benefit before the cap is chosen. A sole parent with 2 children, 1 excluded,
+# has 1 counted child (clause 2: 235). A couple whose only child is excluded
+# has none (clause 2: 235). Clause 6A rates a community spouse with 2 children
+# as a sole parent with 2, as a renter or a homeowner (clauses 1 and 4: 305).
+# More excluded children than dependent children leave no counted child
+# (single 165, couple 235).
+- name: Accommodation Supplement caps at the larger-family boundary
+  period: "2026-04-01"
+  input:
+    accommodation_supplement_area: [1, 1, 1, 1, 1, 1]
+    accommodation_supplement_is_partnered: [false, true, true, true, false, true]
+    accommodation_supplement_is_community_spouse: [false, false, true, true, false, false]
+    accommodation_supplement_dependent_children: [2, 1, 2, 2, 0, 1]
+    accommodation_supplement_excluded_children: [1, 1, 0, 0, 1, 2]
+    accommodation_supplement_is_homeowner: [false, false, false, true, false, false]
+    accommodation_supplement_weekly_costs: [1000, 1000, 1000, 1000, 1000, 1000]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 400, 400, 400]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [235, 235, 305, 305, 165, 235]
+
+# Clause 7 in the 2024 version: a couple with 2 children, 1 excluded, still has
+# a counted child (clause 1: 220 in Area 2). A couple whose only child is
+# excluded gets the couple cap (clauses 2 and 5: 155).
+- name: Accommodation Supplement caps for couples with excluded children in 2024
+  period: "2024-04-01"
+  input:
+    accommodation_supplement_area: [2, 2, 2]
+    accommodation_supplement_is_partnered: [true, true, true]
+    accommodation_supplement_dependent_children: [2, 1, 1]
+    accommodation_supplement_excluded_children: [1, 1, 1]
+    accommodation_supplement_is_homeowner: [false, false, true]
+    accommodation_supplement_weekly_costs: [1000, 1000, 1000]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [220, 155, 155]
+
+# Below the cap: 70% of costs above 25% (rent) or 30% (homeowner) of the base
+# rate. 0.7 x (250 - 75) = 122.5 and 0.7 x (250 - 90) = 112 under the Area 1
+# single cap of 165; 0.7 x (200 - 100) = 70 under the Area 3 couple cap of 105;
+# 0.7 x (250 - 120) = 91 under the Area 4 family cap of 120.
+- name: Accommodation Supplement rates below the cap by tenure in 2023
+  period: "2023-04-01"
+  input: &below_cap_inputs
+    accommodation_supplement_area: [1, 1, 3, 4]
+    accommodation_supplement_is_partnered: [false, false, true, true]
+    accommodation_supplement_dependent_children: [0, 0, 0, 1]
+    accommodation_supplement_is_homeowner: [false, true, false, true]
+    accommodation_supplement_weekly_costs: [250, 250, 200, 250]
+    accommodation_supplement_weekly_base_rate: [300, 300, 400, 400]
+  output: &below_cap_outputs
+    accommodation_supplement_weekly_rate_before_abatement: [122.5, 112, 70, 91]
+
+- name: Accommodation Supplement rates below the cap by tenure in 2025
+  period: "2025-04-01"
+  input: *below_cap_inputs
+  output: *below_cap_outputs
+
+# Gross equal to the cap: 0.7 x (200 - 100) = 70 (Area 4 single) and
+# 0.7 x (270 - 120) = 105 (Area 3 couple homeowner). Area 5 does not exist, so
+# the rate is 0. A base rate of exactly 0 gives an entry threshold of 0, so
+# 0.7 x 100 = 70 for a renter and a homeowner.
+- name: Accommodation Supplement rate at the cap, outside the areas and with a zero base rate
+  period: "2025-04-01"
+  input:
+    accommodation_supplement_area: [4, 3, 5, 1, 1]
+    accommodation_supplement_is_partnered: [false, true, false, false, false]
+    accommodation_supplement_is_homeowner: [false, true, false, false, true]
+    accommodation_supplement_weekly_costs: [200, 270, 1000, 100, 100]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 0, 0]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [70, 105, 0, 70, 70]
+
+# The Social Assistance Legislation (Accommodation Supplement and
+# Income-related Rent) Amendment Act 2025 changed which costs count from
+# 2 March 2026 but kept the caps, shares and cash asset limits. Costs are an
+# assessed input, so the same inputs give the same results on either side of
+# that date.
+- name: Accommodation Supplement on 1 March 2026
+  period: "2026-03-01"
+  input: &cost_base_inputs
+    accommodation_supplement_area: [2, 2, 1]
+    accommodation_supplement_dependent_children: [0, 0, 2]
+    accommodation_supplement_is_homeowner: [false, true, false]
+    accommodation_supplement_weekly_costs: [200, 200, 1000]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400]
+    accommodation_supplement_cash_assets: [8100, 8101, 16200]
+  output: &cost_base_outputs
+    accommodation_supplement_weekly_rate_before_abatement: [70, 56, 305]
+    accommodation_supplement_meets_cash_assets_test: [true, false, true]
+
+- name: Accommodation Supplement on 2 March 2026
+  period: "2026-03-02"
+  input: *cost_base_inputs
+  output: *cost_base_outputs
+
+# Social Security (Jobseeker Support and Accommodation Supplement) Amendment
+# Act 2026, sections 2(2) and 15: from 1 April 2027 the homeowner entry
+# threshold is 40% of the base rate, or 30% for a specified person. Rent and
+# board keep 25%. With a $400 base rate and $300 costs: renters get
+# 0.7 x 200 = 140; homeowners get 0.7 x 180 = 126 at 30% and 0.7 x 140 = 98
+# at 40%.
+- name: Accommodation Supplement by tenure and specified-person status on 31 March 2027
+  period: "2027-03-31"
+  input: &homeowner_2027_inputs
+    accommodation_supplement_area: [1, 1, 1, 1]
+    accommodation_supplement_is_homeowner: [false, false, true, true]
+    accommodation_supplement_is_specified_person: [false, true, false, true]
+    accommodation_supplement_weekly_costs: [300, 300, 300, 300]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 400]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [140, 140, 126, 126]
+
+- name: Accommodation Supplement by tenure and specified-person status on 1 April 2027
+  period: "2027-04-01"
+  input: *homeowner_2027_inputs
+  output: &homeowner_2027_outputs
+    accommodation_supplement_weekly_rate_before_abatement: [140, 140, 98, 126]
+
+- name: Accommodation Supplement by tenure and specified-person status in 2028
+  period: "2028-04-01"
+  input: *homeowner_2027_inputs
+  output: *homeowner_2027_outputs
+
+# Social Security Regulations 2018, regulation 15, and Social Security Act
+# 2018, section 69(2) to (2B). Assets are assessed amounts. A community spouse
+# is in a relationship, so the $16,200 limit applies with or without children.
+# Regulation 15 also counts a child covered by an orphan's or unsupported
+# child's benefit.
+- name: Accommodation Supplement cash assets limits and inclusive boundaries
+  period: "2023-04-01"
+  input: &asset_inputs
+    accommodation_supplement_is_partnered: [false, false, true, true, false, false, true, true, true, true, false]
+    accommodation_supplement_is_community_spouse: [false, false, false, false, false, false, true, true, true, true, false]
+    accommodation_supplement_dependent_children: [0, 0, 0, 0, 1, 1, 0, 0, 2, 2, 1]
+    accommodation_supplement_excluded_children: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    accommodation_supplement_cash_assets: [8100, 8101, 16200, 16201, 16200, 16201, 16200, 16201, 16200, 16201, 16200]
+  output: &asset_outputs
+    accommodation_supplement_meets_cash_assets_test: [true, false, true, false, true, false, true, false, true, false, true]
+
+- name: Accommodation Supplement cash assets limits in 2024
+  period: "2024-04-01"
+  input: *asset_inputs
+  output: *asset_outputs
+
+- name: Accommodation Supplement cash assets limits in 2025
+  period: "2025-04-01"
+  input: *asset_inputs
+  output: *asset_outputs
+
+- name: Accommodation Supplement cash assets limits in 2026
+  period: "2026-04-01"
+  input: *asset_inputs
+  output: *asset_outputs
+
+- name: Accommodation Supplement cash assets limits in 2027
+  period: "2027-04-01"
+  input: *asset_inputs
+  output: *asset_outputs
+
+- name: Accommodation Supplement needs assessed base rate and cash assets
+  period: "2026-04-01"
+  input:
+    accommodation_supplement_area: 1
+    accommodation_supplement_weekly_costs: 180
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: 0
+    accommodation_supplement_meets_cash_assets_test: false
+
+# Separate applicants at the same address have their own assessed costs.
+- name: Accommodation Supplement weekly rates for unrelated applicants sharing a household
+  period: "2027-03-31"
+  input:
+    people:
+      first:
+        accommodation_supplement_area: 2
+        accommodation_supplement_weekly_base_rate: 400
+        accommodation_supplement_weekly_costs: 200
+      second:
+        accommodation_supplement_area: 2
+        accommodation_supplement_weekly_base_rate: 400
+        accommodation_supplement_weekly_costs: 220
+    households:
+      shared:
+        members: [first, second]
+  output:
+    accommodation_supplement_weekly_rate_before_abatement: [70, 84]

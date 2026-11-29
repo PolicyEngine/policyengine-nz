@@ -1,0 +1,1 @@
+Add Accommodation Supplement applicant inputs and weekly calculations for the cash assets test and the rate before abatement, including the homeowner entry threshold of 40% of the base rate (30% for specified persons) from 1 April 2027 under the Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026.

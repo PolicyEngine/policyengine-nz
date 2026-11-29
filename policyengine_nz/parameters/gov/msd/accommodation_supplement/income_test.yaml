@@ -1,43 +1,73 @@
-description: Accommodation Supplement income thresholds and abatement
-reference:
-  - title: Accommodation Supplement
-    href: https://www.workandincome.govt.nz/products/a-z-benefits/accommodation-supplement.html
+description: Accommodation Supplement cash asset limits and cost thresholds
 metadata:
-  label: Accommodation Supplement income test
+  label: Accommodation Supplement thresholds
+# Regulation 15(1) has not changed these cash asset limits since 1 April 2022,
+# so each limit has one entry.
 thresholds:
   cash_assets_limit_single:
-    description: Cash assets limit for single people
+    description: Cash assets limit for single people without dependent children
     metadata:
       unit: currency-NZD
     values:
-      2022-04-01: 8600
-      2023-04-01: 8600
-      2024-04-01: 8600
-      2025-04-01: 8600
+      2022-04-01:
+        value: 8100
+        metadata: &regulation_15
+          reference:
+            - title: Social Security Regulations 2018, regulation 15(1), as at 1 April 2022
+              href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2022-04-01/sections/LMS96256/
   cash_assets_limit_couple:
-    description: Cash assets limit for couples
+    description: Cash assets limit for partnered people and sole parents
     metadata:
       unit: currency-NZD
     values:
-      2022-04-01: 13050
-      2023-04-01: 13050
-      2024-04-01: 13050
-      2025-04-01: 13050
-  minimum_accommodation_cost:
-    description: Minimum weekly accommodation cost to qualify
-    metadata:
-      unit: currency-NZD
-    values:
-      2022-04-01: 25
-      2023-04-01: 25
-      2024-04-01: 25
-      2025-04-01: 25
-  contribution_rate:
-    description: Percentage of accommodation costs above minimum that person must pay
+      2022-04-01:
+        value: 16200
+        metadata: *regulation_15
+  rent_or_board_base_rate_share:
+    description: Share of the base rate used as the entry threshold for rent, board or contributions
     metadata:
       unit: /1
     values:
-      2022-04-01: 0.30  # Person pays 30% of costs above $25
-      2023-04-01: 0.30
-      2024-04-01: 0.30
-      2025-04-01: 0.30
+      2023-04-01:
+        value: 0.25
+        metadata: &schedule_4_part_7
+          reference:
+            - title: Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 6, as at 1 April 2023
+              href: https://www.legislation.govt.nz/act/public/2018/32/en/2023-04-01/sections/LMS118453/
+  homeowner_base_rate_share:
+    description: Share of the base rate used as the homeowner entry threshold, for homeowners other than specified persons from April 2027
+    metadata:
+      unit: /1
+    values:
+      2023-04-01:
+        value: 0.30
+        metadata: *schedule_4_part_7
+      2027-04-01:
+        value: 0.40
+        metadata:
+          reference:
+            - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, section 15 (Schedule 4, Part 7, clauses 4, 5 and 6 as replaced)
+              href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607698/
+            - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, section 2(2)
+              href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607547/
+  specified_person_homeowner_base_rate_share:
+    description: Share of the base rate used as the homeowner entry threshold for specified persons
+    metadata:
+      unit: /1
+    values:
+      2027-04-01:
+        value: 0.30
+        metadata:
+          reference:
+            - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, section 15 (Schedule 4, Part 7, clauses 4A, 5A, 6AA and 6B as inserted)
+              href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607698/
+            - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, section 2(2)
+              href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607547/
+  subsidy_rate:
+    description: Share of the applicant's assessed weekly costs above the applicable entry threshold that is paid
+    metadata:
+      unit: /1
+    values:
+      2023-04-01:
+        value: 0.70
+        metadata: *schedule_4_part_7
