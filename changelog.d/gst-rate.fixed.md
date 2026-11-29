@@ -1,0 +1,1 @@
+The GST rate now cites section 8(1) of the Goods and Services Tax Act 1985, which has set 15% for supplies made on or after 1 October 2010, in place of two Inland Revenue overview pages. The rate is unchanged.
