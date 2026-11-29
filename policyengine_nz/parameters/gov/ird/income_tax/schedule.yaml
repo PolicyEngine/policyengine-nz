@@ -1,4 +1,4 @@
-description: Annual marginal income tax schedule for individuals
+description: Annual marginal income tax schedule for individuals. Brackets 1, 3 and 5 stop applying on 1 April 2025, and a reform to a stopped bracket has no effect. The live brackets are 0, 1, 3, 5 and 7 to the 2023-24 tax year, all eight in 2024-25, and 0, 2, 4, 6 and 7 (starting at $0, $15,600, $53,500, $78,100 and $180,000) from 2025-26.
 metadata:
   label: Individual income tax schedule
   threshold_unit: currency-NZD
