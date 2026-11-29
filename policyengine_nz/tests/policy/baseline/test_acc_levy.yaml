@@ -70,6 +70,15 @@
     acc_liable_income: [156_641, 80_000]
     acc_earners_levy: [2_741.2175, 1_400]  # Inland Revenue maximum $2,741.22
 
+- name: ACC employee earnings above the 2027/28 cap
+  period: 2028
+  absolute_error_margin: 0.001
+  input:
+    employment_income: 200_000
+  output:
+    acc_liable_income: 160_244
+    acc_earners_levy: 2_932.4652  # Inland Revenue maximum $2,932.47
+
 - name: ACC employee levy is zero without positive employee earnings
   period: 2027
   input:

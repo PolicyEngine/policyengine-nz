@@ -43,3 +43,7 @@ values:
     value: 0.0175  # $1.52 per $100 exclusive of GST
     metadata:
       reference: [*rate_2025, *gst, *ird_rates]
+  2027-04-01:
+    value: 0.0183  # $1.59 per $100 exclusive of GST
+    metadata:
+      reference: [*rate_2025, *gst, *ird_rates]

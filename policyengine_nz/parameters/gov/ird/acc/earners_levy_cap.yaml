@@ -37,3 +37,7 @@ values:
     value: 156641
     metadata:
       reference: [*cap_2025]
+  2027-04-01:
+    value: 160244
+    metadata:
+      reference: [*cap_2025]
