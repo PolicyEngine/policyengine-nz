@@ -98,11 +98,13 @@ eligibility:
       2025-04-01: {value: 65}
       2026-04-01: {value: 65}
   residency_years:
-    description: Standard minimum years of residence and presence in New Zealand from age 20 (the total depends on date of birth)
+    description: Years since age 20 that must be spent resident and present in New Zealand itself, as part of a total time requirement of 10 to 20 years that depends on date of birth; the rest of the total may be spent in the Cook Islands, Niue or Tokelau, and this parameter is not the total
     metadata:
       unit: years
       reference:
         - title: New Zealand Superannuation and Retirement Income Act 2001, section 8(2)(a)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM113989.html
+        - title: New Zealand Superannuation and Retirement Income Act 2001, section 8(2)(b) and (4) (total time requirement by date of birth)
           href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM113989.html
     values:
       2022-04-01: {value: 10}
@@ -111,7 +113,7 @@ eligibility:
       2025-04-01: {value: 10}
       2026-04-01: {value: 10}
   residency_years_after_50:
-    description: Standard minimum years of residence and presence from age 50
+    description: Minimum years since age 50 spent resident and present in New Zealand, the Cook Islands, Niue or Tokelau
     metadata:
       unit: years
       reference:
