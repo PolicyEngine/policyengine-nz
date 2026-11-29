@@ -1,77 +1,125 @@
 description: New Zealand Superannuation payment rates
-reference:
-  - title: New Zealand Superannuation
-    href: https://www.workandincome.govt.nz/products/a-z-benefits/nz-superannuation.html
-  - title: Benefit rates from 1 April 2025
-    href: https://www.workandincome.govt.nz/products/benefit-rates/benefit-rates-april-2025.html
 metadata:
   label: New Zealand Superannuation payment rates
 rates:
   single_living_alone:
-    description: Weekly rate for single person living alone
+    description: Gross weekly rate for a single person living alone
     metadata:
       unit: currency-NZD
       label: Single living alone weekly rate
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, Schedule 1 Part 1 clause 1(a)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM115004.html
     values:
-      2022-04-01: 462.94
-      2023-04-01: 482.38
-      2024-04-01: 512.66
-      2025-04-01: 549.66  # Estimated increase
+      2022-04-01:
+        value: 538.24
+        metadata: &order_2022
+          reference:
+            - title: Social Security (Rates of Benefits and Allowances) Order 2022, clause 7 and Schedule 1 Part 3
+              href: https://www.legislation.govt.nz/regulation/public/2022/0028/latest/whole.html
+      2023-04-01:
+        value: 578.67
+        metadata: &order_2023
+          reference:
+            - title: Social Security (Rates of Benefits and Allowances) Order 2023, clause 7 and Schedule 1 Part 3
+              href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/38/en/latest/
+      2024-04-01:
+        value: 606.67
+        metadata: &order_2024
+          reference:
+            - title: Social Security (Rates of Benefits and Allowances) Order 2024, clause 6 and Schedule 1 Part 2
+              href: https://www.legislation.govt.nz/regulation/public/2024/0011/latest/LMS937568.html
+      2025-04-01:
+        value: 627.14
+        metadata: &order_2025
+          reference:
+            - title: Social Security (Rates of Benefits and Allowances) Order 2025, clause 7(2) and Schedule 2 Part 2
+              href: https://www.legislation.govt.nz/regulation/public/2025/0009/latest/LMS1025775.html
+      2026-04-01:
+        value: 647.37
+        metadata: &order_2026
+          reference:
+            - title: Social Security (Rates of Benefits and Allowances) Order 2026, clause 6 and Schedule 1 Part 2
+              href: https://www.legislation.govt.nz/regulation/public/2026/0036/latest/LMS1574006.html
   single_sharing:
-    description: Weekly rate for single person sharing accommodation
+    description: Gross weekly rate for a single person who does not qualify as living alone
     metadata:
       unit: currency-NZD
       label: Single sharing weekly rate
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, Schedule 1 Part 1 clause 1(b)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM115004.html
     values:
-      2022-04-01: 426.13
-      2023-04-01: 443.99
-      2024-04-01: 471.80
-      2025-04-01: 506.80  # Estimated increase
+      2022-04-01: {value: 495.10, metadata: *order_2022}
+      2023-04-01: {value: 532.43, metadata: *order_2023}
+      2024-04-01: {value: 558.31, metadata: *order_2024}
+      2025-04-01: {value: 576.80, metadata: *order_2025}
+      2026-04-01: {value: 595.57, metadata: *order_2026}
   couple_combined:
-    description: Combined weekly rate for married/civil union/de facto couple
+    description: Gross weekly total when both partners receive the standard rate, derived here as twice the Schedule 1 Part 1 clause 1(c) rate; it is not the Schedule 1 Part 2 saved rate for a person with a non-qualified partner
     metadata:
       unit: currency-NZD
       label: Couple combined weekly rate
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, Schedule 1 Part 1 clause 1(c)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM115004.html
     values:
-      2022-04-01: 712.68
-      2023-04-01: 742.52
-      2024-04-01: 789.04
-      2025-04-01: 846.04  # Estimated increase
+      2022-04-01: {value: 817.32, metadata: *order_2022}
+      2023-04-01: {value: 879.58, metadata: *order_2023}
+      2024-04-01: {value: 922.82, metadata: *order_2024}
+      2025-04-01: {value: 952.94, metadata: *order_2025}
+      2026-04-01: {value: 984.28, metadata: *order_2026}
   couple_each:
-    description: Weekly rate for each person in a couple
+    description: Gross weekly rate for a partnered recipient
     metadata:
       unit: currency-NZD
       label: Couple each weekly rate
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, Schedule 1 Part 1 clause 1(c)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM115004.html
     values:
-      2022-04-01: 356.34
-      2023-04-01: 371.26
-      2024-04-01: 394.52
-      2025-04-01: 423.02  # Estimated increase
+      2022-04-01: {value: 408.66, metadata: *order_2022}
+      2023-04-01: {value: 439.79, metadata: *order_2023}
+      2024-04-01: {value: 461.41, metadata: *order_2024}
+      2025-04-01: {value: 476.47, metadata: *order_2025}
+      2026-04-01: {value: 492.14, metadata: *order_2026}
 eligibility:
   age_threshold:
     description: Minimum age for New Zealand Superannuation eligibility
     metadata:
       unit: years
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, section 7(1)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM113987.html
     values:
-      2022-04-01: 65
-      2023-04-01: 65
-      2024-04-01: 65
-      2025-04-01: 65
+      2022-04-01: {value: 65}
+      2023-04-01: {value: 65}
+      2024-04-01: {value: 65}
+      2025-04-01: {value: 65}
+      2026-04-01: {value: 65}
   residency_years:
-    description: Minimum years of NZ residence required
+    description: Standard minimum years of residence and presence in New Zealand from age 20 (the total depends on date of birth)
     metadata:
       unit: years
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, section 8(2)(a)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM113989.html
     values:
-      2022-04-01: 10
-      2023-04-01: 10
-      2024-04-01: 10
-      2025-04-01: 10
+      2022-04-01: {value: 10}
+      2023-04-01: {value: 10}
+      2024-04-01: {value: 10}
+      2025-04-01: {value: 10}
+      2026-04-01: {value: 10}
   residency_years_after_50:
-    description: Minimum years of NZ residence required after age 50
+    description: Standard minimum years of residence and presence from age 50
     metadata:
       unit: years
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, section 8(3)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM113989.html
     values:
-      2022-04-01: 5
-      2023-04-01: 5
-      2024-04-01: 5
-      2025-04-01: 5
+      2022-04-01: {value: 5}
+      2023-04-01: {value: 5}
+      2024-04-01: {value: 5}
+      2025-04-01: {value: 5}
+      2026-04-01: {value: 5}
