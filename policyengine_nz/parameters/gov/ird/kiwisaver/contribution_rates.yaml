@@ -32,7 +32,7 @@ rates:
             - title: Taxation (Budget Measures) Act 2025, section 2(6)
               href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441483/
   employee_rate_reduction:
-    description: Employee contribution rate under KiwiSaver Act section 64(1)(c) while the employee has a rate reduction under subpart 3B, for pay calculated on or after 1 April 2026
+    description: Employee contribution rate under KiwiSaver Act section 64(1)(c) while the employee has a rate reduction under subpart 3B, for pay calculated on or after 1 April 2026; it has no value before that date, so a formula must check the date before it reads this rate
     metadata:
       unit: /1
       label: Employee contribution rate with a rate reduction
@@ -106,7 +106,7 @@ rates:
             - title: Taxation (Budget Measures) Act 2025, section 2(6)
               href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441483/
   employer_rate_reduction:
-    description: Compulsory employer contribution rate an employer may choose under KiwiSaver Act section 101D(4)(a) when the employee has been granted a rate reduction under subpart 3B
+    description: Compulsory employer contribution rate an employer may choose under KiwiSaver Act section 101D(4)(a) when the employee has been granted a rate reduction under subpart 3B, or is a member of a complying superannuation fund with a 3% contribution rate under clause 7 of schedule 28 of the Income Tax Act 2007; it has no value before 1 April 2026, so a formula must check the date before it reads this rate
     metadata:
       unit: /1
       label: Optional employer contribution rate with a rate reduction
