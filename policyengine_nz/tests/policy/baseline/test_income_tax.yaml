@@ -1,39 +1,105 @@
-- name: Income tax on $30,000 employment income (2025)
-  period: 2025
+- name: Personal income tax for 2021-22, the first modeled year
+  period: 2022
   input:
-    people:
-      person:
-        age: 30
-        employment_income: 30_000
+    taxable_income: [50_000, 200_000]
   output:
-    income_tax: 1_512  # $15,600 at 0% + $14,400 at 10.5% = $1,512
+    income_tax: [8_020, 58_120]
 
-- name: Income tax on $60,000 employment income (2025)
+- name: One dollar either side of each 2022-23 threshold
+  period: 2023
+  input:
+    taxable_income: [13_999, 14_001, 47_999, 48_001, 69_999, 70_001, 179_999, 180_001]
+  output:
+    income_tax: [1_469.895, 1_470.175, 7_419.825, 7_420.30, 14_019.70, 14_020.33, 50_319.67, 50_320.39]
+
+- name: Personal income tax for 2023-24
+  period: 2024
+  input:
+    taxable_income: [0, 10_000, 14_000, 48_000, 70_000, 180_000, 200_000]
+  output:
+    income_tax: [0, 1_050, 1_470, 7_420, 14_020, 50_320, 58_120]
+
+- name: Transitional tax for the year ending March 2025
   period: 2025
   input:
+    employment_income: [30_000, 60_000, 100_000, 200_000]
+  output:
+    income_tax: [4_195.12, 10_485.32, 23_222.51, 57_422.51]
+
+- name: Every transitional bracket and fractional-dollar income
+  period: 2025
+  input:
+    taxable_income: [1_000.50, 14_000, 15_600, 48_000, 53_500, 70_000, 78_100, 180_000, 200_000]
+  output:
+    income_tax: [105.0525, 1_470, 1_675.12, 7_345.12, 8_535.32, 13_485.32, 15_995.51, 49_622.51, 57_422.51]
+
+- name: One dollar either side of each 2024-25 transitional cut point
+  period: 2025
+  input:
+    taxable_income: [13_999, 14_001, 15_599, 15_601, 47_999, 48_001, 53_499, 53_501, 69_999, 70_001, 78_099, 78_101, 179_999, 180_001]
+  output:
+    income_tax: [1_469.895, 1_470.1282, 1_674.9918, 1_675.295, 7_344.945, 7_345.3364, 8_535.1036, 8_535.62, 13_485.02, 13_485.6299, 15_995.2001, 15_995.84, 49_622.18, 49_622.90]
+
+- name: Full-year thresholds replace the transitional schedule in 2025-26
+  period: 2026
+  input:
+    taxable_income: [15_000, 15_600, 50_000, 53_500, 75_000, 78_100, 180_000, 200_000]
+  output:
+    income_tax: [1_575, 1_638, 7_658, 8_270.50, 14_720.50, 15_650.50, 49_277.50, 57_077.50]
+
+- name: The full-year schedule continues in 2026-27
+  period: 2027
+  input:
+    taxable_income: [15_600, 53_500, 78_100, 180_000, 200_000]
+  output:
+    income_tax: [1_638, 8_270.50, 15_650.50, 49_277.50, 57_077.50]
+
+- name: Two partners are taxed separately on their modeled income
+  period: 2026
+  input:
     people:
-      person:
-        age: 30
+      first:
         employment_income: 60_000
+        self_employment_income: 5_000
+        investment_income: 5_000
+      second:
+        employment_income: 15_000
+        self_employment_income: -10_000
+    tax_units:
+      couple:
+        primaries: [first, second]
   output:
-    income_tax: 5_117  # Brackets: 0-15600 at 0%, 15600-53500 at 10.5%, 53500-60000 at 17.5%
+    taxable_income: [70_000, 5_000]
+    income_tax: [13_220.50, 525]
 
-- name: Income tax on $100,000 employment income (2025)
-  period: 2025
+- name: A modeled net loss or no income gives zero taxable income
+  period: 2026
+  input:
+    employment_income: [1_000, 0]
+    self_employment_income: [-2_000, 0]
+  output:
+    taxable_income: [0, 0]
+    income_tax: [0, 0]
+
+- name: A partner's modeled loss does not reduce family income
+  period: 2026
   input:
     people:
-      person:
-        age: 30
-        employment_income: 100_000
+      first:
+        employment_income: 40_000
+      second:
+        self_employment_income: -10_000
+    families:
+      family:
+        parents: [first, second]
   output:
-    income_tax: 14_854.50  # Across multiple brackets up to 30%
+    taxable_income: [40_000, 0]
+    # Without the zero floor on taxable_income this would be 30,000.
+    family_income: 40_000
 
-- name: Income tax on $200,000 employment income (2025)
-  period: 2025
+- name: A negative taxable income override gives zero tax
+  period: 2026
   input:
-    people:
-      person:
-        age: 30
-        employment_income: 200_000
+    taxable_income: -1_000
   output:
-    income_tax: 45_454.50  # Including 33% and top bracket
+    income_tax: 0

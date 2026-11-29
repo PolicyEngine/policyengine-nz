@@ -1,0 +1,121 @@
+description: Annual marginal income tax schedule for individuals
+metadata:
+  label: Individual income tax schedule
+  threshold_unit: currency-NZD
+  rate_unit: /1
+  reference:
+    - &prior
+      title: Taxation (Income Tax Rate and Other Amendments) Act 2020, ss 3 and 16
+      href: https://www.legislation.govt.nz/act/public/2020/65/en/latest/sections/LMS430762/
+    - &transition
+      title: Taxation (Budget Measures) Act 2024, s 7(1) and (4)
+      href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/sections/LMS964727/
+    - &ongoing
+      title: Taxation (Budget Measures) Act 2024, s 37(1) and (4)
+      href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/sections/LMS964809/
+# A bracket whose threshold and rate end in null stops applying on 2025-04-01.
+brackets:
+  - threshold:
+      values:
+        2021-04-01: {value: 0, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 0, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 0, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 0, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 0, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 0, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2021-04-01: {value: 0.105, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 0.105, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 0.105, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 0.105, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 0.105, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 0.105, metadata: {reference: [*ongoing]}}
+  - threshold:
+      values:
+        2021-04-01: {value: 14000, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 14000, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 14000, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 14000, metadata: {reference: [*transition]}}
+        2025-04-01: {value: null, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2021-04-01: {value: 0.175, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 0.175, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 0.175, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 0.1282, metadata: {reference: [*transition]}}
+        2025-04-01: {value: null, metadata: {reference: [*ongoing]}}
+  - threshold:
+      values:
+        2024-04-01: {value: 15600, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 15600, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 15600, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2024-04-01: {value: 0.175, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 0.175, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 0.175, metadata: {reference: [*ongoing]}}
+  - threshold:
+      values:
+        2021-04-01: {value: 48000, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 48000, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 48000, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 48000, metadata: {reference: [*transition]}}
+        2025-04-01: {value: null, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2021-04-01: {value: 0.30, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 0.30, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 0.30, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 0.2164, metadata: {reference: [*transition]}}
+        2025-04-01: {value: null, metadata: {reference: [*ongoing]}}
+  - threshold:
+      values:
+        2024-04-01: {value: 53500, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 53500, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 53500, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2024-04-01: {value: 0.30, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 0.30, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 0.30, metadata: {reference: [*ongoing]}}
+  - threshold:
+      values:
+        2021-04-01: {value: 70000, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 70000, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 70000, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 70000, metadata: {reference: [*transition]}}
+        2025-04-01: {value: null, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2021-04-01: {value: 0.33, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 0.33, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 0.33, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 0.3099, metadata: {reference: [*transition]}}
+        2025-04-01: {value: null, metadata: {reference: [*ongoing]}}
+  - threshold:
+      values:
+        2024-04-01: {value: 78100, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 78100, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 78100, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2024-04-01: {value: 0.33, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 0.33, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 0.33, metadata: {reference: [*ongoing]}}
+  - threshold:
+      values:
+        2021-04-01: {value: 180000, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 180000, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 180000, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 180000, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 180000, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 180000, metadata: {reference: [*ongoing]}}
+    rate:
+      values:
+        2021-04-01: {value: 0.39, metadata: {reference: [*prior]}}
+        2022-04-01: {value: 0.39, metadata: {reference: [*prior]}}
+        2023-04-01: {value: 0.39, metadata: {reference: [*prior]}}
+        2024-04-01: {value: 0.39, metadata: {reference: [*transition]}}
+        2025-04-01: {value: 0.39, metadata: {reference: [*ongoing]}}
+        2026-04-01: {value: 0.39, metadata: {reference: [*ongoing]}}
