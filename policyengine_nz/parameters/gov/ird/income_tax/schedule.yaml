@@ -14,6 +14,16 @@ metadata:
       title: Taxation (Budget Measures) Act 2024, s 37(1) and (4)
       href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/sections/LMS964809/
 # A bracket whose threshold and rate end in null stops applying on 2025-04-01.
+# A reform to a stopped bracket has no effect, so edit the index that is live
+# in the years the reform targets:
+#   [0] from $0: 10.5% in every year
+#   [1] from $14,000: 17.5% to 2023-24, 12.82% in 2024-25; stops 2025-04-01
+#   [2] from $15,600: 17.5% from 2024-25
+#   [3] from $48,000: 30% to 2023-24, 21.64% in 2024-25; stops 2025-04-01
+#   [4] from $53,500: 30% from 2024-25
+#   [5] from $70,000: 33% to 2023-24, 30.99% in 2024-25; stops 2025-04-01
+#   [6] from $78,100: 33% from 2024-25
+#   [7] from $180,000: 39% in every year
 brackets:
   - threshold:
       values:
