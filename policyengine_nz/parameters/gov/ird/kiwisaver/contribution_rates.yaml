@@ -155,7 +155,7 @@ rates:
             - title: Taxation (Budget Measures) Act 2025, section 13(2), (3), and (7)
               href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441517/
   government_contribution_income_threshold:
-    description: Highest taxable income for the corresponding tax year at which a member is eligible for the government contribution, from the tax credit year starting 1 July 2025 (no income test applied before then)
+    description: Highest taxable income for the corresponding tax year at which a member is eligible for the government contribution; no income test applied before the tax credit year starting 1 July 2025, which this parameter encodes as an unlimited threshold
     metadata:
       unit: currency-NZD
       label: Government contribution income threshold
@@ -165,6 +165,7 @@ rates:
         - title: Income Tax Act 2007, section MK 2B
           href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/LMS1454133/
     values:
+      2022-04-01: .inf  # no income test before 1 July 2025
       2025-07-01:
         value: 180_000
         metadata:
