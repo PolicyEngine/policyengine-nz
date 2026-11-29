@@ -1,12 +1,12 @@
-description: Goods and Services Tax (GST) rate, 15% for supplies made on or after 1 October 2010
+description: Standard rate of Goods and Services Tax (GST), 15% for supplies made on or after 1 October 2010
 metadata:
   unit: /1
   label: GST rate
   reference:
     - title: Goods and Services Tax Act 1985, section 8(1)
       href: https://www.legislation.govt.nz/act/public/1985/0141/latest/DLM82299.html
-    - title: Taxation (Budget Measures) Act 2010, section 45(1)
-      href: https://www.legislation.govt.nz/act/public/2010/0027/latest/whole.html
+    - title: Taxation (Budget Measures) Act 2010, section 45(1)-(2)
+      href: https://www.legislation.govt.nz/act/public/2010/0027/latest/DLM2981085.html
 values:
   2022-04-01: 0.15
   2023-04-01: 0.15
