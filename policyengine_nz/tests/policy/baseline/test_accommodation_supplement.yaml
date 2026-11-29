@@ -206,6 +206,17 @@
   output: &asset_outputs
     accommodation_supplement_meets_cash_assets_test: [true, false, true, false, true, false, true, false, true, false, true]
 
+# Regulation 15(1) reads the same from 1 April 2022.
+- name: Accommodation Supplement cash assets limits on 1 April 2022
+  period: "2022-04-01"
+  input: *asset_inputs
+  output: *asset_outputs
+
+- name: Accommodation Supplement cash assets limits on 31 March 2023
+  period: "2023-03-31"
+  input: *asset_inputs
+  output: *asset_outputs
+
 - name: Accommodation Supplement cash assets limits in 2024
   period: "2024-04-01"
   input: *asset_inputs

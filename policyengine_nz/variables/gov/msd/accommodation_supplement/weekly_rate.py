@@ -11,7 +11,16 @@ from policyengine_nz.model_api import (
 )
 
 # These variables use a DAY period but hold weekly amounts: evaluate them for a
-# day in the assessment week.
+# day in the assessment week. The formulas raise an error for a month or year
+# period, which would otherwise read every input at its default and return 0.
+
+
+def _require_day(period, variable_name):
+    if period.unit != DAY:
+        raise ValueError(
+            f"{variable_name} holds a weekly amount for a day in the assessment "
+            f"week; evaluate it for a day, not the {period.unit} {period}."
+        )
 
 
 class accommodation_supplement_area(Variable):
@@ -196,6 +205,7 @@ class accommodation_supplement_weekly_rate_before_abatement(Variable):
     ]
 
     def formula_2023_04_01(person, period, parameters):
+        _require_day(period, "accommodation_supplement_weekly_rate_before_abatement")
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
@@ -204,6 +214,7 @@ class accommodation_supplement_weekly_rate_before_abatement(Variable):
         )
 
     def formula_2027_04_01(person, period, parameters):
+        _require_day(period, "accommodation_supplement_weekly_rate_before_abatement")
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
@@ -235,9 +246,14 @@ class accommodation_supplement_meets_cash_assets_test(Variable):
     entity = Person
     definition_period = DAY
     label = "Applicant meets the Accommodation Supplement cash assets requirement"
-    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2023-04-01/sections/LMS96256/"
+    documentation = (
+        "Regulation 15(1) reads the same from 1 April 2022, so the test applies "
+        "from that date. Evaluate it for a day."
+    )
+    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2022-04-01/sections/LMS96256/"
 
-    def formula_2023_04_01(person, period, parameters):
+    def formula_2022_04_01(person, period, parameters):
+        _require_day(period, "accommodation_supplement_meets_cash_assets_test")
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds

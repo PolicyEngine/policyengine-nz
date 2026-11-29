@@ -50,6 +50,8 @@ thresholds:
               href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607698/
             - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, section 2(2)
               href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607547/
+            - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, Schedule 2 (Schedule 1, Part 18, clause 132, inserted by section 13), applying the change on and after 1 April 2027 to every accommodation supplement
+              href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1663902/
   specified_person_homeowner_base_rate_share:
     description: Share of the base rate used as the homeowner entry threshold for specified persons
     metadata:
@@ -63,6 +65,8 @@ thresholds:
               href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607698/
             - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, section 2(2)
               href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607547/
+            - title: Social Security (Jobseeker Support and Accommodation Supplement) Amendment Act 2026, Schedule 2 (Schedule 1, Part 18, clause 132, inserted by section 13), applying the change on and after 1 April 2027 to every accommodation supplement
+              href: https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1663902/
   subsidy_rate:
     description: Share of the applicant's assessed weekly costs above the applicable entry threshold that is paid
     metadata:
