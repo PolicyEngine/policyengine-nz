@@ -1,14 +1,39 @@
-description: Maximum income subject to ACC Earner's Levy
+description: Maximum annual earnings subject to ACC Earners' Levy
 reference:
-  - title: ACC Earner's Levy
-    href: https://www.acc.co.nz/for-business/acclevy/
-  - title: IRD - ACC Earner's Levy
-    href: https://www.ird.govt.nz/roles/employers/paye-and-deductions/deductions/acc-earners-levy
+  - &cap_2019
+    title: Accident Compensation (Earners' Levy) Regulations 2019, regulation 5(2)
+    href: https://www.legislation.govt.nz/regulation/public/2019/0036/latest/whole.html
+  - &cap_2022
+    title: Accident Compensation (Earners' Levy) Regulations 2022, regulation 5
+    href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2022/30/en/latest/#LMS642109
+  - &cap_2025
+    title: Accident Compensation (Earners' Levy) Regulations 2025, regulation 5
+    href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2025/18/en/latest/#LMS1019195
 metadata:
   unit: currency-NZD
-  label: ACC Earner's Levy maximum income cap
+  label: ACC Earners' Levy maximum income cap
 values:
-  2022-04-01: 139384  # Annual cap
-  2023-04-01: 142283  # Annual cap  
-  2024-04-01: 147756  # Annual cap
-  2025-04-01: 154548  # Estimated annual cap
+  2021-04-01:
+    value: 130911
+    metadata:
+      reference: [*cap_2019]
+  2022-04-01:
+    value: 136544
+    metadata:
+      reference: [*cap_2022]
+  2023-04-01:
+    value: 139384
+    metadata:
+      reference: [*cap_2022]
+  2024-04-01:
+    value: 142283
+    metadata:
+      reference: [*cap_2022]
+  2025-04-01:
+    value: 152790
+    metadata:
+      reference: [*cap_2025]
+  2026-04-01:
+    value: 156641
+    metadata:
+      reference: [*cap_2025]

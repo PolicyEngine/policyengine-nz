@@ -50,7 +50,7 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 
 ### Tax System (Inland Revenue Department)
 - **Personal Income Tax**: Progressive rates (10.5%, 17.5%, 30%, 33%, 39%) with current thresholds
-- **ACC Earner's Levy**: 1.67% on employment income up to $154,548 (2025)
+- **ACC Earners' Levy** on liable employee earnings, capped by tax year. Use the ending year, for example `2025` for April 2024 to March 2025.
 - **GST**: 15% goods and services tax
 
 ### Working for Families (Inland Revenue Department)

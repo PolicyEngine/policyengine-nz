@@ -8,22 +8,19 @@ class acc_earners_levy(Variable):
     entity = Person
     definition_period = YEAR
     label = "ACC Earner's Levy"
-    documentation = "Annual ACC Earner's Levy paid on employment income"
+    documentation = (
+        "Annual employee ACC Earners' Levy including GST, at the rate "
+        "Inland Revenue publishes for the tax year."
+    )
     reference = [
-        "https://www.acc.co.nz/for-business/acclevy/",
-        "https://www.ird.govt.nz/roles/employers/paye-and-deductions/deductions/acc-earners-levy",
+        "https://www.legislation.govt.nz/act/public/2001/49/en/latest/sections/DLM105479/",
+        "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2022/30/en/latest/#LMS642118",
+        "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2025/18/en/latest/#LMS1019204",
+        "https://www.ird.govt.nz/income-tax/income-tax-for-individuals/acc-clients-and-carers/acc-earners-levy-rates",
     ]
     unit = NZD
 
     def formula(person, period, parameters):
-        employment_income = person("employment_income", period)
-        p = parameters(period).gov.ird.acc
-
-        # Get ACC levy parameters
-        levy_rate = p.earners_levy_rate
-        income_cap = p.earners_levy_cap
-
-        # Calculate levy on employment income up to the cap
-        liable_income = min_(employment_income, income_cap)
-
-        return liable_income * levy_rate
+        liable_income = person("acc_liable_income", period)
+        rate = parameters(period).gov.ird.acc.earners_levy_rate
+        return liable_income * rate

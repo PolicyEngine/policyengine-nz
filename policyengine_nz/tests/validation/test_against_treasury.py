@@ -137,8 +137,9 @@ class TestTreasuryValidation:
         # Calculate EMTR
         emtr = 1 - ((net_new - net_base) / additional_income)
 
-        # EMTR at $50k is in the 17.5% tax bracket + 1.39% ACC
-        expected_emtr = 0.1889  # 17.5% tax + 1.39% ACC
+        # EMTR at $50k is the 17.5% tax bracket plus the 2023/24 ACC levy
+        # rate of 1.53% including GST.
+        expected_emtr = 0.175 + 0.0153
         assert abs(emtr - expected_emtr) < 0.01, (
             f"EMTR mismatch: expected {expected_emtr:.2%}, got {emtr:.2%}"
         )

@@ -14,7 +14,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 ### Tax System
 - Personal income tax with progressive brackets (10.5%, 17.5%, 30%, 33%, 39%)
-- ACC Earner's Levy (1.67% on employment income up to cap)
+- ACC Earners' Levy on liable employee earnings, with tax-year rates and caps
 - Goods and Services Tax (GST) at 15%
 
 ### Benefits and Tax Credits  

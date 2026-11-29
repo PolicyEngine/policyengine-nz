@@ -1,16 +1,45 @@
-description: ACC Earner's Levy rate on employment income
+description: ACC Earners' Levy rate on employee earnings, including GST, as Inland Revenue publishes it. The regulations set the levy per $100 of earnings exclusive of GST (regulation 8); Inland Revenue adds GST at 15% and publishes the rate to two decimal places of a percent.
 reference:
-  - title: Accident Compensation Act 2001 - Section 218
-    href: https://www.legislation.govt.nz/act/public/2001/0049/latest/DLM103421.html
-  - title: Accident Compensation (Earners' Levy) Regulations 2024
-    href: https://www.legislation.govt.nz/regulation/public/2024/0039/latest/whole.html
-  - title: ACC Earner's Levy (ACC website)
-    href: https://www.acc.co.nz/for-business/acclevy/
+  - &rate_2019
+    title: Accident Compensation (Earners' Levy) Regulations 2019, regulations 4 and 8
+    href: https://www.legislation.govt.nz/regulation/public/2019/0036/latest/whole.html
+  - &rate_2022
+    title: Accident Compensation (Earners' Levy) Regulations 2022, regulations 4 and 8
+    href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2022/30/en/latest/#LMS642108
+  - &rate_2025
+    title: Accident Compensation (Earners' Levy) Regulations 2025, regulations 4 and 8
+    href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2025/18/en/latest/#LMS1019194
+  - &gst
+    title: Goods and Services Tax Act 1985, section 8(1)
+    href: https://www.legislation.govt.nz/act/public/1985/0141/latest/DLM82299.html
+  - &ird_rates
+    title: Inland Revenue, ACC earners' levy rates
+    href: https://www.ird.govt.nz/income-tax/income-tax-for-individuals/acc-clients-and-carers/acc-earners-levy-rates
 metadata:
   unit: /1
-  label: ACC Earner's Levy rate
+  label: ACC Earners' Levy rate including GST
 values:
-  2022-04-01: 0.0127  # 1.27%
-  2023-04-01: 0.0139  # 1.39%
-  2024-04-01: 0.0167  # 1.67%
-  2025-04-01: 0.0167  # Estimated to remain at 1.67%
+  2021-04-01:
+    value: 0.0139  # $1.21 per $100 exclusive of GST
+    metadata:
+      reference: [*rate_2019, *gst, *ird_rates]
+  2022-04-01:
+    value: 0.0146  # $1.27 per $100 exclusive of GST
+    metadata:
+      reference: [*rate_2022, *gst, *ird_rates]
+  2023-04-01:
+    value: 0.0153  # $1.33 per $100 exclusive of GST
+    metadata:
+      reference: [*rate_2022, *gst, *ird_rates]
+  2024-04-01:
+    value: 0.0160  # $1.39 per $100 exclusive of GST
+    metadata:
+      reference: [*rate_2022, *gst, *ird_rates]
+  2025-04-01:
+    value: 0.0167  # $1.45 per $100 exclusive of GST
+    metadata:
+      reference: [*rate_2025, *gst, *ird_rates]
+  2026-04-01:
+    value: 0.0175  # $1.52 per $100 exclusive of GST
+    metadata:
+      reference: [*rate_2025, *gst, *ird_rates]
