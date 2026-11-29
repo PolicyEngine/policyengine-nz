@@ -10,7 +10,6 @@ install:  ## Install package and dependencies
 
 test:  ## Run all tests
 	uv run pytest -xvs
-	uv run python -m policyengine_test policyengine_nz/tests/policy --country_package policyengine_nz
 
 format:  ## Format code with ruff
 	uv run ruff format .

@@ -58,8 +58,8 @@ uv sync --dev
 uv run pytest
 
 # Run policy tests
-uv run python -m policyengine_test policyengine_nz/tests/policy --country_package policyengine_nz
+uv run pytest policyengine_nz/tests/policy
 
 # Format code
-uv run black . -l 79
+uv run ruff format .
 ```
