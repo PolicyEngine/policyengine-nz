@@ -73,7 +73,9 @@ class jobseeker_has_dependent_child(Variable):
         "default, whether the person is an adult in a benefit unit with a member "
         "in the child role aged under 18. Set it where the definition differs, for "
         "example for a child who attracts an orphan's benefit or an unsupported "
-        "child's benefit, or a financially independent 16 or 17 year old."
+        "child's benefit, or a financially independent 16 or 17 year old. If you "
+        "set it for anyone, set it for every adult: policyengine-core takes it as "
+        "false for each person left unset."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 

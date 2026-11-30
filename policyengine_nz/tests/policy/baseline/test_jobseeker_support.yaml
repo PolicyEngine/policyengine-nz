@@ -503,15 +503,6 @@
         age: 40
         has_partner: true
         jobseeker_partner_has_own_benefit: true
-      couple_first:
-        receiving_jobseeker_support: true
-        age: 40
-        has_partner: true
-      couple_second:
-        age: 40
-        has_partner: true
-      couple_child:
-        age: 2
     benefit_units:
       lower_threshold_unit:
         adults: [lower_threshold]
@@ -552,10 +543,6 @@
       test_4_floor_unit:
         adults: [test_4_floor]
         jobseeker_weekly_assessable_income: 1100
-      couple_unit:
-        adults: [couple_first, couple_second]
-        children: [couple_child]
-        jobseeker_weekly_assessable_income: 200
   output:
     people:
       lower_threshold:
@@ -584,6 +571,28 @@
         jobseeker_support: 15_584.40  # 52 x max(0, 334.70 - 35), $260 a week, cl 1(g)(ii), Income Test 4; mirrors rulespec-nz rates.test.yaml:62
       test_4_floor:
         jobseeker_support: 0.00  # 52 x max(0, 316.97 - 329), $1100 a week, cl 1(g)(i), Income Test 4, floored at 0
+
+- name: Income Test 3 reduces a couple's clause 1(j)(ii) rate before MSD splits it
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      couple_first:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      couple_second:
+        age: 40
+        has_partner: true
+      couple_child:
+        age: 2
+    benefit_units:
+      couple_unit:
+        adults: [couple_first, couple_second]
+        children: [couple_child]
+        jobseeker_weekly_assessable_income: 200
+  output:
+    people:
       couple_first:
         jobseeker_support: 16_676.40  # 52 x (669.40 - 28) / 2, cl 1(j)(ii), Income Test 3 on $200 combined
       couple_second:
