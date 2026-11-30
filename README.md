@@ -67,7 +67,7 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 - **Winter Energy Payment**: Seasonal heating cost support
 
 ### Retirement Savings
-- **KiwiSaver**: Auto-enrolment scheme with 3% minimum contributions and government co-contribution
+- **KiwiSaver**: Auto-enrolment scheme with a 3.5% default contribution rate (4% from 1 April 2028) and government co-contribution
 
 ## Data Sources
 

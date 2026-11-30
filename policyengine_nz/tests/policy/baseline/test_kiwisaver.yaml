@@ -1,0 +1,113 @@
+- name: Default employee rate rises on 1 April 2026 and 1 April 2028 (KiwiSaver Act s 64(1)(a))
+  reforms: policyengine_nz.tests.kiwisaver_parameter_checks.KiwiSaverParameterChecks
+  period: "2026-04-01"
+  absolute_error_margin: 0.000001
+  input:
+    kiwisaver_parameter_path: employee_minimum
+  output:
+    kiwisaver_parameter_value:
+      "2022-04-01": 0.03
+      "2023-04-01": 0.03
+      "2024-04-01": 0.03
+      "2025-04-01": 0.03
+      "2026-03-31": 0.03
+      "2026-04-01": 0.035
+      "2027-04-01": 0.035
+      "2028-03-31": 0.035
+      "2028-04-01": 0.04
+
+- name: Default employer rate rises on 1 April 2026 and 1 April 2028 (KiwiSaver Act s 101D(4))
+  reforms: policyengine_nz.tests.kiwisaver_parameter_checks.KiwiSaverParameterChecks
+  period: "2026-04-01"
+  absolute_error_margin: 0.000001
+  input:
+    kiwisaver_parameter_path: employer_minimum
+  output:
+    kiwisaver_parameter_value:
+      "2022-04-01": 0.03
+      "2023-04-01": 0.03
+      "2024-04-01": 0.03
+      "2025-04-01": 0.03
+      "2026-03-31": 0.03
+      "2026-04-01": 0.035
+      "2027-04-01": 0.035
+      "2028-03-31": 0.035
+      "2028-04-01": 0.04
+
+- name: Rate-reduction rates stay at 3% from 1 April 2026 (KiwiSaver Act ss 64(1)(c), 101D(4)(a))
+  reforms: policyengine_nz.tests.kiwisaver_parameter_checks.KiwiSaverParameterChecks
+  period: "2026-04-01"
+  absolute_error_margin: 0.000001
+  input:
+    kiwisaver_parameter_path:
+      - employee_rate_reduction
+      - employer_rate_reduction
+  output:
+    kiwisaver_parameter_value:
+      "2026-04-01": [0.03, 0.03]
+      "2027-04-01": [0.03, 0.03]
+      "2028-03-31": [0.03, 0.03]
+      "2028-04-01": [0.03, 0.03]
+
+- name: Higher employee elections are unchanged (KiwiSaver Act s 64(2))
+  reforms: policyengine_nz.tests.kiwisaver_parameter_checks.KiwiSaverParameterChecks
+  period: "2026-04-01"
+  absolute_error_margin: 0.000001
+  input:
+    kiwisaver_parameter_path:
+      - employee_options.4_percent
+      - employee_options.6_percent
+      - employee_options.8_percent
+      - employee_options.10_percent
+  output:
+    kiwisaver_parameter_value:
+      "2022-04-01": [0.04, 0.06, 0.08, 0.10]
+      "2023-04-01": [0.04, 0.06, 0.08, 0.10]
+      "2024-04-01": [0.04, 0.06, 0.08, 0.10]
+      "2025-04-01": [0.04, 0.06, 0.08, 0.10]
+      "2026-04-01": [0.04, 0.06, 0.08, 0.10]
+      "2028-04-01": [0.04, 0.06, 0.08, 0.10]
+
+- name: Government cap changes on 1 July 2025 (Income Tax Act s MK 4(2))
+  reforms: policyengine_nz.tests.kiwisaver_parameter_checks.KiwiSaverParameterChecks
+  period: "2025-07-01"
+  absolute_error_margin: 0.0001
+  input:
+    kiwisaver_parameter_path: government_contribution
+  output:
+    kiwisaver_parameter_value:
+      "2022-04-01": 521.43
+      "2023-04-01": 521.43
+      "2024-04-01": 521.43
+      "2025-04-01": 521.43
+      "2025-06-30": 521.43
+      "2025-07-01": 260.72
+      "2026-04-01": 260.72
+      "2026-06-30": 260.72
+      "2026-07-01": 260.72
+
+- name: Government match rate falls from half to a quarter on 1 July 2025 (Income Tax Act s MK 4(2))
+  reforms: policyengine_nz.tests.kiwisaver_parameter_checks.KiwiSaverParameterChecks
+  period: "2025-07-01"
+  absolute_error_margin: 0.000001
+  input:
+    kiwisaver_parameter_path: government_contribution_match_rate
+  output:
+    kiwisaver_parameter_value:
+      "2022-04-01": 0.5
+      "2025-06-30": 0.5
+      "2025-07-01": 0.25
+      "2026-06-30": 0.25
+      "2026-07-01": 0.25
+
+- name: Government contribution income threshold applies from 1 July 2025 (Income Tax Act s MK 2(1)(cc))
+  reforms: policyengine_nz.tests.kiwisaver_parameter_checks.KiwiSaverParameterChecks
+  period: "2025-07-01"
+  absolute_error_margin: 0.0001
+  input:
+    kiwisaver_parameter_path: government_contribution_income_threshold
+  output:
+    kiwisaver_parameter_value:
+      "2025-07-01": 180000
+      "2026-06-30": 180000
+      "2026-07-01": 180000

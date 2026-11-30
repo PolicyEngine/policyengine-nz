@@ -1,24 +1,57 @@
 description: KiwiSaver contribution rates for employees and employers
-reference:
-  - title: KiwiSaver contribution rates
-    href: https://www.ird.govt.nz/kiwisaver/kiwisaver-deductions/kiwisaver-deduction-rates
-  - title: KiwiSaver overview
-    href: https://www.kiwisaver.govt.nz/new/contributions/contribution-rates/
 metadata:
   label: KiwiSaver contribution rates
 rates:
   employee_minimum:
-    description: Minimum employee contribution rate
+    description: Default employee contribution rate under KiwiSaver Act section 64(1)(a), for an employee with no rate reduction and no chosen rate; before 1 April 2028 this excludes members first subject to section 60(1) before 1 April 2009, whose default under section 64(1)(ab) is 4%
     metadata:
       unit: /1
-      label: Employee minimum contribution rate
+      label: Default employee contribution rate
+      reference:
+        - title: KiwiSaver Act 2006, section 64(1)(a)
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/latest/sections/DLM379037/
     values:
       2022-04-01: 0.03  # 3%
       2023-04-01: 0.03
       2024-04-01: 0.03
       2025-04-01: 0.03
+      2026-04-01:
+        value: 0.035
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 20(1)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441537/
+            - title: Taxation (Budget Measures) Act 2025, section 2(5)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441483/
+      2028-04-01:
+        value: 0.04
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 20(2)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441537/
+            - title: Taxation (Budget Measures) Act 2025, section 2(6)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441483/
+  employee_rate_reduction:
+    description: Employee contribution rate under KiwiSaver Act section 64(1)(c) while the employee has a rate reduction under subpart 3B, for pay calculated on or after 1 April 2026; it has no value before that date, so a formula must check the date before it reads this rate
+    metadata:
+      unit: /1
+      label: Employee contribution rate with a rate reduction
+      reference:
+        - title: KiwiSaver Act 2006, section 64(1)(c)
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/latest/sections/DLM379037/
+        - title: Taxation (Budget Measures) Act 2025, section 20(3)
+          href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441537/
+    values:
+      2026-04-01: 0.03  # 3%
   employee_options:
-    description: Available employee contribution rate options
+    description: Elective employee contribution rates under KiwiSaver Act section 64(2); 3.5% can also be chosen from 1 April 2026 to 31 March 2028, and the 4% option equals the default rate from 1 April 2028
+    metadata:
+      label: Elective employee contribution rates
+      reference:
+        - title: KiwiSaver Act 2006, section 64(2)
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/latest/sections/DLM379037/
+        - title: Taxation (Budget Measures) Act 2025, section 20(1) and (4)
+          href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441537/
     4_percent:
       values:
         2022-04-01: 0.04  # 4%
@@ -44,22 +77,102 @@ rates:
         2024-04-01: 0.10
         2025-04-01: 0.10
   employer_minimum:
-    description: Minimum employer contribution rate
+    description: Default compulsory employer contribution rate under KiwiSaver Act section 101D(4) (section 101D(4)(b) from 1 April 2026), before any reduced rate or offsets
     metadata:
       unit: /1
-      label: Employer minimum contribution rate
+      label: Default employer contribution rate
+      reference:
+        - title: KiwiSaver Act 2006, section 101D(4)
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/latest/sections/DLM1233474/
     values:
       2022-04-01: 0.03  # 3%
       2023-04-01: 0.03
       2024-04-01: 0.03
       2025-04-01: 0.03
+      2026-04-01:
+        value: 0.035
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 22(1), new section 101D(4)(b)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441539/
+            - title: Taxation (Budget Measures) Act 2025, section 2(5)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441483/
+      2028-04-01:
+        value: 0.04
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 22(2)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441539/
+            - title: Taxation (Budget Measures) Act 2025, section 2(6)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441483/
+  employer_rate_reduction:
+    description: Compulsory employer contribution rate an employer may choose under KiwiSaver Act section 101D(4)(a) when the employee has been granted a rate reduction under subpart 3B, or is a member of a complying superannuation fund with a 3% contribution rate under clause 7 of schedule 28 of the Income Tax Act 2007; it has no value before 1 April 2026, so a formula must check the date before it reads this rate
+    metadata:
+      unit: /1
+      label: Optional employer contribution rate with a rate reduction
+      reference:
+        - title: KiwiSaver Act 2006, section 101D(4)(a)
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/latest/sections/DLM1233474/
+        - title: Taxation (Budget Measures) Act 2025, section 22(1), new section 101D(4)(a)
+          href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441539/
+        - title: Taxation (Budget Measures) Act 2025, section 2(5)
+          href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441483/
+    values:
+      2026-04-01: 0.03  # 3%
   government_contribution:
-    description: Annual government contribution (Member Tax Credit)
+    description: Maximum government contribution for the 1 July to 30 June tax credit year
     metadata:
       unit: currency-NZD
       label: Maximum annual government contribution
+      reference:
+        - title: Income Tax Act 2007, section MK 4(2) and (4)
+          href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/DLM1518607/
     values:
       2022-04-01: 521.43  # Maximum annual Member Tax Credit
       2023-04-01: 521.43
       2024-04-01: 521.43
       2025-04-01: 521.43
+      2025-07-01:
+        value: 260.72
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 13(2), (4), and (7)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441517/
+  government_contribution_match_rate:
+    description: Share of a member's credit contributions for the tax credit year that the government contribution matches, up to the maximum
+    metadata:
+      unit: /1
+      label: Government contribution match rate
+      reference:
+        - title: Income Tax Act 2007, section MK 4(2) and (3)
+          href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/DLM1518607/
+    values:
+      2022-04-01: 0.5  # half
+      2025-07-01:
+        value: 0.25  # quarter
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 13(2), (3), and (7)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441517/
+  government_contribution_income_threshold:
+    description: Highest taxable income for the corresponding tax year at which a member is eligible for the government contribution; no income test applied before the tax credit year starting 1 July 2025, which this parameter encodes as an unlimited threshold
+    metadata:
+      unit: currency-NZD
+      label: Government contribution income threshold
+      reference:
+        - title: Income Tax Act 2007, section MK 2(1)(cc)
+          href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/DLM1518602/
+        - title: Income Tax Act 2007, section MK 2B
+          href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/LMS1454133/
+    values:
+      2022-04-01: .inf  # no income test before 1 July 2025
+      2025-07-01:
+        value: 180_000
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 9(3) and (5)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441511/
+            - title: Taxation (Budget Measures) Act 2025, section 10(3) and (5)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441512/
+            - title: Taxation (Budget Measures) Act 2025, section 11
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441515/

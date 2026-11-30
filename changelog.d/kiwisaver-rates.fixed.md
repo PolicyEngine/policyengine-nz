@@ -1,0 +1,1 @@
+Update the default KiwiSaver employee and employer contribution rates to 3.5% from 1 April 2026 and 4% from 1 April 2028, and the government contribution to a quarter of member contributions up to $260.72 from 1 July 2025.
