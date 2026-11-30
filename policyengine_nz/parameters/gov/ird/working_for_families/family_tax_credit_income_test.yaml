@@ -1,27 +1,52 @@
-description: Family Tax Credit income thresholds and abatement rates
-reference:
-  - title: Family Tax Credit
-    href: https://www.ird.govt.nz/working-for-families/types/family-tax-credit
-  - title: Working for Families income test
-    href: https://www.ird.govt.nz/working-for-families/eligibility/income-test
+description: Income test for the abating Working for Families tax credit under Income Tax Act 2007 section MD 13(3)(a); the abatement reduces the Family Tax Credit first and the In-Work Tax Credit second (section MD 2(2)(c)); values start with the 2021–22 tax year
 metadata:
-  label: Family Tax Credit income test parameters
+  label: Family Tax Credit and In-Work Tax Credit income test
 thresholds:
   full_payment_threshold:
-    description: Family income threshold below which full FTC is paid
+    description: Annual family scheme income above which the full-year abatement applies, under section MD 13(3)(a)
     metadata:
       unit: currency-NZD
+      label: Working for Families abatement threshold
+      reference:
+        - title: Income Tax Act 2007, section MD 13(3)(a)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html
     values:
-      2022-04-01: 42700
-      2023-04-01: 42700
-      2024-04-01: 42700
-      2025-04-01: 42700
+      2021-04-01:
+        value: 42700
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html
+      2026-04-01:
+        value: 44900
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 7
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/
   abatement_rate:
-    description: Rate at which FTC is reduced above threshold
+    description: Abatement per complete dollar of family scheme income over the threshold, under section MD 13(3)(a)
     metadata:
       unit: /1
+      label: Working for Families abatement rate
+      reference:
+        - title: Income Tax Act 2007, section MD 13(3)(a)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html
     values:
-      2022-04-01: 0.25  # 25 cents for every dollar above threshold
-      2023-04-01: 0.25
-      2024-04-01: 0.25
-      2025-04-01: 0.25
+      2021-04-01:
+        value: 0.25
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html
+      2022-04-01:
+        value: 0.27
+        metadata:
+          reference:
+            - title: Taxation (COVID-19 Support Payments and Working for Families Tax Credits) Act 2021, section 11
+              href: https://www.legislation.govt.nz/act/public/2021/52/en/latest/
+      2026-04-01:
+        value: 0.275
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 7
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/

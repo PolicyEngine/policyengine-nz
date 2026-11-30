@@ -54,9 +54,23 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 - **GST**: 15% goods and services tax
 
 ### Working for Families (Inland Revenue Department)
-- **Family Tax Credit**: Up to $6,552 per child aged 0-15, $8,372 per child aged 16-18
-- **In-Work Tax Credit**: $5,304 base rate (2025) for working families
-- **Best Start**: $73 per week for children under 3 (income-tested after first year)
+- **Family Tax Credit**: $7,921 a year for the eldest child and $6,454 for each other child (2026-27), abated with the In-Work Tax Credit at 27.5% of family income over $44,900
+- **In-Work Tax Credit**: $7,670 a year for working families with up to three children (2026-27), returning to $5,070 from 2027-28, plus $780 for each further child
+- **Best Start**: $4,041 a year for each child under 3 (2026-27), abated at 21% of family income over $79,000; children born before 1 April 2026 are not abated in their first year
+
+Working for Families credits are calculated for the tax year that ends in March of the period year: `2025` covers 1 April 2024 to 31 March 2025. Declare `families` with `parents` and `children`, and set each person's `age`. Without `families`, or in a family with no `children`, members under 16 count as children and older members count as caregivers whose income counts toward family income. Set `child_birth_date` for exact part-year amounts; otherwise a child is taken as born on 1 October of the birth year implied by their age at 31 March.
+
+```python
+situation = {
+    "people": {
+        "parent": {"employment_income": {"2027": 40000}, "age": {"2027": 35}},
+        "child": {"age": {"2027": 2}},
+    },
+    "families": {"family": {"parents": ["parent"], "children": ["child"]}},
+}
+sim = Simulation(situation=situation, tax_benefit_system=system)
+sim.calculate("family_tax_credit", "2027")  # 7,921
+```
 
 ### Social Security Benefits (Work and Income)
 - **Jobseeker Support**: Up to $374.66 per week for single adults 25+ (2025)

@@ -86,15 +86,20 @@
   input:
     people:
       first:
+        # Ages keep both parents out of the under-16 child count that the
+        # Working for Families formulas apply to a family with no child role.
+        age: 40
         employment_income: 40_000
       second:
+        age: 38
         self_employment_income: -10_000
     families:
       family:
         parents: [first, second]
   output:
     taxable_income: [40_000, 0]
-    # Without the zero floor on taxable_income this would be 30,000.
+    # family_income ignores the loss-making activity (Income Tax Act 2007,
+    # section MB 3(2)), so the loss does not offset the first parent's wages.
     family_income: 40_000
 
 - name: A negative taxable income override gives zero tax

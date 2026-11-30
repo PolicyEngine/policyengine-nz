@@ -1,4 +1,18 @@
-- name: Family Tax Credit for family with 2 children under 16, low income
+# Working for Families cases. Period N is the tax year from 1 April N - 1 to
+# 31 March N. Sections are of the Income Tax Act 2007. Ages are at 31 March;
+# a child without child_birth_date is taken as born on 1 October of the birth
+# year that age implies. Rates by tax year: Family Tax Credit (MD 3(4)) eldest
+# and other child 5,878/4,745 (2021-22), 6,642/5,412 (2022-23), 7,121/5,802
+# (2023-24), 7,524/6,130 (2024-25 and 2025-26), 7,921/6,454 (2026-27);
+# abatement (MD 13) 25% over 42,700 (2021-22), 27% over 42,700 (2022-23 to
+# 2025-26), 27.5% over 44,900 (2026-27); In-Work Tax Credit (MD 10) amount A
+# 3,770, 5,070 from 31 July 2024, 7,670 for 2026-27, 5,070 from 2027-28, and
+# amount B 780; Best Start (MG 2, MG 3) 3,120, 3,388, 3,632, 3,838 and 4,041,
+# abated 21% over 79,000.
+
+# Family Tax Credit
+
+- name: Family Tax Credit for two children in 2024-25 (MD 3)
   period: 2025
   input:
     people:
@@ -14,9 +28,9 @@
         parents: [parent]
         children: [child1, child2]
   output:
-    family_tax_credit: 13_104  # 2 children * $6,552 = $13,104 (no abatement)
+    family_tax_credit: 13_654  # 7,524 + 6,130; income under 42,700
 
-- name: Family Tax Credit for family with 2 children, high income (with abatement)
+- name: Family Tax Credit abated at $80,000 in 2024-25 (MD 13)
   period: 2025
   input:
     people:
@@ -32,16 +46,534 @@
         parents: [parent]
         children: [child1, child2]
   output:
-    family_tax_credit: 3_779  # Base $13,104 - abatement of $9,325 = $3,779
+    family_credit_abatement: 10_071  # (80,000 - 42,700) x 0.27
+    family_tax_credit: 3_583  # 13,654 - 10,071
 
-- name: In-Work Tax Credit for working family with 2 children
-  period: 2025
+- name: Family Tax Credit at $30,000 and $80,000, and the In-Work Tax Credit, in 2021-22 (MD 3, MD 10, MD 13)
+  period: 2022
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 30_000
+      child_a1:
+        age: 8
+      child_a2:
+        age: 12
+      parent_b:
+        age: 35
+        employment_income: 80_000
+      child_b1:
+        age: 8
+      child_b2:
+        age: 12
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a1, child_a2]
+      family_b:
+        parents: [parent_b]
+        children: [child_b1, child_b2]
+  output:
+    # 5,878 + 4,745 = 10,623; abatement (80,000 - 42,700) x 0.25 = 9,325
+    family_credit_abatement: [0, 9_325]
+    family_tax_credit: [10_623, 1_298]  # 10,623 - 9,325
+    in_work_tax_credit: [3_770, 3_770]  # the Family Tax Credit absorbs the abatement
+
+- name: Family Tax Credit at $30,000 and $80,000, and the In-Work Tax Credit, in 2022-23 (MD 3, MD 10, MD 13)
+  period: 2023
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 30_000
+      child_a1:
+        age: 8
+      child_a2:
+        age: 12
+      parent_b:
+        age: 35
+        employment_income: 80_000
+      child_b1:
+        age: 8
+      child_b2:
+        age: 12
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a1, child_a2]
+      family_b:
+        parents: [parent_b]
+        children: [child_b1, child_b2]
+  output:
+    # 6,642 + 5,412 = 12,054; 12,054 - (80,000 - 42,700) x 0.27 = 1,983
+    family_tax_credit: [12_054, 1_983]
+    in_work_tax_credit: [3_770, 3_770]
+
+- name: Family Tax Credit and abatement use 366 days in 2023-24 (MD 3, MD 13)
+  period: 2024
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 30_000
+      child_a1:
+        age: 8
+      child_a2:
+        age: 5
+      parent_b:
+        age: 35
+        employment_income: 80_000
+      child_b1:
+        age: 8
+      child_b2:
+        age: 5
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a1, child_a2]
+      family_b:
+        parents: [parent_b]
+        children: [child_b1, child_b2]
+  output:
+    # (7,121 + 5,802) x 366 / 365 = 12,958.4055
+    # abatement 10,071 x 366 / 365 = 10,098.5918; 12,958.4055 - 10,098.5918
+    family_credit_abatement: [0, 10_098.5918]
+    family_tax_credit: [12_958.4055, 2_859.8137]
+    in_work_tax_credit: [3_770, 3_770]  # 52 whole weeks / 52
+
+- name: Family Tax Credit at $30,000 and $80,000 in 2025-26 (MD 3, MD 13)
+  period: 2026
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 30_000
+      child_a1:
+        age: 8
+      child_a2:
+        age: 12
+      parent_b:
+        age: 35
+        employment_income: 80_000
+      child_b1:
+        age: 8
+      child_b2:
+        age: 12
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a1, child_a2]
+      family_b:
+        parents: [parent_b]
+        children: [child_b1, child_b2]
+  output:
+    # 7,524 + 6,130 = 13,654 (rates unchanged since 1 April 2024); abatement
+    # (80,000 - 42,700) x 0.27 = 10,071
+    family_credit_abatement: [0, 10_071]
+    family_tax_credit: [13_654, 3_583]  # 13,654 - 10,071
+    in_work_tax_credit: [5_070, 5_070]
+
+- name: Family Tax Credit for one, two and three children in 2026-27 (MD 3(4), MD 13)
+  period: 2027
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 30_000
+      child_a1:
+        age: 8
+      parent_b:
+        age: 35
+        employment_income: 80_000
+      child_b1:
+        age: 8
+      child_b2:
+        age: 12
+      parent_c:
+        age: 35
+        employment_income: 30_000
+      child_c1:
+        age: 5
+      child_c2:
+        age: 8
+      child_c3:
+        age: 12
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a1]
+      family_b:
+        parents: [parent_b]
+        children: [child_b1, child_b2]
+      family_c:
+        parents: [parent_c]
+        children: [child_c1, child_c2, child_c3]
+  output:
+    # One child 7,921; two children 7,921 + 6,454 = 14,375, less
+    # (80,000 - 44,900) x 0.275 = 9,652.5; three children 7,921 + 2 x 6,454
+    family_credit_abatement: [0, 9_652.5, 0]
+    family_tax_credit: [7_921, 4_722.5, 20_829]
+    in_work_tax_credit: [7_670, 7_670, 7_670]  # amount A for up to three children
+
+- name: Family Tax Credit for two children under the threshold in 2026-27 (MD 3)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 40_000
+      child1:
+        age: 9
+      child2:
+        age: 6
+    families:
+      family:
+        parents: [parent]
+        children: [child1, child2]
+  output:
+    family_tax_credit: 14_375  # 7,921 + 6,454; income under 44,900
+
+- name: Abatement reduces the Family Tax Credit and then the In-Work Tax Credit (MD 2(2)(c))
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 38
+        employment_income: 60_000
+      partner:
+        age: 36
+        employment_income: 40_000
+      child1:
+        age: 9
+      child2:
+        age: 6
+    families:
+      family:
+        parents: [parent, partner]
+        children: [child1, child2]
+  output:
+    family_income: 100_000
+    family_credit_abatement: 15_152.5  # (100,000 - 44,900) x 0.275
+    family_tax_credit: 0  # 14,375 - 15,152.5, floored at zero
+    in_work_tax_credit_before_abatement: 7_670
+    in_work_tax_credit: 6_892.5  # 7,670 - (15,152.5 - 14,375)
+
+- name: Partner income counts toward family income (MD 13(3)(a)(ii))
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 2_000
+      partner:
+        age: 34
+        employment_income: 50_000
+      child:
+        age: 8
+    families:
+      family:
+        parents: [parent, partner]
+        children: [child]
+  output:
+    family_income: 52_000
+    family_tax_credit: 5_968.5  # 7,921 - (52,000 - 44,900) x 0.275
+    in_work_tax_credit: 7_670
+
+- name: Abatement starts one dollar over the 2025-26 threshold (MD 13(3)(a))
+  period: 2026
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 42_700
+      child_a:
+        age: 8
+      parent_b:
+        age: 35
+        employment_income: 42_701
+      child_b:
+        age: 8
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a]
+      family_b:
+        parents: [parent_b]
+        children: [child_b]
+  output:
+    family_credit_abatement: [0, 0.27]  # 27 cents for the one complete dollar
+    family_tax_credit: [7_524, 7_523.73]
+
+- name: Abatement counts only complete dollars over the 2026-27 threshold (MD 13(3)(a))
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 44_900
+      child_a:
+        age: 8
+      parent_b:
+        age: 35
+        employment_income: 44_901.99
+      child_b:
+        age: 8
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a]
+      family_b:
+        parents: [parent_b]
+        children: [child_b]
+  output:
+    family_credit_abatement: [0, 0.275]  # one complete dollar at 27.5 cents
+
+- name: A business loss offsets neither the caregiver's own wages nor a partner's (MB 3(2))
+  period: 2027
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 60_000
+        self_employment_income: -20_000  # same person as the wages
+      child_a:
+        age: 8
+      parent_b:
+        age: 35
+        employment_income: 60_000
+      partner_b:
+        age: 34
+        self_employment_income: -20_000
+      child_b:
+        age: 8
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a]
+      family_b:
+        parents: [parent_b, partner_b]
+        children: [child_b]
+  output:
+    # MB 3(2) ignores the loss-making activity, so 60,000 in both families
+    family_income: [60_000, 60_000]
+    family_tax_credit: [3_768.5, 3_768.5]  # 7,921 - (60,000 - 44,900) x 0.275
+    in_work_tax_credit: [7_670, 7_670]
+
+- name: A child's investment income over $500 counts toward family income (MB 11)
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 45_000
+      child_a:
+        age: 8
+        investment_income: 500
+      parent_b:
+        age: 35
+        employment_income: 45_000
+      child_b:
+        age: 8
+        investment_income: 501
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a]
+      family_b:
+        parents: [parent_b]
+        children: [child_b]
+  output:
+    family_income: [45_000, 45_001]  # (501 - 500) / 1 principal caregiver
+    family_tax_credit: [7_893.5, 7_893.225]  # 7,921 - 100 x 0.275 and - 101 x 0.275
+
+# Who counts as a child
+
+- name: An 18-year-old at school counts until 31 December of the year they turn 18 (MC 9)
+  period: 2026
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 45
+        employment_income: 30_000
+      student:
+        age: 18  # taken as born 1 October 2007, so 18 on 1 October 2025
+        wff_qualifying_18_year_old: true
+      sibling:
+        age: 10
+    families:
+      family:
+        parents: [parent]
+        children: [student, sibling]
+  output:
+    num_children: 2
+    family_tax_credit: 12_142.4932  # 7,524 + 6,130 x 275 / 365 (1 April to 31 December)
+    in_work_tax_credit: 5_070
+
+- name: Children count by day in 2023-24, and a caregiver aged 17 qualifies (MC 3, MC 9)
+  period: 2024
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 17
+        self_employment_income: 1_000
+      eldest:
+        age: 18  # 18 on 1 October 2023; counts to 31 December 2023 (275 days)
+        wff_qualifying_18_year_old: true
+      other:
+        age: 18  # 18 on 1 October 2023; counts to 30 September 2023 (183 days)
+      baby:
+        age: 0
+        child_birth_date: "2023-04-01"
+    families:
+      family:
+        parents: [parent]
+        children: [eldest, other, baby]
+  output:
+    num_children: 3
+    # (7,121 x 366 + 5,802 x (2 x 183 + 92)) / 365: three children for 183
+    # days, two for 92 days and one for 91 days
+    family_tax_credit: 14_420.8274
+    in_work_tax_credit: 3_770  # never more than three children
+    best_start: 3_641.9507  # 3,632 x 366 / 365; first year not abated
+
+- name: A financially independent 17-year-old is not a child (YA 1)
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 45
+        employment_income: 30_000
+      worker:
+        age: 17  # 16 on 1 October 2024, before this tax year
+        is_financially_independent: true
+      sibling:
+        age: 10
+    families:
+      family:
+        parents: [parent]
+        children: [worker, sibling]
+  output:
+    num_children: 1
+    family_tax_credit: 7_524
+
+- name: Child count by age, MC 9 status, relationship and role (YA 1, MC 9)
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 45
+        employment_income: 30_000
+      partner:
+        age: 18  # in the parent role, so not a child
+        wff_qualifying_18_year_old: true
+      aged_17:
+        age: 17  # counts all year
+      aged_18_at_school:
+        age: 18  # counts to 31 December 2025
+        wff_qualifying_18_year_old: true
+      aged_18:
+        age: 18  # counts to 30 September 2025
+      aged_19_at_school:
+        age: 19  # 18 on 1 October 2024; MC 9 period ended 31 December 2024
+        wff_qualifying_18_year_old: true
+      aged_16_with_partner:
+        age: 16
+        has_partner: true
+    families:
+      family:
+        parents: [parent, partner]
+        children: [aged_17, aged_18_at_school, aged_18, aged_19_at_school, aged_16_with_partner]
+  output:
+    num_children: 3
+
+- name: Without families, members under 16 count as children (MC 3)
+  period: 2026
   input:
     people:
       parent:
         age: 35
         employment_income: 30_000
-        work_hours_per_week: 25
+      child1:
+        age: 8
+      child2:
+        age: 12
+  output:
+    family_tax_credit: 13_654  # 7,524 + 6,130
+    in_work_tax_credit: 5_070
+
+- name: A 16-year-old partner in the parent role is not a child
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 30
+        employment_income: 10_000
+      partner:
+        age: 16
+    families:
+      family:
+        parents: [parent, partner]
+  output:
+    num_children: 0
+    family_tax_credit: 0
+    in_work_tax_credit: 0
+    best_start: 0
+
+- name: A caregiver under 16 does not qualify (MC 3)
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 15
+        employment_income: 10_000
+      child:
+        age: 1
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    family_tax_credit: 0
+    in_work_tax_credit: 0
+    best_start: 0
+
+- name: A child with a care payment counts for the In-Work Tax Credit only (YA 1, MD 6(2))
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 40
+        employment_income: 30_000
+      child:
+        age: 10
+      foster_child:
+        age: 8
+        wff_care_payment_child: true
+    families:
+      family:
+        parents: [parent]
+        children: [child, foster_child]
+  output:
+    num_children: 2
+    family_tax_credit: 7_524  # eldest-child amount for one dependent child
+    in_work_tax_credit: 5_070
+
+# In-Work Tax Credit
+
+- name: In-Work Tax Credit for a working family with two children in 2025-26 (MD 10)
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 30_000
       child1:
         age: 8
       child2:
@@ -51,9 +583,191 @@
         parents: [parent]
         children: [child1, child2]
   output:
-    in_work_tax_credit: 4_004  # Base rate for families with 1-3 children (2024-04-01 params)
+    in_work_tax_credit: 5_070
 
-- name: Best Start for family with 1 young child
+- name: In-Work Tax Credit in 2024-25 when each week takes its last day's rate (modelling choice; MF 4J and MF 4K)
+  period: 2025
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 30_000
+      child1:
+        age: 8
+      child2:
+        age: 12
+    families:
+      family:
+        parents: [parent]
+        children: [child1, child2]
+  output:
+    # Weeks from 1 April 2024: 17 weeks end before 31 July 2024 and take
+    # 3,770; 35 take 5,070. (17 x 3,770 + 35 x 5,070) / 52 = 4,645. No source
+    # settles the week that straddles 31 July, where the MF 4J window (to 30
+    # July) meets the MF 4K window.
+    in_work_tax_credit: 4_645
+
+- name: In-Work Tax Credit returns to $5,070 from 2027-28 (2026 Act s 105(2))
+  period: 2028
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 30_000
+      child_a1:
+        age: 8
+      child_a2:
+        age: 12
+      parent_b:
+        age: 35
+        employment_income: 30_000
+      child_b1:
+        age: 2
+      child_b2:
+        age: 4
+      child_b3:
+        age: 6
+      child_b4:
+        age: 8
+      child_b5:
+        age: 10
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a1, child_a2]
+      family_b:
+        parents: [parent_b]
+        children: [child_b1, child_b2, child_b3, child_b4, child_b5]
+  output:
+    in_work_tax_credit: [5_070, 6_630]  # 5,070 and 5,070 + 780 x (5 - 3)
+
+- name: Four children, partner income and a child's earnings in 2025-26 (MD 3, MD 10, MB 1)
+  period: 2026
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 2_000
+      partner:
+        age: 34
+        investment_income: 40_700.75
+      eldest:
+        age: 16
+        employment_income: 5_000  # a child's earnings are not family income
+      child2:
+        age: 9
+      child3:
+        age: 5
+      child4:
+        age: 3  # taken as born 1 October 2022, so 3 on 1 October 2025
+    families:
+      family:
+        parents: [parent, partner]
+        children: [eldest, child2, child3, child4]
+  output:
+    family_income: 42_700.75  # under one complete dollar over 42,700
+    family_tax_credit: 25_914  # 7,524 + 3 x 6,130
+    in_work_tax_credit: 5_850  # 5,070 + 780 x (4 - 3)
+    best_start: 1_924.2575  # 3,838 x 183 / 365, to 30 September 2025
+
+- name: Self-employment at a loss meets the earner test (MD 9(2)(c))
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 35
+        self_employment_income: -5_000
+      child:
+        age: 8
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    family_income: 0
+    family_tax_credit: 7_524
+    in_work_tax_credit: 5_070
+
+- name: Jobseeker Support blocks the In-Work Tax Credit only (MD 8(a))
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 10_000
+        receiving_jobseeker_support: true
+      child:
+        age: 5
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    in_work_tax_credit_disqualifying_benefit: true
+    in_work_tax_credit: 0
+    family_tax_credit: 7_524
+
+- name: A benefit excluded by MD 8 set directly blocks the In-Work Tax Credit only
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 30_000
+      child:
+        age: 5
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        in_work_tax_credit_disqualifying_benefit: true
+  output:
+    in_work_tax_credit: 0
+    family_tax_credit: 7_524
+
+- name: A veterans' parent's allowance or children's pension bars all three credits (MC 6(a))
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 30_000
+        wff_veterans_payment: true
+      child:
+        age: 1
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    family_tax_credit: 0
+    in_work_tax_credit: 0
+    best_start: 0
+
+- name: A child born during the year gives part-year credits (MD 3, MD 10, MG 2)
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 30_000
+      baby:
+        age: 0
+        child_birth_date: "2026-10-01"
+    families:
+      family:
+        parents: [parent]
+        children: [baby]
+  output:
+    family_tax_credit: 3_949.6493  # 7,921 x 182 / 365
+    in_work_tax_credit: 3_835  # 7,670 x 26 whole weeks / 52
+    best_start: 2_014.9644  # 4,041 x 182 / 365; income under 79,000
+
+# Best Start
+
+- name: Best Start for a child aged 1 in 2024-25 (MG 2)
   period: 2025
   input:
     people:
@@ -62,10 +776,233 @@
         employment_income: 50_000
       baby:
         age: 1
-        child_age_months: 12
     families:
       family:
         parents: [parent]
         children: [baby]
   output:
-    best_start: 3_796  # $73 per week * 52 weeks = $3,796
+    best_start: 3_838  # under 3 all year; income under 79,000
+
+- name: A child born from 1 April 2026 is abated from birth and one born before is not (MG 3(2)(b))
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 90_000.75
+      older:
+        age: 1
+        child_birth_date: "2026-03-31"
+      younger:
+        age: 0
+        child_birth_date: "2026-04-01"
+    families:
+      family:
+        parents: [parent]
+        children: [older, younger]
+  output:
+    family_tax_credit_before_abatement: 14_375
+    # Abatement (90,000 - 79,000) x 0.21 = 2,310, shared. For 364 days the
+    # older child is exempt and the younger abated: 4,041 + (4,041 - 2,310).
+    # On 31 March 2027 both are abated: 2 x 4,041 - 2,310. Both give 5,772.
+    best_start: 5_772
+
+- name: Best Start stops on the third birthday and abates only complete dollars (MG 2, MG 3)
+  period: 2026
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 89_000.75
+      child:
+        age: 3
+        child_birth_date: "2022-10-01"
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 871.3808  # (3,838 - 10,000 x 0.21) x 183 / 365
+
+- name: A child aged 0 without a birth date is taken as born on 1 October (MG 2, MG 3)
+  period: 2026
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 35
+        investment_income: 83_000
+      child:
+        age: 0
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 1_913.7425  # 3,838 x 182 / 365; first year not abated
+    family_tax_credit: 0  # 7,524 x 182 / 365 less 40,300 x 0.27 x 182 / 365
+    in_work_tax_credit: 0  # investment income alone does not make an earner
+
+- name: A newborn in 2026-27 can have Best Start and the In-Work Tax Credit abated to zero
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 120_000
+      child:
+        age: 0  # taken as born 1 October 2026, after the cutoff
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 0  # 41,000 x 0.21 = 8,610 exceeds 4,041
+    in_work_tax_credit: 0
+
+- name: Best Start for a child aged 2 at $90,000 in 2026-27 (MG 3)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 90_000
+      child:
+        age: 2
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 1_731  # 4,041 - (90,000 - 79,000) x 0.21
+
+- name: Two abatable children share one Best Start abatement (MG 3; Inland Revenue IR271 tables)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 90_000
+      child1:
+        age: 2
+      child2:
+        age: 2
+    families:
+      family:
+        parents: [parent]
+        children: [child1, child2]
+  output:
+    best_start: 5_772  # 2 x 4,041 - 2,310
+
+- name: A child born before the cutoff is not abated in their first year (MG 3(2)(b)(i))
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 100_000
+      child:
+        age: 0
+        child_birth_date: "2025-04-01"
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 3_838
+
+- name: Best Start for a child aged 2 at $90,000 in 2025-26 (MG 3)
+  period: 2026
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 90_000
+      child:
+        age: 2
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 1_528  # 3,838 - 2,310
+
+- name: Abatement starts at the first birthday for a child born before 1 April 2026 (MG 3(2)(b)(i))
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 200_000
+      child:
+        age: 1
+        child_birth_date: "2025-10-01"
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    # 4,041 x 183 / 365 to 30 September 2026; then 121,000 x 0.21 exceeds 4,041
+    best_start: 2_026.0356
+
+- name: A child aged 1 without a birth date keeps the first-year exemption in 2026-27 (MG 3(2)(b)(i))
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 90_000
+      child:
+        age: 1  # taken as born 1 October 2025
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 2_889.1644  # (4,041 x 183 + (4,041 - 2,310) x 182) / 365
+
+- name: Income under one complete dollar over $79,000 is not abated (MG 3(2)(a))
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 35
+        employment_income: 79_000.99
+      child:
+        age: 2
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    best_start: 4_041
+
+- name: Best Start needs a birth on or after 1 July 2018 (MG 1(1)(d))
+  period: 2022
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent_a:
+        age: 35
+        employment_income: 30_000
+      child_a:
+        age: 3
+        child_birth_date: "2018-06-30"
+      parent_b:
+        age: 35
+        employment_income: 30_000
+      child_b:
+        age: 3
+        child_birth_date: "2018-07-01"
+    families:
+      family_a:
+        parents: [parent_a]
+        children: [child_a]
+      family_b:
+        parents: [parent_b]
+        children: [child_b]
+  output:
+    best_start: [0, 777.863]  # 3,120 x 91 / 365, to 30 June 2021

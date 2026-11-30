@@ -1,59 +1,99 @@
-description: Best Start Tax Credit parameters
-reference:
-  - title: Best Start Tax Credit
-    href: https://www.ird.govt.nz/working-for-families/types/best-start
-  - title: Working for Families payments
-    href: https://www.govt.nz/browse/family-and-whanau/financial-help-for-your-family/working-for-families-payments/
+description: Best Start Tax Credit under Income Tax Act 2007 sections MG 1 to MG 3; values start with the 2021–22 tax year
 metadata:
-  label: Best Start Tax Credit parameters
+  label: Best Start Tax Credit
 rates:
-  weekly_rate:
-    description: Best Start weekly payment per child
+  annual_rate:
+    description: Annual amount for each eligible child under section MG 2; the credit is this amount × days ÷ 365
     metadata:
       unit: currency-NZD
-      label: Best Start weekly rate
+      label: Best Start annual amount
+      reference:
+        - title: Income Tax Act 2007, section MG 2
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63785.html
     values:
-      2022-04-01: 65    # $65 per week
-      2023-04-01: 68    # $68 per week
-      2024-04-01: 73    # $73 per week (up to $3,796 per year)
-      2025-04-01: 73    # Estimated to remain same
+      2021-04-01:
+        value: 3120
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MG 2, as inserted from 1 July 2018 and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63785.html
+      2022-04-01:
+        value: 3388
+        metadata:
+          reference:
+            - title: Taxation (COVID-19 Support Payments and Working for Families Tax Credits) Act 2021, section 14
+              href: https://www.legislation.govt.nz/act/public/2021/52/en/latest/
+      2023-04-01:
+        value: 3632
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2022 (SL 2022/296), clause 6 (revoked from 1 April 2024 by SL 2023/288, clause 6)
+              href: https://www.legislation.govt.nz/regulation/public/2022/0296/latest/whole.html
+      2024-04-01:
+        value: 3838
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2023 (SL 2023/288), clause 5
+              href: https://www.legislation.govt.nz/regulation/public/2023/0288/latest/whole.html
+      2026-04-01:
+        value: 4041
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2025 (SL 2025/260), clause 6
+              href: https://www.legislation.govt.nz/regulation/public/2025/0260/latest/whole.html
 eligibility:
-  # Note: Children born on or after 2018-07-01 are eligible for Best Start.
-  # This is handled in the variable formula, not as a parameter.
   max_age_months:
-    description: Maximum age in months for Best Start eligibility
+    description: Age in months at which a child stops qualifying, under section MG 1; the model reads the value in force on 1 April of each tax year
     metadata:
       unit: months
+      label: Best Start age limit
+      reference:
+        - title: Income Tax Act 2007, section MG 1(1)(c)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63782.html
     values:
-      2022-04-01: 36  # Up to 3 years old
-      2023-04-01: 36
-      2024-04-01: 36
-      2025-04-01: 36
+      2021-04-01: 36
+  eligible_by_birth_date:
+    description: Whether a child born on a given date can receive Best Start, under section MG 1(1)(d); the model reads this at each child's birth date, and a child born before the first date cannot
+    metadata:
+      label: Best Start birth cohort
+      reference:
+        - title: Income Tax Act 2007, section MG 1(1)(d)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63782.html
+    values:
+      2018-07-01: true
 income_test:
-  year_1_threshold:
-    description: Income threshold for first year (no income test)
+  threshold:
+    description: Annual family scheme income above which the Best Start abatement applies, under section MG 3(2)(a)
     metadata:
       unit: currency-NZD
+      label: Best Start abatement threshold
+      reference:
+        - title: Income Tax Act 2007, section MG 3(2)(a)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63788.html
     values:
-      2022-04-01: 999999999  # No income test in first year
-      2023-04-01: 999999999
-      2024-04-01: 999999999
-      2025-04-01: 999999999
-  years_2_3_threshold:
-    description: Income threshold for years 2 and 3
-    metadata:
-      unit: currency-NZD
-    values:
-      2022-04-01: 79000   # $79,000 threshold
-      2023-04-01: 79000
-      2024-04-01: 96295   # Increased threshold
-      2025-04-01: 96295
+      2021-04-01: 79000
   abatement_rate:
-    description: Rate at which Best Start is reduced above threshold (years 2-3)
+    description: Abatement per complete dollar of family scheme income over the threshold, under section MG 3(2)(a)
     metadata:
       unit: /1
+      label: Best Start abatement rate
+      reference:
+        - title: Income Tax Act 2007, section MG 3(2)(a)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63788.html
     values:
-      2022-04-01: 0.21  # 21% abatement rate
-      2023-04-01: 0.21
-      2024-04-01: 0.21
-      2025-04-01: 0.21
+      2021-04-01: 0.21
+  first_year_exempt_by_birth_date:
+    description: Whether the abatement skips the days before a child's first birthday, for a child born on a given date, under section MG 3(2)(b)(i); the model reads this at each child's birth date
+    metadata:
+      label: Best Start first-year exemption by birth date
+      reference:
+        - title: Income Tax Act 2007, section MG 3(2)(b)(i)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63788.html
+    values:
+      2018-07-01: true
+      2026-04-01:
+        value: false
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2025, section 8 (children born on or after 1 April 2026 are abated from birth)
+              href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/

@@ -1,26 +1,82 @@
-description: Family Tax Credit rates per child by age
-reference:
-  - title: Income Tax Act 2007 - Subpart MD
-    href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html
-  - title: Income Tax (Working for Families) Regulations 2004
-    href: https://www.legislation.govt.nz/regulation/public/2004/0052/latest/DLM239105.html
-  - title: Family Tax Credit (IRD)
-    href: https://www.ird.govt.nz/working-for-families/types/family-tax-credit
+description: Annual Family Tax Credit amounts by dependent-child rank under Income Tax Act 2007 section MD 3(4); values start with the 2021–22 tax year, and earlier years are not modelled
 metadata:
-  unit: currency-NZD
-  label: Family Tax Credit rates (per year)
+  label: Family Tax Credit amounts
 rates:
-  child_0_15:
-    description: Annual FTC rate for children aged 0-15
+  eldest_child:
+    description: Annual amount for the eldest dependent child for whom the person is a principal caregiver, under section MD 3(4)(a); the credit is this amount × days ÷ 365
+    metadata:
+      unit: currency-NZD
+      label: Family Tax Credit eldest dependent child amount
+      reference:
+        - title: Income Tax Act 2007, section MD 3(4)(a)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518515.html
     values:
-      2022-04-01: 5890  # $113.27 per week
-      2023-04-01: 6176  # $118.77 per week  
-      2024-04-01: 6552  # $126 per week
-      2025-04-01: 6552  # Estimated to remain same
-  child_16_18:
-    description: Annual FTC rate for children aged 16-18
+      2021-04-01:
+        value: 5878
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MD 3(4)(a), as replaced from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 234(1), and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518515.html
+      2022-04-01:
+        value: 6642
+        metadata:
+          reference:
+            - title: Taxation (COVID-19 Support Payments and Working for Families Tax Credits) Act 2021, section 10
+              href: https://www.legislation.govt.nz/act/public/2021/0052/latest/LMS602695.html
+      2023-04-01:
+        value: 7121
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2022 (SL 2022/296), clause 4 (revoked from 1 April 2024 by SL 2023/288, clause 6)
+              href: https://www.legislation.govt.nz/regulation/public/2022/0296/latest/LMS782500.html
+      2024-04-01:
+        value: 7524
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2023 (SL 2023/288), clause 4
+              href: https://www.legislation.govt.nz/regulation/public/2023/0288/latest/whole.html
+      2026-04-01:
+        value: 7921
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2025 (SL 2025/260), clause 4
+              href: https://www.legislation.govt.nz/regulation/public/2025/0260/latest/whole.html
+  subsequent_child:
+    description: Annual amount for each other dependent child for whom the person is a principal caregiver, under section MD 3(4)(b); the credit is this amount × days ÷ 365
+    metadata:
+      unit: currency-NZD
+      label: Family Tax Credit subsequent dependent child amount
+      reference:
+        - title: Income Tax Act 2007, section MD 3(4)(b)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518515.html
     values:
-      2022-04-01: 7540  # $145 per week
-      2023-04-01: 7904  # $152 per week
-      2024-04-01: 8372  # $161 per week
-      2025-04-01: 8372  # Estimated to remain same
+      2021-04-01:
+        value: 4745
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MD 3(4)(b), as replaced from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 234(1), and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518515.html
+      2022-04-01:
+        value: 5412
+        metadata:
+          reference:
+            - title: Taxation (COVID-19 Support Payments and Working for Families Tax Credits) Act 2021, section 10
+              href: https://www.legislation.govt.nz/act/public/2021/0052/latest/LMS602695.html
+      2023-04-01:
+        value: 5802
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2022 (SL 2022/296), clause 4 (revoked from 1 April 2024 by SL 2023/288, clause 6)
+              href: https://www.legislation.govt.nz/regulation/public/2022/0296/latest/LMS782500.html
+      2024-04-01:
+        value: 6130
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2023 (SL 2023/288), clause 4
+              href: https://www.legislation.govt.nz/regulation/public/2023/0288/latest/whole.html
+      2026-04-01:
+        value: 6454
+        metadata:
+          reference:
+            - title: Income Tax (Tax Credit) Order 2025 (SL 2025/260), clause 4
+              href: https://www.legislation.govt.nz/regulation/public/2025/0260/latest/whole.html

@@ -2,28 +2,17 @@
 
 from policyengine_nz.model_api import *
 
+from policyengine_nz.working_for_families import (
+    best_start_amount,
+    best_start_periods,
+    birth_dates,
+    daily_counts,
+    daily_values,
+    tax_year_days,
+    values_at_dates,
+)
 
-class child_birth_date(Variable):
-    value_type = str
-    entity = Person
-    definition_period = ETERNITY
-    label = "Child birth date"
-    documentation = "Date of birth for determining Best Start eligibility"
-    reference = "https://www.ird.govt.nz/working-for-families/types/best-start"
-
-
-class child_age_months(Variable):
-    value_type = int
-    entity = Person
-    definition_period = YEAR
-    label = "Child age in months"
-    documentation = "Age of child in months for Best Start calculations"
-    reference = "https://www.ird.govt.nz/working-for-families/types/best-start"
-
-    def formula(person, period, parameters):
-        age = person("age", period)
-        # Convert age in years to approximate age in months
-        return age * 12
+ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 
 
 class best_start(Variable):
@@ -31,45 +20,56 @@ class best_start(Variable):
     entity = Family
     definition_period = YEAR
     label = "Best Start Tax Credit"
-    documentation = "Annual Best Start Tax Credit payment for young children"
-    reference = "https://www.ird.govt.nz/working-for-families/types/best-start"
+    documentation = (
+        "Sections MG 1 to MG 3. Each child born on or after 1 July 2018 "
+        "counts from birth, or from 1 April, until the day before their third "
+        "birthday, at the annual amount × days ÷ 365. A child born before 1 "
+        "April 2026 is not abated before their first birthday; a child born "
+        "on or after that date is abated from birth. On each day, one "
+        "family abatement (the abatement rate per complete dollar of family "
+        "income over the threshold) reduces the total for the abatable "
+        "children, "
+        "never below zero, following Inland Revenue's published multi-child "
+        "tables. Without child_birth_date the model takes 1 October of the "
+        "birth year implied by age at 31 March. Shared care (section MG "
+        "2(5)), protected months (section MG 4) and the parental leave and "
+        "parental tax credit exclusions (section MC 6(c)) are not modelled."
+    )
+    reference = (
+        ACT + "LMS63782.html",
+        ACT + "LMS63785.html",
+        ACT + "LMS63788.html",
+        "https://www.ird.govt.nz/working-for-families/types/best-start",
+    )
     unit = NZD
 
     def formula(family, period, parameters):
-        # Get parameters
-        p = parameters(period).gov.ird.working_for_families.best_start
-
-        # Count eligible children (born after cutoff, under max age)
-        children_ages_months = family.members("child_age_months", period)
-        is_child = family.members("is_child", period)
-
-        # Check age eligibility (under 3 years = 36 months)
-        max_age_months = p.eligibility.max_age_months
-        eligible_by_age = children_ages_months <= max_age_months
-
-        # For now, assume all children born after cutoff date are eligible
-        # In a full implementation, would check actual birth dates
-        eligible_children = family.sum(is_child * eligible_by_age)
-
-        # Get family income and Best Start parameters
-        family_income = family("family_income", period)
-        weekly_rate = p.rates.weekly_rate
-        annual_rate = weekly_rate * WEEKS_IN_YEAR
-
-        # Calculate base Best Start amount
-        base_amount = eligible_children * annual_rate
-
-        # Apply income test for children in years 2 and 3
-        # For simplicity, applying composite income test
-        # In full implementation, would track each child's age precisely
-        income_threshold = p.income_test.years_2_3_threshold
-        abatement_rate = p.income_test.abatement_rate
-
-        # Calculate reduction for income above threshold
-        excess_income = max_(0, family_income - income_threshold)
-        reduction = excess_income * abatement_rate
-
-        # Apply reduction (but not below zero)
-        final_amount = max_(0, base_amount - reduction)
-
-        return where(eligible_children > 0, final_amount, 0)
+        days = tax_year_days(period)
+        year_start = days[0]
+        n_days = len(days)
+        p = parameters.gov.ird.working_for_families.best_start
+        members = family.members
+        birth = birth_dates(
+            members("child_birth_date", period), members("age", period), year_start
+        )
+        max_months = int(daily_values(p.eligibility.max_age_months, days[:1])[0])
+        exempt, abatable = best_start_periods(
+            birth,
+            year_start,
+            n_days,
+            members("wff_child_start_day", period),
+            members("wff_child_end_day", period),
+            max_months,
+            values_at_dates(p.eligibility.eligible_by_birth_date, birth),
+            values_at_dates(p.income_test.first_year_exempt_by_birth_date, birth),
+        )
+        family_index = family.members_entity_id
+        amount = best_start_amount(
+            daily_counts(family_index, family.count, *exempt, n_days),
+            daily_counts(family_index, family.count, *abatable, n_days),
+            family("family_income", period),
+            daily_values(p.rates.annual_rate, days),
+            daily_values(p.income_test.threshold, days),
+            daily_values(p.income_test.abatement_rate, days),
+        )
+        return where(family("wff_eligible_caregiver", period), amount, 0)

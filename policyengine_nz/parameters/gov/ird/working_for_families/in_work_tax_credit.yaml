@@ -1,48 +1,54 @@
-description: In-Work Tax Credit rates and eligibility
-reference:
-  - title: In-Work Tax Credit
-    href: https://www.ird.govt.nz/working-for-families/types/in-work-tax-credit
-  - title: Budget 2024 - Increasing the In-Work Tax Credit
-    href: https://budget.govt.nz/budget/2024/tax-at-a-glance/increasing-iwtc.htm
+description: Annual In-Work Tax Credit amounts under Income Tax Act 2007 section MD 10; the credit is (amount A + amount B × (children − 3)) × whole weeks ÷ 52, with children at least 3; values start with the 2021–22 tax year
 metadata:
-  label: In-Work Tax Credit parameters
+  label: In-Work Tax Credit amounts
 rates:
   base_rate:
-    description: Base IWTC rate for families with 1-3 children
+    description: Amount A, the annual amount for a family with one to three children, under section MD 10(3)(a); the return to 5,070 on 1 April 2027 applies unless an Order in Council under section 2(43) of the 2026 Act sets an earlier date, which would move that row and split 2026–27 under section MF 4L
     metadata:
       unit: currency-NZD
-      label: Base IWTC rate (per year)
+      label: In-Work Tax Credit amount A
+      reference:
+        - title: Income Tax Act 2007, section MD 10(3)(a)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518534.html
     values:
-      2022-04-01: 3640  # $70 per week
-      2023-04-01: 3796  # $73 per week
-      2024-04-01: 4004  # $77 per week
-      2025-04-01: 5304  # $102 per week (Budget 2024 increase of $50 per fortnight)
+      2021-04-01:
+        value: 3770
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MD 10(3)(a), as amended by the Taxation (Support for Children in Hardship) Act 2015, section 4, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518534.html
+      2024-07-31:
+        value: 5070
+        metadata:
+          reference:
+            - title: Taxation (Budget Measures) Act 2024, section 27
+              href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/
+            - title: Income Tax Act 2007, section MF 4K (instalments from 31 July 2024 to 31 March 2025)
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS967342.html
+      2026-04-01:
+        value: 7670
+        metadata:
+          reference:
+            - title: Taxation (Annual Rates for 2025–26, Compliance Simplification, and Remedial Measures) Act 2026, section 105(1)
+              href: https://www.legislation.govt.nz/act/public/2026/8/en/latest/
+      2027-04-01:
+        value: 5070
+        metadata:
+          reference:
+            - title: Taxation (Annual Rates for 2025–26, Compliance Simplification, and Remedial Measures) Act 2026, sections 2(43)–(44) and 105(2)
+              href: https://www.legislation.govt.nz/act/public/2026/8/en/latest/
   additional_child_rate:
-    description: Additional IWTC rate for each child beyond 3
+    description: Amount B, the annual amount for each child after the third, under section MD 10(3)(b)
     metadata:
-      unit: currency-NZD  
-      label: Additional IWTC rate per child (per year)
+      unit: currency-NZD
+      label: In-Work Tax Credit amount B
+      reference:
+        - title: Income Tax Act 2007, section MD 10(3)(b)
+          href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518534.html
     values:
-      2022-04-01: 780   # $15 per week per child
-      2023-04-01: 832   # $16 per week per child
-      2024-04-01: 884   # $17 per week per child
-      2025-04-01: 884   # No additional increase announced
-work_hours:
-  minimum_hours_single:
-    description: Minimum work hours per week for single parents
-    metadata:
-      unit: hours
-    values:
-      2022-04-01: 20
-      2023-04-01: 20
-      2024-04-01: 20
-      2025-04-01: 20
-  minimum_hours_couple:
-    description: Minimum combined work hours per week for couples
-    metadata:
-      unit: hours
-    values:
-      2022-04-01: 30
-      2023-04-01: 30
-      2024-04-01: 30
-      2025-04-01: 30
+      2021-04-01:
+        value: 780
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MD 10(3)(b), in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518534.html
