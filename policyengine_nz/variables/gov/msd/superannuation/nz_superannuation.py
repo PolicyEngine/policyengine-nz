@@ -36,9 +36,10 @@ class nz_superannuation(Variable):
         "N starts on 1 January N and stands for the tax year ending on 31 March "
         "N. A period such as year:2025-04 starts on the date it names, so one "
         "that spans 1 April keeps the earlier rate. Rates change on 1 April, so "
-        "2026 and year:2025-04 give the same amount, unless a reform is in "
-        "force on only one of those two dates. The rates start with the 2022-23 "
-        "tax year (period 2023); earlier periods raise an error."
+        "with the same inputs 2026 and year:2025-04 give the same amount, unless "
+        "a reform gives a rate or the age threshold different values on those "
+        "two start dates. The rates start on 1 April 2022, so the first bare "
+        "year is 2023. A period that starts before 1 April 2022 raises an error."
     )
     reference = "https://www.legislation.govt.nz/act/public/2001/84/en/latest/sections/DLM115004/"
     unit = NZD
