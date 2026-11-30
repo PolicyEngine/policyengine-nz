@@ -205,14 +205,28 @@ def test_a_fourth_care_payment_child_stopping_starts_a_period(system):
     assert amounts == _close(0, 8_450 * 26 / 52 - 8_056.5 * 183 / 365, 0)
 
 
-def test_a_swap_of_best_start_children_with_care_payments_starts_a_period(system):
-    # One stops and one is born on 2 April, so no credit's count changes.
+def test_a_swap_of_best_start_children_with_care_payments_starts_no_period(system):
+    # One stops and one is born on 2 April, so no credit's amount or type
+    # changes, and section MC 8(1)(c) and (d) cover only the Family Tax Credit's
+    # children.
     worker = {"age": 35, "employment_income": 90_000}
     paid = {"wff_care_payment_child": True}
     stops = {**TODDLER, **paid, "wff_child_last_day": "2026-04-01"}
     born = {"age": 0, "child_birth_date": "2026-04-02", **paid}
     amounts = _amounts(system, [worker], [CHILD, stops, born])
-    assert amounts == _close(0, 7_670 - 4_481.5 * 364 / 365, 4_041 - 2_310)
+    assert amounts == _close(0, 7_670 - 4_481.5, 4_041 - 2_310)
+
+
+def test_twins_replacing_a_best_start_child_start_a_period(system):
+    # Best Start's amount doubles on 2 April. $90,000 abates Best Start by
+    # 11,000 x 0.21 = 2,310 a day-year, shared by the abatable children.
+    worker = {"age": 35, "employment_income": 90_000}
+    paid = {"wff_care_payment_child": True}
+    stops = {**TODDLER, **paid, "wff_child_last_day": "2026-04-01"}
+    born = {"age": 0, "child_birth_date": "2026-04-02", **paid}
+    amounts = _amounts(system, [worker], [CHILD, stops, born, born])
+    best_start = (1_731 + (2 * 4_041 - 2_310) * 364) / 365
+    assert amounts == _close(0, 7_670 - 4_481.5 * 364 / 365, best_start)
 
 
 def test_a_birth_that_brings_in_no_credit_starts_no_period():
@@ -251,15 +265,23 @@ def test_credits_before_abatement_need_no_best_start_rule():
     assert amounts == _close(7_921, 7_670, 12_402.5)
 
 
-def test_a_fourth_care_payment_child_starts_no_period_without_a_supplement():
-    # With amount B at zero, a fourth child changes no credit's amount.
+@pytest.mark.parametrize(
+    "amount_b, days", [(0, 365), (0.01, 364), (780, 364), (10**15, 364)]
+)
+def test_a_fourth_care_payment_child_starts_a_period_with_any_supplement(
+    amount_b, days
+):
+    # With amount B at zero, the fourth child's 18th birthday on 2 April
+    # changes no credit's amount, and with any amount B it does. No week ends
+    # on 1 April, so amount B is never paid.
     path = "in_work_tax_credit.rates.additional_child_rate"
-    system = _reformed(path, "2026-04-01", 0)
+    system = _reformed(path, "2026-04-01", amount_b)
     worker = {"age": 35, "employment_income": 90_000}
     paid = {**CHILD, "wff_care_payment_child": True}
     eighteen = {**paid, "age": 18, "child_birth_date": "2008-04-02"}
-    amounts = _amounts(system, [worker], [CHILD, paid, paid, eighteen])
-    assert amounts == _close(0, 7_670 - 4_481.5, 0)
+    with np.errstate(all="raise"):
+        amounts = _amounts(system, [worker], [CHILD, paid, paid, eighteen])
+    assert amounts == _close(0, 7_670 - 4_481.5 * days / 365, 0)
 
 
 PAID = {"wff_care_payment_child": True}
@@ -793,12 +815,17 @@ def test_a_dollar_on_a_larger_income_can_add_two_complete_dollars(system):
         ("in_work_tax_credit_earner_status", "set NO for a person whose business"),
         ("in_work_tax_credit_earner", "set the status to NO"),
         ("num_children", "setting num_children or is_child changes no credit"),
-        ("family_credit_abatement", "starts or stops qualifying for Best Start"),
-        ("family_credit_abatement", "section MD 10(3)(c) takes at least three"),
+        ("family_credit_abatement", "for the In-Work Tax Credit or for Best Start"),
+        ("family_credit_abatement", "pays amount B from the fourth child"),
         ("family_credit_abatement", "income that comes evenly through it"),
         ("family_credit_abatement", "changes neither a credit's amount nor"),
-        ("family_credit_abatement", "rounded to the nearest cent before its"),
-        ("best_start", "rounded to the nearest cent before its complete dollars"),
+        ("family_credit_abatement", "counts only for the In-Work Tax Credit and"),
+        ("family_credit_abatement", "nearest cent before its complete dollars over"),
+        ("best_start", "nearest cent before its complete dollars over"),
+        ("family_income", "does not depend on the order of the members"),
+        ("family_income", "investment_activity_losses added back"),
+        ("investment_activity_losses", "the section MB 11 amount adds it back"),
+        ("child_due_date", "makes it matter for a child born before the new date"),
     ],
 )
 def test_documentation_states_each_limit(system, name, phrase):
@@ -947,11 +974,20 @@ def test_complete_dollars_are_counted_in_cents():
     # value falls short of it.
     for values in (np.array([44_901.2]), np.array([44_901.2], dtype=np.float32)):
         assert complete_dollars(values, np.float64(44_900.2)).tolist() == [1]
-    # The excess rounds to the nearest cent: 0.996 to 1.00, and 0.994 to 0.99.
+    # The threshold rounds to the nearest cent too: 44,900.004 to 44,900.00,
+    # and 44,900.006 to 44,900.01.
     income = np.array([44_900.99, 44_901, 44_901.01])
     assert complete_dollars(income, 44_900.004).tolist() == [0, 1, 1]
     assert complete_dollars(income, 44_900.006).tolist() == [0, 0, 1]
     assert complete_dollars(income, np.inf).tolist() == [0, 0, 0]
+    # 1.0050000000000001 rounds to 1.01.
+    assert complete_dollars(np.array([2.0, 3.0]), 1.0050000000000001).tolist() == [
+        0,
+        1,
+    ]
+    # A 32-bit income is read in 64 bits, 44,901.00 over 44,900.01.
+    income = np.array([44_901], dtype=np.float32)
+    assert complete_dollars(income, 44_900.0055).tolist() == [0]
     # In 32 bits, an excess of 217,244.99 would round up to the next dollar.
     assert complete_dollars(np.array([262_144.99]), 44_900).tolist() == [217_244]
     # A large excess keeps each whole dollar, and an income below counts none.
@@ -964,6 +1000,12 @@ def test_complete_dollars_are_counted_in_cents():
     with np.errstate(all="raise"):
         assert complete_dollars(np.array([44_901.0]), 1e307).tolist() == [0]
         assert complete_dollars(np.array([1.0]), -1e307).tolist() == [1e307]
+        assert complete_dollars(np.array([-1e308]), 1e308).tolist() == [0]
+        income = np.array([np.inf, -np.inf, np.inf, np.nan, 1e300])
+        threshold = np.array([np.inf, -np.inf, -np.inf, 0, 1e300])
+        result = complete_dollars(income, threshold)
+    assert result[:3].tolist() == [0, 0, np.inf]
+    assert np.isnan(result[3]) and result[4] == 0
 
 
 def test_a_complete_dollar_over_each_whole_cent_counts():
@@ -1413,3 +1455,183 @@ def test_a_reformed_first_year_exemption_is_read_at_the_birth_date(start, amount
     newborn = {"age": 0, "child_birth_date": "2027-02-01"}
     best_start = _amounts(system, [worker], [newborn])[2]
     assert best_start == pytest.approx(amount * 59 / 365, abs=0.002)
+
+
+# Each amount, threshold and exemption must be a whole number of cents from 0
+# to 10**15, each rate from 0 to 1, and the age limit whole months to 1,200.
+
+
+@pytest.mark.parametrize(
+    "path, value",
+    [
+        ("family_tax_credit_rates.rates.eldest_child", -1),
+        ("family_tax_credit_rates.rates.subsequent_child", 6_454.001),
+        ("family_tax_credit_income_test.thresholds.full_payment_threshold", 44_900.005),
+        (
+            "family_tax_credit_income_test.thresholds.full_payment_threshold",
+            1.0050000000000001,
+        ),
+        ("family_tax_credit_income_test.thresholds.abatement_rate", -0.275),
+        ("family_tax_credit_income_test.thresholds.abatement_rate", 1.01),
+        ("in_work_tax_credit.rates.base_rate", 2 * 10**15),
+        ("in_work_tax_credit.rates.additional_child_rate", 1e-14),
+        ("in_work_tax_credit.rates.additional_child_rate", 1e308),
+        ("best_start.rates.annual_rate", -1),
+        ("best_start.income_test.threshold", float("inf")),
+        ("best_start.income_test.abatement_rate", 1e308),
+        ("family_scheme_income.child_passive_income_exemption", 500.99609375),
+        ("best_start.eligibility.max_age_months", 36.5),
+        ("best_start.eligibility.max_age_months", -1),
+    ],
+)
+def test_a_reform_outside_the_ranges_raises(path, value):
+    system = _reformed(path, "2026-04-01", value)
+    with pytest.raises(ValueError, match=path.split(".")[-1]):
+        _amounts(system, [WORKER], [CHILD, TODDLER])
+
+
+@pytest.mark.parametrize(
+    "path, value, income, expected",
+    [
+        (
+            "family_tax_credit_income_test.thresholds.full_payment_threshold",
+            10**15,
+            1_000_000,
+            [7_921 + 6_454, 7_670, 0],
+        ),
+        (
+            "family_tax_credit_income_test.thresholds.abatement_rate",
+            1,
+            44_910,
+            [7_921 + 6_454 - 10, 7_670, 4_041],
+        ),
+        (
+            "family_tax_credit_income_test.thresholds.abatement_rate",
+            0,
+            1_000_000,
+            [7_921 + 6_454, 7_670, 0],
+        ),
+        (
+            "best_start.income_test.abatement_rate",
+            1,
+            79_010,
+            [7_921 + 6_454 - 34_110 * 0.275, 7_670, 4_031],
+        ),
+        ("best_start.eligibility.max_age_months", 1_200, 30_000, None),
+    ],
+)
+def test_a_reform_at_the_ends_of_the_ranges_computes(path, value, income, expected):
+    system = _reformed(path, "2026-04-01", value)
+    worker = {"age": 35, "employment_income": income}
+    with np.errstate(all="raise"):
+        amounts = _amounts(system, [worker], [CHILD, TODDLER])
+    if expected is None:
+        # The age limit reaches the 8-year-old too: two children's Best Start.
+        expected = [7_921 + 6_454, 7_670, 2 * 4_041]
+    assert amounts == pytest.approx(expected, abs=0.01)
+
+
+def test_the_largest_amounts_stay_finite():
+    system = _reformed("in_work_tax_credit.rates.base_rate", "2026-04-01", 10**15)
+    credits = system.parameters.gov.ird.working_for_families
+    credits.in_work_tax_credit.rates.additional_child_rate.update(
+        start="2026-04-01", value=10**15
+    )
+    thresholds = credits.family_tax_credit_income_test.thresholds
+    thresholds.full_payment_threshold.update(start="2026-04-01", value=0)
+    thresholds.abatement_rate.update(start="2026-04-01", value=1)
+    # One week ends from 1 to 13 April, and $1e30 abates every credit to zero.
+    rich = {"age": 35, "employment_income": 1e30}
+    dates = {
+        "in_work_tax_credit_first_day": "2026-04-01",
+        "in_work_tax_credit_last_day": "2026-04-13",
+    }
+    # Five children, with the In-Work Tax Credit from 28 March: no week ends.
+    worker = {"age": 35, "employment_income": 30_000}
+    late = {"in_work_tax_credit_first_day": "2027-03-28"}
+    families = [([rich], [CHILD] * 4, dates), ([worker], [CHILD] * 5, late)]
+    simulation = _simulation(system, families)
+    with np.errstate(all="raise"):
+        iwtc = simulation.calculate(IWTC, "2027").tolist()
+        ftc = simulation.calculate(FTC, "2027").tolist()
+    # The second family's 33,737 of Family Tax Credit less 30,000 of abatement.
+    assert iwtc == [0, 0] and ftc == [0, 3_737]
+
+
+def test_a_large_best_start_leaves_a_neighbour_at_zero():
+    system = _reformed("best_start.rates.annual_rate", "2026-04-01", 10**15)
+    best_start = system.parameters.gov.ird.working_for_families.best_start
+    best_start.income_test.abatement_rate.update(start="2026-04-01", value=1)
+    best_start.income_test.threshold.update(start="2026-04-01", value=0)
+    school = ([WORKER], [CHILD], {})
+    toddlers = ([{"age": 35, "employment_income": 2}], [TODDLER, TODDLER], {})
+    with np.errstate(all="raise"):
+        alone = _simulation(system, [school]).calculate(BEST_START, "2027")
+        both = _simulation(system, [school, toddlers]).calculate(BEST_START, "2027")
+    assert alone.tolist() == [0]
+    assert both.tolist() == [0, pytest.approx(2 * 10**15 - 2, rel=1e-7)]
+
+
+@pytest.mark.parametrize(
+    "incomes",
+    [
+        # 4,194,304.25 lies halfway between two 32-bit amounts.
+        [4_194_804, 500.03, 500.03, 500.19],
+        [131_570.01, 500.01, 500.02, 512.97],
+        [99_999.99, 0.01, 777.77, 1_234.56],
+    ],
+)
+def test_family_income_does_not_depend_on_the_childrens_order(incomes):
+    system = _reformed(
+        "family_tax_credit_income_test.thresholds.full_payment_threshold",
+        "2026-04-01",
+        4_194_303.5,
+    )
+    adult = {"age": 35}
+    families = [
+        ([adult], [{**CHILD, "investment_income": amount} for amount in order], {})
+        for order in (incomes, incomes[::-1], incomes[1:] + incomes[:1])
+    ]
+    simulation = _simulation(system, families)
+    names = ["family_income", "family_credit_abatement", FTC]
+    for name in names:
+        values = simulation.calculate(name, "2027").tolist()
+        assert values[0] == values[1] == values[2], name
+    exact = sum(max(round(amount * 100) - 50_000, 0) for amount in incomes) / 100
+    stored = float(np.float32(exact))
+    assert simulation.calculate("family_income", "2027")[0] == stored
+
+
+@pytest.mark.parametrize("care_payment", [False, True])
+@pytest.mark.parametrize(
+    "child",
+    [
+        # Investments that make $1,100 and $600 of losses that net to $500.
+        {"investment_income": 500, "investment_activity_losses": 600},
+        # A business loss does not reduce the child's investment income.
+        {"investment_income": 1_100, "self_employment_income": -600},
+    ],
+)
+def test_a_childs_passive_income_counts_the_investments_that_make_money(
+    system, care_payment, child
+):
+    child = {**CHILD, **child, "wff_care_payment_child": care_payment}
+    worker = {"age": 35, "employment_income": 44_900}
+    names = ["family_income", "best_start_family_income"]
+    amounts = _amounts(system, [worker], [child], names=names)
+    assert amounts == _close(44_900 if care_payment else 45_500, 45_500)
+
+
+def test_a_childs_passive_income_lowers_the_family_tax_credit(system):
+    child = {**CHILD, "investment_income": 500, "investment_activity_losses": 600}
+    worker = {"age": 35, "employment_income": 44_900}
+    amounts = _amounts(system, [worker], [child], names=[FTC])
+    assert amounts == _close(7_921 - 600 * 0.275)
+
+
+@pytest.mark.parametrize(
+    "value", [[b"2026-05-01"], np.array([b"2026-05-01"], dtype=object)]
+)
+def test_iso_dates_rejects_bytes(value):
+    with pytest.raises(ValueError, match="child_birth_date"):
+        iso_dates(value, "child_birth_date")

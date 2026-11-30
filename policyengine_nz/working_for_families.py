@@ -10,16 +10,22 @@ January N therefore changes the last 90 days of tax year N (91 in a leap year).
 The section MB 11 child income exemption and the Best Start age limit are read
 on 1 April, and the Best Start birth-date rules at each child's birth date.
 
-Amounts are dollars and cents. The complete dollars over a threshold are counted
-after the excess is rounded to the nearest cent, so a reform that sets a
-threshold or the exemption to a part of a cent can move the count by one dollar.
+Every amount, threshold and exemption must be a whole number of cents from 0 to
+$10**15, every rate must be from 0 to 1, and Best Start's age limit must be a
+whole number of months up to 1,200. A reform outside these ranges raises an
+error that names the parameter. Within them, the formulas add incomes in whole
+cents, so a total does not depend on the order of the members, and count the
+complete dollars of an income over a threshold after rounding both to the
+nearest cent.
 
 This module needs only numpy, so its functions take arrays and populations
 rather than model variables.
 """
 
+import math
 import re
 from datetime import date
+from fractions import Fraction
 
 import numpy as np
 
@@ -36,8 +42,15 @@ SIXTEEN_YEARS = 16 * 12
 EIGHTEEN_YEARS = 18 * 12
 ONE_YEAR = 12
 ISO_DATE = re.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}")
-# Below 2**46 dollars, 64 bits hold every amount in cents exactly.
-CENT_LIMIT = 2.0**46
+# The largest amount, threshold or exemption, in dollars, and the largest rate.
+MAX_AMOUNT = 10**15
+MAX_RATE = 1
+# The largest Best Start age limit, in months.
+MAX_MONTHS = 1_200
+CENT = Fraction(1, 100)
+# Below 2**40 dollars, an amount times 100 in 64 bits is within a hundredth of a
+# cent of its exact value, so rounding it finds the nearest whole cent.
+CENT_LIMIT = 2.0**40
 
 
 def tax_year(period):
@@ -65,11 +78,13 @@ def _rows(parameter):
     return sorted(parameter.values_list, key=lambda row: row.instant_str)
 
 
-def daily_values(parameter, days):
+def daily_values(parameter, days, maximum=MAX_AMOUNT, step=CENT):
     """Return the value a dated parameter has on each day.
 
-    Raise an error for a day before the parameter's first value, or for a day
-    on which a reform has removed the value.
+    Raise an error for a day before the parameter's first value, for a day on
+    which a reform has removed the value, and for a value below 0, above the
+    maximum or, unless step is None, other than the stored value nearest to a
+    whole number of steps (cents by default).
     """
     values = np.full(len(days), np.nan)
     for row in _rows(parameter):
@@ -78,7 +93,29 @@ def daily_values(parameter, days):
     if np.isnan(values).any():
         missing = days[np.isnan(values)][0]
         raise ValueError(f"{parameter.name} has no value on {missing}")
+    for value in np.unique(values):
+        if not 0 <= value <= maximum or (step is not None and not whole(value, step)):
+            steps = "" if step is None else f" in steps of {float(step):g}"
+            raise ValueError(
+                f"{parameter.name} must be from 0 to {maximum:,}{steps}; "
+                f"got {float(value)!r}"
+            )
     return values
+
+
+def daily_rates(parameter, days):
+    """Return a dated rate on each day, which must be from 0 to 1."""
+    return daily_values(parameter, days, MAX_RATE, None)
+
+
+def whole(value, step):
+    """Return whether a value is the stored value nearest a whole number of steps."""
+    return float(round(Fraction(float(value)) / step) * step) == value
+
+
+def parameter_cents(value):
+    """Return an amount as the nearest whole number of cents."""
+    return round(Fraction(float(value)) / CENT)
 
 
 def values_at_dates(parameter, dates):
@@ -233,22 +270,92 @@ def segments(*daily):
         yield slice(first, stop), stacked[first]
 
 
+def whole_cents(amounts):
+    """Return each amount in whole cents, half a cent rounding to even.
+
+    A stored amount such as 44,901.20 is not exact in binary, so the nearest
+    cent recovers it. The result is an int64 array, or, when an amount is not
+    finite or is 2**40 dollars or more, an object array of Python integers and
+    the amounts that are not finite.
+    """
+    amounts = np.asarray(amounts, dtype=float)
+    small = np.abs(amounts) < CENT_LIMIT
+    scaled = np.where(small, amounts, 0) * 100
+    cents = np.rint(scaled).astype(np.int64)
+    # Near half a cent, the product in 64 bits might round the other way.
+    exact = small & (np.abs(scaled - np.floor(scaled) - 0.5) > 0.001)
+    if exact.all():
+        return cents
+    result = cents.astype(object)
+    for i in np.flatnonzero(~exact):
+        value = amounts.flat[i]
+        result.flat[i] = round(Fraction(value) * 100) if np.isfinite(value) else value
+    return result
+
+
+def positive(cents):
+    """Return whole cents floored at zero, keeping an amount that is not a number."""
+    if cents.dtype != object:
+        return np.maximum(cents, 0)
+    floored = [0 if value <= 0 else value for value in cents.ravel()]
+    return np.array(floored, dtype=object).reshape(cents.shape)
+
+
+def cents_by_family(family, cents):
+    """Sum each family's whole cents, with 0 for a family that has no members."""
+    total = np.zeros(family.count, dtype=cents.dtype)
+    np.add.at(total, family.members_entity_id, cents)
+    return total
+
+
+def dollars(cents):
+    """Return whole cents as dollars in 64 bits, each rounded once."""
+    if cents.dtype != object:
+        return cents / 100
+    values = [_dollars(value) for value in cents.ravel()]
+    return np.array(values, dtype=float).reshape(cents.shape)
+
+
+def _dollars(value):
+    if isinstance(value, float):
+        return value
+    try:
+        return value / 100
+    except OverflowError:
+        return math.copysign(np.inf, value)
+
+
 def complete_dollars(income, threshold):
     """Return the complete dollars of income over the threshold.
 
-    The excess is rounded to the nearest cent first, since a stored amount such
-    as 44,901.20 is not exact in binary. An excess of 2**46 dollars or more
-    holds no cents in 64 bits, so it is not rounded.
+    Both are rounded to the nearest cent (see whole_cents) and the count is
+    exact at any size. An income at or below the threshold counts none.
     """
-    excess = np.maximum(np.asarray(income, dtype=float) - threshold, 0)
-    small = excess < CENT_LIMIT
-    rounded = np.round(np.where(small, excess, 0), 2)
-    return np.floor(np.where(small, rounded, excess))
+    income, threshold = np.broadcast_arrays(
+        np.asarray(income, dtype=float), np.asarray(threshold, dtype=float)
+    )
+    income, threshold = whole_cents(income), whole_cents(threshold)
+    if income.dtype != object and threshold.dtype != object:
+        return np.maximum((income - threshold) // 100, 0).astype(float)
+    pairs = zip(income.astype(object).ravel(), threshold.astype(object).ravel())
+    counts = [_dollars_over(*pair) for pair in pairs]
+    return np.array(counts, dtype=float).reshape(income.shape)
 
 
-def cents(amount):
-    """Return an amount in 64 bits, rounded to cents."""
-    return np.round(np.asarray(amount, dtype=float), 2)
+def _dollars_over(income, threshold):
+    if isinstance(income, float) or isinstance(threshold, float):
+        # One is infinite or not a number, which compares unequal to itself.
+        if income != income or threshold != threshold:
+            return np.nan
+        return np.inf if income > threshold else 0.0
+    return _dollars(max((income - threshold) // 100, 0) * 100)
+
+
+def abated(dollars_over, rate):
+    """Return the abatement at a rate per complete dollar, and none at a zero rate."""
+    if rate == 0:
+        return np.zeros(dollars_over.shape)
+    return dollars_over * rate
 
 
 def entitlement_periods(*starts):
@@ -258,11 +365,15 @@ def entitlement_periods(*starts):
     children and one composition of the WFF tax credit, which section MC 1(2)
     makes up from the Family Tax Credit, the In-Work Tax Credit and Best Start
     among others. So a period starts when the children who count for the Family
-    Tax Credit change, when the family starts or stops qualifying for one of the
-    other two credits, and when a change of children changes the amount of one
-    of them. A child who starts as another stops can leave the numbers
-    unchanged, so the first day of each child who counts for the Family Tax
-    Credit, or for a Best Start amount above zero, starts a period too.
+    Tax Credit change (section MC 8(1)(c) and (d)), when the family starts or
+    stops qualifying for one of the other two credits, and when a change in
+    the number of children changes the amount of one of them. A child who
+    starts as another stops can leave the numbers unchanged, so the first day
+    of each child who counts for the Family Tax Credit starts a period too. A
+    child for whom a care payment is made counts only for the other two credits
+    (section YA 1 "dependent child" and section MD 6), so a change in those
+    children starts a period only when it changes a credit's amount or whether
+    the family qualifies for it.
     """
     marks = np.logical_or.reduce(starts)
     marks[:, 0] = True
@@ -270,18 +381,19 @@ def entitlement_periods(*starts):
 
 
 def changes(counts, amount):
-    """Mark each day whose count sets another amount than the day before's count.
-
-    Both counts take the day's own rates, so a rate that changes marks no day.
-    """
+    """Mark each day whose count gives another value than the day before's count."""
     before = np.concatenate([counts[:, :1], counts[:, :-1]], axis=1)
     return amount(counts) != amount(before)
 
 
+def supplement_children(counts):
+    """Section MD 10(3)(c): the children over 3 for whom amount B is paid."""
+    return np.maximum(counts - IWTC_MINIMUM_CHILDREN, 0)
+
+
 def in_work_amount(counts, base, additional):
     """Section MD 10(3): amount A plus amount B for each child over 3, by day."""
-    extra = np.maximum(counts - IWTC_MINIMUM_CHILDREN, 0)
-    return np.where(counts >= 1, base + additional * extra, 0)
+    return np.where(counts >= 1, base + additional * supplement_children(counts), 0)
 
 
 def first_days(family_index, n_families, start, end, n_days):
@@ -322,7 +434,7 @@ def daily_abatement(entitled, income, thresholds, rates):
     """Section MD 13: rate per complete dollar over the threshold, by day, ÷ 365."""
     full_year = np.zeros(entitled.shape)
     for days, (threshold, rate) in segments(thresholds, rates):
-        full_year[:, days] = (complete_dollars(income, threshold) * rate)[:, None]
+        full_year[:, days] = abated(complete_dollars(income, threshold), rate)[:, None]
     return np.where(entitled, full_year, 0) / DAYS_DIVISOR
 
 
@@ -381,7 +493,9 @@ def best_start_amount(exempt, abatable, income, rates, thresholds, abatement_rat
     for days, (rate, threshold, abatement_rate) in segments(
         rates, thresholds, abatement_rates
     ):
-        full_year_abatement = complete_dollars(income, threshold) * abatement_rate
+        full_year_abatement = abated(
+            complete_dollars(income, threshold), abatement_rate
+        )
         total += exempt[:, days].sum(axis=1) * rate
         block = abatable[:, days]
         for children in range(1, int(block.max(initial=0)) + 1):

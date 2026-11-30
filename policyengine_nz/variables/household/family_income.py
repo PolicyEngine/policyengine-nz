@@ -4,34 +4,43 @@ from policyengine_nz.model_api import *
 
 from policyengine_nz.working_for_families import (
     caregivers,
-    cents,
+    cents_by_family,
     daily_values,
+    dollars,
     family_any,
-    family_sum,
+    parameter_cents,
+    positive,
     tax_year_days,
+    whole_cents,
 )
 
 MB_11 = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM3661995.html"
 
 
-def child_passive_income(family, period, parameters, care_payment):
-    """Section MB 11: each child's investment income over the exemption.
+def investment_cents(person, period):
+    """Investment income in whole cents, with separate activities' losses added back."""
+    losses = positive(whole_cents(person("investment_activity_losses", period)))
+    return whole_cents(person("investment_income", period)) + losses
+
+
+def child_passive_cents(family, period, parameters, care_payment):
+    """Section MB 11: each family's children's investment income over the exemption.
 
     Count the children with a care payment (care_payment=True) or the others,
-    in a family with a caregiver.
+    in a family with a caregiver, in whole cents.
     """
     members = family.members
     p = parameters.gov.ird.working_for_families.family_scheme_income
-    exemption = daily_values(
-        p.child_passive_income_exemption, tax_year_days(period)[:1]
-    )[0]
+    exemption = parameter_cents(
+        daily_values(p.child_passive_income_exemption, tax_year_days(period)[:1])[0]
+    )
     is_child = members("wff_child_end_day", period) > members(
         "wff_child_start_day", period
     )
     counted = is_child & (members("wff_care_payment_child", period) == care_payment)
-    amount = max_(0, cents(members("investment_income", period)) - exemption)
+    over = positive(positive(investment_cents(members, period)) - exemption)
     has_caregiver = family_any(family, caregivers(family, period, Family.PARENT))
-    total = family_sum(family, where(counted, amount, 0))
+    total = cents_by_family(family, where(counted, over, 0))
     return where(has_caregiver, total, 0)
 
 
@@ -61,10 +70,12 @@ class investment_activity_losses(Variable):
         "Section MB 3(2) ignores each separate investment activity that makes "
         "a net loss. When investment_income nets such a loss against another "
         "activity, give the total of those losses here, as a positive amount, "
-        "and family scheme income adds it back."
+        "and family scheme income adds it back. For a child, the section MB 11 "
+        "amount adds it back too, so it counts the investments that made money."
     )
     reference = (
-        "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518463.html"
+        "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518463.html",
+        MB_11,
     )
     unit = NZD
 
@@ -76,7 +87,8 @@ class family_scheme_income(Variable):
     label = "Family scheme income from modelled sources"
     documentation = (
         "Employment income, plus self-employment and investment income each "
-        "floored at zero, each rounded to cents. Section MB 3(2) ignores an "
+        "floored at zero, each rounded to the nearest cent and added in whole "
+        "cents. Section MB 3(2) ignores an "
         "activity that makes a net loss, so a loss cannot offset other income "
         "or a partner's income. The model treats a person's self-employment as "
         "one activity and their investments as another, unless "
@@ -92,15 +104,14 @@ class family_scheme_income(Variable):
 
     def formula(person, period, parameters):
         def amount(name):
-            return cents(person(name, period))
+            return whole_cents(person(name, period))
 
-        business = amount("self_employment_income") + max_(
-            0, amount("self_employment_activity_losses")
+        business = amount("self_employment_income") + positive(
+            amount("self_employment_activity_losses")
         )
-        investment = amount("investment_income") + max_(
-            0, amount("investment_activity_losses")
-        )
-        return amount("employment_income") + max_(0, business) + max_(0, investment)
+        investment = investment_cents(person, period)
+        employment = amount("employment_income")
+        return dollars(employment + positive(business) + positive(investment))
 
 
 class family_income(Variable):
@@ -111,12 +122,14 @@ class family_income(Variable):
     documentation = (
         "Family scheme income of the caregivers (members in the parent role "
         "who are not counted as children), plus, for each child, the child's "
-        "investment income over the section MB 11 exemption. A child for whom "
+        "investment income over the section MB 11 exemption, with the losses "
+        "in investment_activity_losses added back. A child for whom "
         "a care payment is made is not a dependent child for the Family Tax "
         "Credit and In-Work Tax Credit (section YA 1), so their income counts "
         "only in best_start_family_income. The model assumes each child has "
         "one principal caregiver, and a child's income does not count in a "
-        "family with no caregiver. Amounts add in cents. Every input "
+        "family with no caregiver. Amounts add in whole cents, so the total "
+        "does not depend on the order of the members. Every input "
         "and every person's or family's total is stored in 32 bits, which keeps "
         "a whole number of cents between -$131,072 and $131,072. A larger input "
         "or total can be out by a cent or more, and the error grows with the "
@@ -134,11 +147,10 @@ class family_income(Variable):
 
     def formula(family, period, parameters):
         caregiver = caregivers(family, period, Family.PARENT)
-        scheme_income = cents(family.members("family_scheme_income", period))
-        own = family_sum(family, where(caregiver, scheme_income, 0))
-        return own + child_passive_income(
-            family, period, parameters, care_payment=False
-        )
+        scheme_income = whole_cents(family.members("family_scheme_income", period))
+        own = cents_by_family(family, where(caregiver, scheme_income, 0))
+        children = child_passive_cents(family, period, parameters, care_payment=False)
+        return dollars(own + children)
 
 
 class best_start_family_income(Variable):
@@ -151,7 +163,8 @@ class best_start_family_income(Variable):
         "exemption of each child for whom a care payment is made "
         "(wff_care_payment_child). Section YA 1 includes such a child in the "
         "definition of dependent child for Best Start only, and section MB 11 "
-        "counts a dependent child's income."
+        "counts a dependent child's income. family_income is rounded to the "
+        "nearest cent first, and the sum is in whole cents."
     )
     reference = (
         MB_11,
@@ -160,6 +173,6 @@ class best_start_family_income(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        return cents(family("family_income", period)) + child_passive_income(
-            family, period, parameters, care_payment=True
-        )
+        own = whole_cents(family("family_income", period))
+        children = child_passive_cents(family, period, parameters, care_payment=True)
+        return dollars(own + children)

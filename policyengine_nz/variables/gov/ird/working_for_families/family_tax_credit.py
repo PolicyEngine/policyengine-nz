@@ -4,18 +4,18 @@ from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.working_for_families.best_start import (
     best_start_children,
-    best_start_ranges,
 )
 from policyengine_nz.working_for_families import (
     changes,
     child_counts,
     daily_abatement,
     daily_family_tax_credit,
+    daily_rates,
     daily_values,
     entitlement_periods,
     first_days,
-    in_work_amount,
     net_credits,
+    supplement_children,
     tax_year_days,
     weekly_amounts,
 )
@@ -60,7 +60,7 @@ def daily_credits(family, period, parameters):
         (ftc_children >= 1) | (iwtc_children >= 1),
         family("family_income", period),
         daily_values(thresholds.full_payment_threshold, days),
-        daily_values(thresholds.abatement_rate, days),
+        daily_rates(thresholds.abatement_rate, days),
     )
     return ftc, iwtc, abatement, ftc_children, iwtc_children
 
@@ -72,11 +72,9 @@ def credits_after_abatement(family, period, parameters):
     )
     days = tax_year_days(period)
     p = parameters.gov.ird.working_for_families
-    base = daily_values(p.in_work_tax_credit.rates.base_rate, days)
     additional = daily_values(p.in_work_tax_credit.rates.additional_child_rate, days)
     best_start_rate = daily_values(p.best_start.rates.annual_rate, days)
     best_start = sum(best_start_children(family, period, parameters))
-    exempt_days, abatable_days = best_start_ranges(family, period, parameters)
 
     members = family.members
     start = members("wff_child_start_day", period)
@@ -88,14 +86,15 @@ def credits_after_abatement(family, period, parameters):
             family.members_entity_id, family.count, first, stop, len(days)
         )
 
+    # Each change of amount is a change in the number of children paid for at
+    # a rate that is not zero that day.
     starts = entitlement_periods(
         starting(start, where(care_payment, start, end)),
-        starting(exempt_days[0], abatable_days[1]) & (best_start_rate != 0),
         changes(ftc_children, lambda count: count),
         changes(iwtc_children, lambda count: count >= 1),
-        changes(iwtc_children, lambda count: in_work_amount(count, base, additional)),
+        changes(iwtc_children, supplement_children) & (additional != 0),
         changes(best_start, lambda count: count >= 1),
-        changes(best_start, lambda count: count * best_start_rate),
+        changes(best_start, lambda count: count) & (best_start_rate != 0),
     )
     return net_credits(starts, ftc, iwtc, abatement)
 
@@ -131,18 +130,21 @@ class family_credit_abatement(Variable):
         "family income over the threshold, times the days in each entitlement "
         "period divided by 365, summed over the year's entitlement periods "
         "before any limit to the credits. A new entitlement period starts when "
-        "a child starts or stops counting for the Family Tax Credit, when the "
-        "family starts or stops qualifying for it or for the In-Work Tax "
-        "Credit, when the number of children that sets the In-Work Tax Credit "
-        "changes (section MD 10(3)(c) takes at least three), and when a child "
-        "starts or stops qualifying for Best Start, such as on their third "
-        "birthday (sections MC 8 and MC 11; section MC 1(2) makes Best Start "
-        "part of the WFF tax credit, whose composition section MC 8(1)(e) "
-        "keeps fixed in a period). A change in the In-Work Tax Credit or Best "
-        "Start children that changes neither a credit's amount nor whether the "
-        "family qualifies for it starts no period, as under a reform that sets "
-        "amount B to zero. Income over the threshold is rounded to the nearest cent "
-        "before its complete dollars are counted. Family income covers the "
+        "a child starts or stops counting for the Family Tax Credit (section MC "
+        "8(1)(c) and (d)), when the family starts or stops qualifying for it, "
+        "for the In-Work Tax Credit or for Best Start, and when a change in the "
+        "number of children changes the amount of the In-Work Tax Credit "
+        "(section MD 10(3)(c) pays amount B from the fourth child) or of Best "
+        "Start at that day's amounts (sections MC 8 and MC 11; section MC 1(2) "
+        "makes Best Start part of the WFF tax credit, whose composition section "
+        "MC 8(1)(e) keeps fixed in a period). A child for whom a care payment is "
+        "made counts only for the In-Work Tax Credit and Best Start (section YA "
+        "1), so a change in those children that changes neither a credit's "
+        "amount nor whether the family qualifies for it starts no period, such "
+        "as a third birthday on the day another such child is born, or a fourth "
+        "child's 18th birthday under a reform that sets amount B to zero. Family "
+        "income is rounded to the nearest cent before its complete dollars over "
+        "the threshold are counted. Family income covers the "
         "whole year: the model assumes one relationship status for the year, "
         "and income that comes evenly through it, even for a family that "
         "qualifies for part of the year. Protected months (section MD 14) are "

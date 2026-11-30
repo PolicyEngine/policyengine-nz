@@ -3,10 +3,12 @@
 from policyengine_nz.model_api import *
 
 from policyengine_nz.working_for_families import (
+    MAX_MONTHS,
     best_start_amount,
     best_start_periods,
     birth_dates,
     daily_counts,
+    daily_rates,
     daily_values,
     iso_dates,
     tax_year_days,
@@ -28,7 +30,8 @@ def best_start_ranges(family, period, parameters):
     )
     due = iso_dates(members("child_due_date", period), "child_due_date")
     cohort = p.eligibility.eligible_by_birth_date
-    max_months = int(daily_values(p.eligibility.max_age_months, days[:1])[0])
+    age_limit = p.eligibility.max_age_months
+    max_months = int(daily_values(age_limit, days[:1], MAX_MONTHS, 1)[0])
     return best_start_periods(
         birth,
         year_start,
@@ -70,8 +73,9 @@ class best_start(Variable):
         "child born on or after that date is abated from birth. On each day, "
         "one family abatement (the abatement rate per complete dollar of "
         "best_start_family_income over the threshold) reduces the total for "
-        "the abatable children, never below zero. Income over the threshold is "
-        "rounded to the nearest cent before its complete dollars are counted. "
+        "the abatable children, never below zero. The income is rounded to the "
+        "nearest cent before its complete dollars over the threshold are "
+        "counted. "
         "Inland Revenue's IR271 tables show that shared abatement for children "
         "who are all abatable for the whole year, and the model applies it to "
         "every mix of children. Without child_birth_date the model takes 1 "
@@ -99,5 +103,5 @@ class best_start(Variable):
             family("best_start_family_income", period),
             daily_values(p.rates.annual_rate, days),
             daily_values(p.income_test.threshold, days),
-            daily_values(p.income_test.abatement_rate, days),
+            daily_rates(p.income_test.abatement_rate, days),
         )
