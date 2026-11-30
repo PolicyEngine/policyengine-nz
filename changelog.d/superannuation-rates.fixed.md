@@ -1,0 +1,1 @@
+Annual NZ Superannuation amounts are now 52 times the gross weekly rates in Schedule 1 of the New Zealand Superannuation and Retirement Income Act 2001, as set by the rates orders through 2026–27. Period N is the tax year ending 31 March N. This changes no other output, because no variable reads nz_superannuation yet.

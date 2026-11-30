@@ -8,9 +8,11 @@ class receiving_nz_super(Variable):
     entity = Person
     definition_period = YEAR
     label = "Receiving NZ Superannuation"
-    documentation = "Whether person is receiving New Zealand Superannuation"
+    documentation = (
+        "Whether the person receives NZ Super based on their assessed entitlement"
+    )
     reference = (
-        "https://www.workandincome.govt.nz/products/a-z-benefits/nz-superannuation.html"
+        "https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM113993.html"
     )
 
 
@@ -19,7 +21,8 @@ class living_alone(Variable):
     entity = Person
     definition_period = YEAR
     label = "Living alone"
-    documentation = "Whether person is living alone for superannuation rate purposes"
+    documentation = "Whether the person qualifies as living alone under section 4A"
+    reference = "https://www.legislation.govt.nz/act/public/2001/84/en/latest/sections/DLM5578822/"
 
 
 class nz_superannuation(Variable):
@@ -27,46 +30,31 @@ class nz_superannuation(Variable):
     entity = Person
     definition_period = YEAR
     label = "New Zealand Superannuation"
-    documentation = "Annual New Zealand Superannuation payment"
-    reference = (
-        "https://www.workandincome.govt.nz/products/a-z-benefits/nz-superannuation.html"
+    documentation = (
+        "Annualised gross standard rate for a full-year NZ Super recipient: 52 "
+        "times the weekly rate in force on the period's start date. A bare year "
+        "N starts on 1 January N and stands for the tax year ending on 31 March "
+        "N. A period such as year:2025-04 starts on the date it names, so one "
+        "that spans 1 April keeps the earlier rate. Rates change on 1 April, so "
+        "with the same inputs 2026 and year:2025-04 give the same amount, unless "
+        "a reform gives a rate or the age threshold different values on those "
+        "two start dates. The rates start on 1 April 2022, so the first bare "
+        "year is 2023. A period that starts before 1 April 2022 raises an error."
     )
+    reference = "https://www.legislation.govt.nz/act/public/2001/84/en/latest/sections/DLM115004/"
     unit = NZD
 
     def formula(person, period, parameters):
-        # Check basic eligibility
         receiving_super = person("receiving_nz_super", period)
         age = person("age", period)
         has_partner = person("has_partner", period)
         living_alone = person("living_alone", period)
-
-        # Get parameters
         p = parameters(period).gov.msd.superannuation.payment_rates
-        eligibility = p.eligibility
-        rates = p.rates
 
-        # Check age eligibility
-        eligible_by_age = age >= eligibility.age_threshold
-
-        # Determine rate based on living arrangements
-        rate_weekly = select(
-            [
-                not_(has_partner) * living_alone,  # Single living alone
-                not_(has_partner) * not_(living_alone),  # Single sharing accommodation
-                has_partner,  # Married/partnered
-            ],
-            [
-                rates.single_living_alone,
-                rates.single_sharing,
-                rates.couple_each,
-            ],
-            default=0,
+        rate = where(
+            has_partner,
+            p.rates.couple_each,
+            where(living_alone, p.rates.single_living_alone, p.rates.single_sharing),
         )
-
-        # Convert to annual amount
-        annual_amount = rate_weekly * WEEKS_IN_YEAR
-
-        # Apply eligibility conditions
-        eligible = receiving_super * eligible_by_age
-
-        return where(eligible, annual_amount, 0)
+        eligible = receiving_super & (age >= p.eligibility.age_threshold)
+        return where(eligible, rate * WEEKS_IN_YEAR, 0)
