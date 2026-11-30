@@ -1,0 +1,348 @@
+from policyengine_core.variables import QuantityType
+
+from policyengine_nz.model_api import (
+    NZD,
+    WEEKS_IN_YEAR,
+    YEAR,
+    Person,
+    Variable,
+    max_,
+    min_,
+    np,
+    select,
+    where,
+)
+
+# Period N is the tax year ending 31 March N, and the formulas read parameters
+# on 1 January N. Each input states the applicant's circumstances on that date.
+# policyengine-core answers a request for a month from the period with the
+# month's calendar year, so April to December 2026 read period 2026, the tax
+# year that ended on 31 March 2026. The inputs and the cash assets test are
+# stocks, so that answer is the year's value, and for the amount it is a twelfth.
+
+
+class accommodation_supplement_area(Variable):
+    value_type = int
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Applicant's statutory Accommodation Supplement area (1 to 4)"
+    documentation = (
+        "Area under Schedule 4, Part 7, clause 8. Any other value gives a "
+        "supplement of 0."
+    )
+
+
+class accommodation_supplement_is_partnered(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Accommodation Supplement applicant is in a relationship"
+
+
+class accommodation_supplement_is_community_spouse(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Applicant is a community spouse or partner under Schedule 2"
+    documentation = (
+        "Sets the cap under Schedule 4, Part 7, clause 6A, which the Social "
+        "Security (Accommodation Supplement) Amendment Act 2022, section 9 "
+        "inserted on 26 November 2022. Before then a community spouse or "
+        "partner gets the cap of a person in a relationship."
+    )
+
+
+class accommodation_supplement_outside_2022_amendment(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = False
+    label = "Applicant is outside the groups the 2022 community spouse rule applies to"
+    documentation = (
+        "Schedule 1, clause 94 applies the 2022 amendments only to a person "
+        "who was entitled to, had applied for and was receiving a supplement "
+        "immediately before 26 November 2022, an applicant whose application "
+        "was made but not withdrawn or determined before then, and an "
+        "applicant whose application is made after it. True for anyone else, "
+        "such as a person whose supplement was suspended at that commencement "
+        "and later restored without a new application. It keeps clause 6A "
+        "from applying until 1 April 2027, when Schedule 1, clause 132 "
+        "applies clause 6A, as the 2026 Act replaced it, to every supplement."
+    )
+
+
+class accommodation_supplement_dependent_children(Variable):
+    value_type = int
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = (
+        "Applicant's dependent children, including any covered by an orphan's "
+        "or unsupported child's benefit"
+    )
+    documentation = (
+        "Count every dependent child. Regulation 15 counts them all for the "
+        "cash assets limit. Schedule 4, Part 7, clause 7 excludes children "
+        "covered by an orphan's or unsupported child's benefit from cap "
+        "selection; record those in accommodation_supplement_excluded_children."
+    )
+
+
+class accommodation_supplement_excluded_children(Variable):
+    value_type = int
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Applicant's dependent children covered by an orphan's or unsupported child's benefit"
+    documentation = (
+        "Included in accommodation_supplement_dependent_children and removed "
+        "from it for cap selection only (Schedule 4, Part 7, clause 7)."
+    )
+
+
+class accommodation_supplement_is_homeowner(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Applicant is assessed under the homeowner cost rules"
+    documentation = (
+        "True for mortgage and other home ownership payments (Schedule 4, "
+        "Part 7, clauses 4 to 6; from 1 April 2027, clauses 4 to 6AA). False "
+        "for rent, board or, from 2 March "
+        "2026, contributions (clauses 1 to 3)."
+    )
+
+
+class accommodation_supplement_is_specified_person(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = False
+    label = (
+        "Applicant, or their spouse or partner, receives supported living "
+        "payment, an equivalent emergency benefit, New Zealand superannuation "
+        "or veteran's pension"
+    )
+    documentation = (
+        "Specified person under Schedule 4, Part 7, clause 6B, inserted by the "
+        "Social Security (Jobseeker Support and Accommodation Supplement) "
+        "Amendment Act 2026, section 15: the applicant, or their spouse or "
+        "partner, receives supported living payment (on the ground of "
+        "restricted work capacity or total blindness, or of caring for another "
+        "person), an emergency benefit whose section 63(4) equivalent is one of "
+        "those supported living payments, New Zealand superannuation, or "
+        "veteran's pension. It sets the homeowner entry threshold from 1 April "
+        "2027."
+    )
+
+
+class accommodation_supplement_weekly_costs(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    unit = NZD
+    label = "Applicant's assessed weekly costs counted for the Accommodation Supplement"
+    documentation = (
+        "Weekly amount on 1 January of the period, assessed outside the model. "
+        "For tax years to 2025-26, supply weekly accommodation costs, with "
+        "accommodation costs as defined in section 65(2) before its repeal on "
+        "2 March 2026. From 2026-27, supply weekly qualifying accommodation "
+        "costs under Schedule 4, Part 7, clause 7, as substituted by the Social "
+        "Assistance Legislation (Accommodation Supplement and Income-related "
+        "Rent) Amendment Act 2025. For joint tenants in a relationship, supply "
+        "the total of both members' costs, since section 68(1) treats a couple "
+        "as one joint tenant; from 2 March 2026 that is the total of the "
+        "qualifying costs assessed for each member. A missing (NaN) amount "
+        "counts as no costs."
+    )
+
+
+class accommodation_supplement_weekly_base_rate(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1
+    unit = NZD
+    label = "Applicant's assessed weekly base rate under regulation 17"
+    documentation = (
+        "Weekly amount on 1 January of the period. The default of -1 means not "
+        "assessed and gives a supplement of 0, as does a missing (NaN) amount."
+    )
+
+
+def _annual_amount_before_abatement(
+    person, period, parameters, single_rate, homeowner_share
+):
+    p = parameters(period).gov.msd.accommodation_supplement
+    area = person("accommodation_supplement_area", period)
+    valid_area = (area >= 1) & (area <= 4)
+    area_key = np.array(["", "area_1", "area_2", "area_3", "area_4"])[
+        where(valid_area, area, 1)
+    ]
+
+    partnered = person("accommodation_supplement_is_partnered", period)
+    partnered_for_rate = partnered & np.logical_not(single_rate)
+    children = person("accommodation_supplement_dependent_children", period)
+    excluded = person("accommodation_supplement_excluded_children", period)
+    included_children = max_(children - excluded, 0)
+    larger_family = (included_children >= 2) | (
+        partnered_for_rate & (included_children == 1)
+    )
+    rate_category = select(
+        [
+            larger_family,
+            partnered_for_rate,
+            included_children == 1,
+        ],
+        [
+            "family_2_plus_children",
+            "couple",
+            "family_1_child",
+        ],
+        default="single",
+    )
+    cap = p.payment_rates.rates[area_key][rate_category]
+
+    thresholds = p.income_test.thresholds
+    homeowner = person("accommodation_supplement_is_homeowner", period)
+    share = where(
+        homeowner,
+        homeowner_share,
+        thresholds.rent_or_board_base_rate_share,
+    )
+    base_rate = person("accommodation_supplement_weekly_base_rate", period)
+    costs = person("accommodation_supplement_weekly_costs", period)
+    # fmax takes 0 where the costs are missing (NaN).
+    gross = thresholds.subsidy_rate * np.fmax(0, costs - share * base_rate)
+    weekly_rate = where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
+    return weekly_rate * WEEKS_IN_YEAR
+
+
+class accommodation_supplement_before_abatement(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    unit = NZD
+    label = "Annualised Accommodation Supplement before income abatement and rounding"
+    documentation = (
+        "52 times the weekly rate on 1 January of the period, before abatement "
+        "under regulation 18 and rounding under regulation 19. A rate that "
+        "changes within the tax year does not change this amount. The weeks "
+        "from 2 to 31 March 2026 fall in period 2026, and their rates do not "
+        "enter it: Schedule 1, clause 105 applies the new cost rules to "
+        "existing grants for weeks starting on or after 2 March 2026, subject "
+        "to clause 104, which keeps the earlier rules for the section 301 "
+        "decision on an application made before that date that was not "
+        "withdrawn, did not lapse and was not decided. The amount is 0 "
+        "for an area outside 1 to 4, an unassessed (-1) base rate or a tax "
+        "year before 2018-19, since the Act's supplement starts on 26 November "
+        "2018. The 2027 homeowner thresholds hold for every supplement from "
+        "2027-28 (Schedule 1, clause 132)."
+    )
+    reference = [
+        "https://www.legislation.govt.nz/act/public/2018/32/en/2018-11-26/sections/LMS118453/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/2022-11-26/sections/LMS118453/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS789928/",
+        "https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607698/",
+    ]
+
+    def formula_2018_11_26(person, period, parameters):
+        thresholds = parameters(
+            period
+        ).gov.msd.accommodation_supplement.income_test.thresholds
+        return _annual_amount_before_abatement(
+            person,
+            period,
+            parameters,
+            single_rate=False,
+            homeowner_share=thresholds.homeowner_base_rate_share,
+        )
+
+    # Clause 6A, for the groups in Schedule 1, clause 94.
+    def formula_2022_11_26(person, period, parameters):
+        thresholds = parameters(
+            period
+        ).gov.msd.accommodation_supplement.income_test.thresholds
+        community_spouse = person(
+            "accommodation_supplement_is_community_spouse", period
+        )
+        outside = person("accommodation_supplement_outside_2022_amendment", period)
+        return _annual_amount_before_abatement(
+            person,
+            period,
+            parameters,
+            single_rate=community_spouse & ~outside,
+            homeowner_share=thresholds.homeowner_base_rate_share,
+        )
+
+    # Clause 6A and the homeowner thresholds, for every supplement.
+    def formula_2027_04_01(person, period, parameters):
+        thresholds = parameters(
+            period
+        ).gov.msd.accommodation_supplement.income_test.thresholds
+        specified = person("accommodation_supplement_is_specified_person", period)
+        homeowner_share = where(
+            specified,
+            thresholds.specified_person_homeowner_base_rate_share,
+            thresholds.homeowner_base_rate_share,
+        )
+        return _annual_amount_before_abatement(
+            person,
+            period,
+            parameters,
+            single_rate=person("accommodation_supplement_is_community_spouse", period),
+            homeowner_share=homeowner_share,
+        )
+
+
+class accommodation_supplement_cash_assets(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1
+    unit = NZD
+    label = "Applicant's assessed cash assets after applicable exemptions and partner aggregation"
+    documentation = (
+        "The default of -1 means not assessed and fails the cash assets test, as "
+        "does a missing (NaN) amount. Before 26 November 2022, and afterwards "
+        "for a person outside Schedule 1, clause 94's groups, former section "
+        "69(2) leaves out the assets of a spouse or partner in the "
+        "circumstances of section 67(c)."
+    )
+
+
+class accommodation_supplement_meets_cash_assets_test(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Applicant meets the Accommodation Supplement cash assets requirement"
+    documentation = (
+        "Regulation 15(1) has kept its limits since it started on 26 November "
+        "2018, so the test applies from the 2018-19 tax year. Earlier years give "
+        "false."
+    )
+    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2018-10-15/sections/LMS96256/"
+
+    def formula_2018_11_26(person, period, parameters):
+        thresholds = parameters(
+            period
+        ).gov.msd.accommodation_supplement.income_test.thresholds
+        partnered = person("accommodation_supplement_is_partnered", period)
+        children = person("accommodation_supplement_dependent_children", period)
+        limit = where(
+            partnered | (children > 0),
+            thresholds.cash_assets_limit_couple,
+            thresholds.cash_assets_limit_single,
+        )
+        assets = person("accommodation_supplement_cash_assets", period)
+        return (assets >= 0) & (assets <= limit)

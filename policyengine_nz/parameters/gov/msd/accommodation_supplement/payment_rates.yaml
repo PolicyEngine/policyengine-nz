@@ -1,125 +1,112 @@
-description: Accommodation Supplement payment rates by region and family size
-reference:
-  - title: Accommodation Supplement
-    href: https://www.workandincome.govt.nz/products/a-z-benefits/accommodation-supplement.html
-  - title: Accommodation Supplement rates
-    href: https://www.workandincome.govt.nz/products/benefit-rates/accommodation-supplement-rates.html
+description: Accommodation Supplement payment rates by statutory area and applicant category
 metadata:
   label: Accommodation Supplement payment rates
+# Schedule 4, Part 7 has kept these caps since it started on 26 November 2018,
+# so each series has one entry. 2026 No 54 restates them for homeowners from 1 April 2027.
+# couple means a couple without dependent children. family_1_child means a sole
+# parent with one dependent child. family_2_plus_children also covers a couple
+# with one or more dependent children.
 rates:
   area_1:
-    description: Area 1 - Auckland (highest cost area)
+    description: Area 1
     metadata:
       unit: currency-NZD
       label: Area 1 maximum weekly rates
     single:
       values:
-        2022-04-01: 175
-        2023-04-01: 185
-        2024-04-01: 195
-        2025-04-01: 205  # Estimated
+        2018-11-26:
+          value: 165
+          metadata: &schedule_4_part_7
+            reference:
+              - title: Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 7, as at 26 November 2018
+                href: https://www.legislation.govt.nz/act/public/2018/32/en/2018-11-26/sections/LMS118453/
     couple:
       values:
-        2022-04-01: 175
-        2023-04-01: 185
-        2024-04-01: 195
-        2025-04-01: 205  # Estimated
+        2018-11-26:
+          value: 235
+          metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01: 235
-        2023-04-01: 245
-        2024-04-01: 255
-        2025-04-01: 265  # Estimated
+        2018-11-26:
+          value: 235
+          metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01: 295
-        2023-04-01: 305
-        2024-04-01: 315
-        2025-04-01: 325  # Estimated
+        2018-11-26:
+          value: 305
+          metadata: *schedule_4_part_7
   area_2:
-    description: Area 2 - Wellington, Hamilton, Tauranga (medium cost areas)
+    description: Area 2
     metadata:
       unit: currency-NZD
       label: Area 2 maximum weekly rates
     single:
       values:
-        2022-04-01: 155
-        2023-04-01: 165
-        2024-04-01: 175
-        2025-04-01: 185  # Estimated
+        2018-11-26:
+          value: 105
+          metadata: *schedule_4_part_7
     couple:
       values:
-        2022-04-01: 155
-        2023-04-01: 165
-        2024-04-01: 175
-        2025-04-01: 185  # Estimated
+        2018-11-26:
+          value: 155
+          metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01: 215
-        2023-04-01: 225
-        2024-04-01: 235
-        2025-04-01: 245  # Estimated
+        2018-11-26:
+          value: 155
+          metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01: 275
-        2023-04-01: 285
-        2024-04-01: 295
-        2025-04-01: 305  # Estimated
+        2018-11-26:
+          value: 220
+          metadata: *schedule_4_part_7
   area_3:
-    description: Area 3 - Christchurch and other urban areas
+    description: Area 3
     metadata:
       unit: currency-NZD
       label: Area 3 maximum weekly rates
     single:
       values:
-        2022-04-01: 135
-        2023-04-01: 145
-        2024-04-01: 155
-        2025-04-01: 165  # Estimated
+        2018-11-26:
+          value: 80
+          metadata: *schedule_4_part_7
     couple:
       values:
-        2022-04-01: 135
-        2023-04-01: 145
-        2024-04-01: 155
-        2025-04-01: 165  # Estimated
+        2018-11-26:
+          value: 105
+          metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01: 195
-        2023-04-01: 205
-        2024-04-01: 215
-        2025-04-01: 225  # Estimated
+        2018-11-26:
+          value: 105
+          metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01: 255
-        2023-04-01: 265
-        2024-04-01: 275
-        2025-04-01: 285  # Estimated
+        2018-11-26:
+          value: 160
+          metadata: *schedule_4_part_7
   area_4:
-    description: Area 4 - Provincial and rural areas (lowest cost)
+    description: Area 4
     metadata:
       unit: currency-NZD
       label: Area 4 maximum weekly rates
     single:
       values:
-        2022-04-01: 115
-        2023-04-01: 125
-        2024-04-01: 135
-        2025-04-01: 145  # Estimated
+        2018-11-26:
+          value: 70
+          metadata: *schedule_4_part_7
     couple:
       values:
-        2022-04-01: 115
-        2023-04-01: 125
-        2024-04-01: 135
-        2025-04-01: 145  # Estimated
+        2018-11-26:
+          value: 80
+          metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01: 175
-        2023-04-01: 185
-        2024-04-01: 195
-        2025-04-01: 205  # Estimated
+        2018-11-26:
+          value: 80
+          metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01: 235
-        2023-04-01: 245
-        2024-04-01: 255
-        2025-04-01: 265  # Estimated
+        2018-11-26:
+          value: 120
+          metadata: *schedule_4_part_7

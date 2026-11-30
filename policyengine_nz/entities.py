@@ -135,8 +135,9 @@ Household = build_entity(
     A physical household in New Zealand.
     
     This represents all people living at the same address, used for
-    household-level calculations such as Accommodation Supplement and some
-    means testing provisions.
+    household-level calculations and some means testing provisions.
+    Accommodation Supplement is assessed per applicant (Social Security
+    Act 2018, sections 65 to 69), not per household.
     
     Reference: https://www.stats.govt.nz/methods/definitions-of-household-and-family
     """,

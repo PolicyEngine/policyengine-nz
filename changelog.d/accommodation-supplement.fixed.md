@@ -1,0 +1,1 @@
+Correct Accommodation Supplement area caps and cash asset limits from 26 November 2018 to the amounts in the Social Security Act 2018, Schedule 4, Part 7, and the Social Security Regulations 2018, regulation 15, and drop step changes and estimated values the law did not make.

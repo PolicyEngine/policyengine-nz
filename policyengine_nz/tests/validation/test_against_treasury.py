@@ -144,13 +144,13 @@ class TestTreasuryValidation:
 
     def test_accommodation_supplement_params(self):
         """
-        Test Accommodation Supplement parameters exist and are reasonable.
-        Based on Treasury tool's regional variations.
+        Test one legislated Accommodation Supplement cap: Area 1, single,
+        under the Social Security Act 2018, Schedule 4, Part 7, clauses 3
+        and 6.
         """
-        # Test parameters exist and are reasonable
         params = self.system.parameters("2024-01-01")
         as_params = params.gov.msd.accommodation_supplement
-        assert as_params.payment_rates is not None
+        assert as_params.payment_rates.rates.area_1.single == 165
 
     def test_best_start_tax_credit(self):
         """
