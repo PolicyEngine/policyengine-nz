@@ -9,8 +9,8 @@ class acc_earners_levy(Variable):
     definition_period = YEAR
     label = "ACC Earner's Levy"
     documentation = (
-        "Annual employee ACC Earners' Levy including GST, at the rate "
-        "Inland Revenue publishes for the tax year."
+        "Annual employee ACC Earners' Levy including GST, using Inland "
+        "Revenue's published rate and annual maximum for the tax year."
     )
     reference = [
         "https://www.legislation.govt.nz/act/public/2001/49/en/latest/sections/DLM105479/",
@@ -22,5 +22,11 @@ class acc_earners_levy(Variable):
 
     def formula(person, period, parameters):
         liable_income = person("acc_liable_income", period)
-        rate = parameters(period).gov.ird.acc.earners_levy_rate
-        return liable_income * rate
+        acc = parameters(period).gov.ird.acc
+        income_cap = acc.earners_levy_cap
+        levy_base = min_(max_(liable_income, 0), income_cap)
+        return where(
+            levy_base == income_cap,
+            acc.earners_levy_maximum,
+            levy_base * acc.earners_levy_rate,
+        )

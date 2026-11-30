@@ -1,0 +1,37 @@
+description: Maximum annual ACC Earners' Levy payable, including GST, as published by Inland Revenue
+reference:
+  - &ird_rates
+    title: Inland Revenue, ACC earners' levy rates
+    href: https://www.ird.govt.nz/income-tax/income-tax-for-individuals/acc-clients-and-carers/acc-earners-levy-rates
+metadata:
+  unit: currency-NZD
+  label: ACC Earners' Levy maximum annual levy
+values:
+  2021-04-01:
+    value: 1819.66
+    metadata:
+      reference: [*ird_rates]
+  2022-04-01:
+    value: 1993.54
+    metadata:
+      reference: [*ird_rates]
+  2023-04-01:
+    value: 2132.57
+    metadata:
+      reference: [*ird_rates]
+  2024-04-01:
+    value: 2276.52
+    metadata:
+      reference: [*ird_rates]
+  2025-04-01:
+    value: 2551.59
+    metadata:
+      reference: [*ird_rates]
+  2026-04-01:
+    value: 2741.22
+    metadata:
+      reference: [*ird_rates]
+  2027-04-01:
+    value: 2932.47
+    metadata:
+      reference: [*ird_rates]
