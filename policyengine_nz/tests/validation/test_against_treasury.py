@@ -1,8 +1,13 @@
 """
-Validation tests against NZ Treasury's Income Explorer and EMTR tools.
+Validation tests for PolicyEngine NZ.
 
-These tests compare PolicyEngine NZ calculations against scenarios from
-Treasury's official tools at https://github.com/Treasury-Analytics-and-Insights
+The income tax cases are hand-computed from Income Tax Act 2007 sch 1 pt A
+table 1, as replaced by the Taxation (Income Tax Rate and Other Amendments)
+Act 2020 s 16, for the year ending 31 March 2024 (period 2024).
+
+Some other scenarios were modeled on the examples in Treasury's public
+Income Explorer (https://github.com/Treasury-Analytics-and-Insights). They
+are loose smoke checks, not comparisons with Treasury output.
 """
 
 import pytest
@@ -26,24 +31,25 @@ def _make_single_person_situation(income, period="2024"):
 
 
 class TestTreasuryValidation:
-    """Test cases derived from NZ Treasury's Income Explorer tool."""
+    """Hand-computed income tax cases for the year ending 31 March 2024.
+
+    Some other scenarios here were modeled on Income Explorer examples and
+    are loose smoke checks.
+    """
 
     def setup_method(self):
         """Set up the tax-benefit system for testing."""
         self.system = NewZealandTaxBenefitSystem()
 
     def test_single_person_tax_brackets(self):
-        """
-        Test income tax calculation across all brackets.
-        Based on Treasury's EMTR tool calculations for 2024.
-        """
+        """Check Schedule 1, Part A, Table 1 for the year ending March 2024."""
         test_cases = [
             # (income, expected_tax)
-            (10_000, 0),  # Below first threshold (0% bracket)
-            (20_000, 630),  # Crosses into 10.5% bracket
-            (50_000, 3_920),  # Into 17.5% bracket
-            (80_000, 10_420),  # Into 30% bracket
-            (200_000, 47_020),  # Into 33% bracket
+            (10_000, 1_050),  # 10.5% bracket
+            (20_000, 2_520),  # 17.5% bracket
+            (50_000, 8_020),  # 30% bracket
+            (80_000, 17_320),  # 33% bracket
+            (200_000, 58_120),  # 39% bracket
         ]
 
         for income, expected_tax in test_cases:
@@ -54,8 +60,7 @@ class TestTreasuryValidation:
             )
             calculated_tax = simulation.calculate("income_tax", "2024")[0]
 
-            # Allow small rounding differences
-            assert abs(calculated_tax - expected_tax) < 1, (
+            assert calculated_tax == pytest.approx(expected_tax, abs=0.01), (
                 f"Income ${income}: expected ${expected_tax}, got ${calculated_tax}"
             )
 
@@ -106,11 +111,9 @@ class TestTreasuryValidation:
             "Family Tax Credit should be substantial for low-income family"
         )
 
-    def test_effective_marginal_tax_rates(self):
-        """
-        Test EMTR calculations against Treasury's EMTR tool scenarios.
-        """
-        # Calculate EMTR for person earning $50,000 going to $51,000
+    def test_marginal_income_tax_rate_at_50000(self):
+        """Check the 30% marginal income tax rate at $50,000 for 2023-24."""
+        # Income tax on $50,000 and on $51,000
         base_income = 50_000
         additional_income = 1_000
 
@@ -121,8 +124,6 @@ class TestTreasuryValidation:
             situation=situation_base,
         )
         tax_base = float(sim_base.calculate("income_tax", "2024")[0])
-        acc_base = float(sim_base.calculate("acc_earners_levy", "2024")[0])
-        net_base = base_income - tax_base - acc_base
 
         # After additional income
         situation_new = _make_single_person_situation(base_income + additional_income)
@@ -131,16 +132,14 @@ class TestTreasuryValidation:
             situation=situation_new,
         )
         tax_new = float(sim_new.calculate("income_tax", "2024")[0])
-        acc_new = float(sim_new.calculate("acc_earners_levy", "2024")[0])
-        net_new = (base_income + additional_income) - tax_new - acc_new
 
-        # Calculate EMTR
-        emtr = 1 - ((net_new - net_base) / additional_income)
+        marginal_rate = (tax_new - tax_base) / additional_income
 
-        # EMTR at $50k is in the 17.5% tax bracket + 1.39% ACC
-        expected_emtr = 0.1889  # 17.5% tax + 1.39% ACC
-        assert abs(emtr - expected_emtr) < 0.01, (
-            f"EMTR mismatch: expected {expected_emtr:.2%}, got {emtr:.2%}"
+        # Schedule 1 applies 30% at $50,000 for the year ending March 2024.
+        expected_rate = 0.30
+        assert marginal_rate == pytest.approx(expected_rate, abs=1e-6), (
+            f"Marginal income tax rate mismatch: expected {expected_rate:.2%}, "
+            f"got {marginal_rate:.2%}"
         )
 
     def test_accommodation_supplement_params(self):
@@ -231,28 +230,22 @@ class TestIRDNumberValidation:
 
 
 @pytest.mark.parametrize(
-    "income,expected_net",
+    "income,expected_tax",
     [
-        (30_000, 27_903),  # Low income
-        (50_000, 45_385),  # Middle income
-        (80_000, 68_468),  # Upper middle
-        (120_000, 95_912),  # High income
+        (30_000, 4_270),
+        (50_000, 8_020),
+        (80_000, 17_320),
+        (120_000, 30_520),
     ],
 )
-def test_net_income_calculations(income, expected_net):
-    """
-    Test net income after tax and ACC levy.
-    Expected values derived from IRD calculator.
-    """
+def test_income_tax_on_employment_income_2023_24(income, expected_tax):
+    """Check Schedule 1 income tax on employment income for 2023-24."""
     system = NewZealandTaxBenefitSystem()
     situation = _make_single_person_situation(income)
 
     simulation = Simulation(tax_benefit_system=system, situation=situation)
     tax = float(simulation.calculate("income_tax", "2024")[0])
-    acc = float(simulation.calculate("acc_earners_levy", "2024")[0])
-    net = income - tax - acc
 
-    # Allow 1% margin for rounding differences
-    assert abs(net - expected_net) < expected_net * 0.01, (
-        f"Net income for ${income}: expected ${expected_net}, got ${net}"
+    assert tax == pytest.approx(expected_tax, abs=0.01), (
+        f"Income tax for ${income}: expected ${expected_tax}, got ${tax}"
     )
