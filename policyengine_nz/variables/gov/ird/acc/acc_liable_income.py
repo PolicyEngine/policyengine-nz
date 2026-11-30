@@ -9,8 +9,11 @@ class acc_liable_income(Variable):
     definition_period = YEAR
     label = "ACC liable income"
     documentation = (
-        "Capped annual employee earnings for ACC. The default assumes "
-        "employment_income contains only levy-liable earnings."
+        "Annual employee earnings for the ACC Earners' Levy. Where it is not "
+        "supplied, it is employment_income between zero and the cap, and assumes "
+        "employment_income contains only levy-liable earnings. A supplied amount "
+        "is kept as given, even below zero or above the cap, and acc_earners_levy "
+        "bounds it between zero and the cap."
     )
     reference = [
         "https://www.legislation.govt.nz/act/public/2001/49/en/latest/#DLM100608",

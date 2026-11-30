@@ -18,9 +18,10 @@ class acc_earners_levy(Variable):
         "two decimal places of a percent, so the two can differ: on $100,000 in "
         "2026/27 this estimate is $1,750 and the prescribed rate plus GST gives "
         "$1,748. Under clause 19, a qualifying individual's levy equals the "
-        "PAYE deductions the employer must make, which this variable does not "
-        "compute. At the cap, the estimate differs by less than one cent from "
-        "the annual maximum that Inland Revenue publishes."
+        "total of the levy deductions that the employer or a PAYE intermediary "
+        "must make from those earnings under section 221, which this variable "
+        "does not compute. At the cap, the estimate differs by less than one "
+        "cent from the annual maximum that Inland Revenue publishes."
     )
     reference = [
         "https://www.legislation.govt.nz/act/public/2001/49/en/latest/sections/DLM105479/",
