@@ -25,7 +25,7 @@ clean:  ## Clean build artifacts
 	find . -type f -name "*.pyc" -delete
 
 docs:  ## Build documentation
-	cd docs && myst build
+	cd docs && uv run jupyter book build .
 
 build:  ## Build package
 	uv build

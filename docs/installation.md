@@ -4,11 +4,12 @@
 
 - Python 3.11 or higher
 - pip or uv package manager
+- Git
 
-## Install from PyPI
+## Install from GitHub
 
 ```bash
-pip install policyengine-nz
+pip install git+https://github.com/PolicyEngine/policyengine-nz.git
 ```
 
 ## Install from source
