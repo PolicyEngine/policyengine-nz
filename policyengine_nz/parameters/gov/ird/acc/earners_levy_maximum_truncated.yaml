@@ -1,4 +1,4 @@
-description: Inland Revenue drops the fraction of a cent from its published maximum annual ACC Earners' Levy, the rate times the earnings cap, if this is true, and rounds that product to the nearest cent otherwise.
+description: The model drops the fraction of a cent from the maximum annual ACC Earners' Levy, the rate times the earnings cap, if this is true, and rounds that product to the nearest cent otherwise. Inland Revenue publishes the maximum without its rounding method. The values reproduce its published maximum for each tax year from 2021/22 to 2027/28, and either value would do so for 2021/22, 2022/23 and 2025/26.
 reference:
   - &ird_rates
     title: Inland Revenue, ACC earners' levy rates

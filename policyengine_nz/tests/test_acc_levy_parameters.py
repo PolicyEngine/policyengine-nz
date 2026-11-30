@@ -4,6 +4,7 @@ from policyengine_core.periods import instant
 from policyengine_core.simulations import SimulationBuilder
 
 from policyengine_nz import NewZealandTaxBenefitSystem
+from policyengine_nz.variables.gov.ird.acc.acc_earners_levy import annual_maximum
 
 
 # By April start year: the GST-inclusive rate, the earnings cap, whether Inland
@@ -99,13 +100,97 @@ REFORMS = [
 ]
 
 
-@pytest.mark.parametrize("changes, expected", REFORMS)
-def test_acc_levy_follows_a_reform(changes, expected):
+def _reformed(changes):
     system = NewZealandTaxBenefitSystem()
     for name, value in changes.items():
         parameter = getattr(system.parameters.gov.ird.acc, name)
         parameter.update(
             start=instant("2025-04-01"), stop=instant("2026-03-31"), value=value
         )
-    levy = _levy(system, "2026", [0, 30_000, 100_000, 200_000])
+    return system
+
+
+@pytest.mark.parametrize("changes, expected", REFORMS)
+def test_acc_levy_follows_a_reform(changes, expected):
+    levy = _levy(_reformed(changes), "2026", [0, 30_000, 100_000, 200_000])
     assert levy.tolist() == pytest.approx(expected, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    "rate, cap, truncated, expected",
+    [
+        # Exactly half a cent: 2,550.925.
+        (0.0167, 152_750, False, 2_550.93),
+        (0.0167, 152_750, True, 2_550.92),
+        # Just below half a cent: 2,000.0049999998, 2,000.00499997 and 1,670.164996.
+        (0.02, 100_000.24999999, False, 2_000.00),
+        (0.02, 100_000.2499985, False, 2_000.00),
+        (0.0167, 100_009.88, False, 1_670.16),
+        # Just below a whole cent: 2,000.0099999998.
+        (0.02, 100_000.49999999, True, 2_000.00),
+        (0.02, 100_000.49999999, False, 2_000.01),
+        # Whole cents and half cents that a floating-point product misses.
+        (0.0174, 100_000, True, 1_740.00),
+        (0.0169, 4_000_003_550, False, 67_600_060.00),
+        (0.0192, 5_000_000_625, True, 96_000_012.00),
+        (1e40, 1e-8, False, 1e32),
+        (0, 152_790, False, 0),
+        (0.0167, 0, False, 0),
+        (0, float("inf"), False, 0),
+        (float("inf"), 0, False, 0),
+        (0.0167, float("inf"), False, float("inf")),
+        (1e300, 1e300, False, float("inf")),
+    ],
+)
+def test_annual_maximum(rate, cap, truncated, expected):
+    assert annual_maximum(rate, cap, truncated) == expected
+
+
+@pytest.mark.parametrize("variable", ["employment_income", "acc_liable_income"])
+@pytest.mark.parametrize(
+    "changes",
+    [{}, {"earners_levy_rate": 0, "earners_levy_cap": float("inf")}],
+    ids=["baseline", "zero_rate_and_no_cap"],
+)
+def test_missing_earnings_give_a_missing_levy(changes, variable):
+    levy = _levy(_reformed(changes), "2026", [np.nan, 0], variable)
+    assert np.isnan(levy[0])
+    assert levy[1] == 0
+
+
+@pytest.mark.parametrize("variable", ["employment_income", "acc_liable_income"])
+@pytest.mark.parametrize(
+    "changes, earnings, expected",
+    [
+        # Unbounded earnings: the maximum at the cap, and none at a zero rate.
+        ({}, [np.inf, -np.inf], [2_551.59, 0]),
+        (
+            {"earners_levy_rate": 0, "earners_levy_cap": float("inf")},
+            [np.inf, 200_000],
+            [0, 0],
+        ),
+        # An unbounded rate: no levy on no earnings.
+        ({"earners_levy_rate": float("inf")}, [0, 1], [0, np.inf]),
+        # 1e40 times 1e-10 and 1e-8 fits in 32 bits, and 1e40 does not.
+        (
+            {"earners_levy_rate": 1e40, "earners_levy_cap": 1e-8},
+            [0, 1e-10, 1e-8, 1],
+            [0, 1e30, 1e32, 1e32],
+        ),
+        # Caps that 32-bit earnings can't hold, stored as 100,000.296875 and
+        # 100,000.3515625. The maxima round up from 1,670.00501 and 1,670.005845.
+        (
+            {"earners_levy_cap": 100_000.3},
+            [100_000, 100_000.3, 100_001],
+            [1_670, 1_670.01, 1_670.01],
+        ),
+        (
+            {"earners_levy_cap": 100_000.35},
+            [100_000, 100_000.35, 100_001],
+            [1_670, 1_670.01, 1_670.01],
+        ),
+    ],
+)
+def test_unbounded_extreme_and_fractional_values(changes, earnings, expected, variable):
+    levy = _levy(_reformed(changes), "2026", earnings, variable)
+    assert levy.tolist() == pytest.approx(expected, rel=1e-6)
