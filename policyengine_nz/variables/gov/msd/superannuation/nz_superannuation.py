@@ -1,7 +1,5 @@
 """New Zealand Superannuation payment calculation."""
 
-from datetime import date
-
 from policyengine_nz.model_api import *
 
 
@@ -32,7 +30,14 @@ class nz_superannuation(Variable):
     entity = Person
     definition_period = YEAR
     label = "New Zealand Superannuation"
-    documentation = "Annualised gross standard rate for a full-year NZ Super recipient"
+    documentation = (
+        "Annualised gross standard rate for a full-year NZ Super recipient. "
+        "Bare year labels refer to the tax year ending on 31 March of that "
+        "year. The amount is 52 times the weekly rate in force on the period's "
+        "first day, so a period that spans 1 April keeps the earlier rate. The "
+        "rates start with the 2022-23 tax year (period 2023); earlier periods "
+        "raise an error."
+    )
     reference = "https://www.legislation.govt.nz/act/public/2001/84/en/latest/sections/DLM115004/"
     unit = NZD
 
@@ -43,26 +48,10 @@ class nz_superannuation(Variable):
         living_alone = person("living_alone", period)
         p = parameters(period).gov.msd.superannuation.payment_rates
 
-        def weekly_rate(rates):
-            return where(
-                has_partner,
-                rates.couple_each,
-                where(living_alone, rates.single_living_alone, rates.single_sharing),
-            )
-
-        rate = weekly_rate(p.rates)
-        start = period.start.date
-        april_year = start.year + (start.month >= 4)
-        next_adjustment = date(april_year, 4, 1)
-        if next_adjustment <= period.stop.date:
-            # Weight each rate by the share of the period for which it applies.
-            fraction_before = (next_adjustment - start).days / period.days
-            new_rates = parameters(
-                next_adjustment.isoformat()
-            ).gov.msd.superannuation.payment_rates.rates
-            rate = rate * fraction_before + weekly_rate(new_rates) * (
-                1 - fraction_before
-            )
-
+        rate = where(
+            has_partner,
+            p.rates.couple_each,
+            where(living_alone, p.rates.single_living_alone, p.rates.single_sharing),
+        )
         eligible = receiving_super & (age >= p.eligibility.age_threshold)
         return where(eligible, rate * WEEKS_IN_YEAR, 0)

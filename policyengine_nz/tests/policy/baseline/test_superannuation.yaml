@@ -1,6 +1,7 @@
-# Annualise the Schedule 1 Part 1 weekly rates over 52 weeks, weighted by
-# the calendar days before and after the 1 April rate adjustment.
-- name: NZ Super gross rates across April 2023
+# Period N is the tax year ending 31 March N. Each expected amount is 52 times
+# the Schedule 1 Part 1 clause 1 weekly rate from 1 April N-1.
+# 52 x 538.24, 52 x 495.10 and 52 x 408.66.
+- name: NZ Super gross rates in 2022-23
   period: 2023
   absolute_error_margin: 0.01
   input:
@@ -9,9 +10,10 @@
     living_alone: [true, false, false]
     has_partner: [false, false, true]
   output:
-    nz_superannuation: [29572.45, 27207.72, 22469.93]
+    nz_superannuation: [27988.48, 25745.20, 21250.32]
 
-- name: NZ Super gross rates across April 2024 in a leap year
+# 52 x 578.67, 52 x 532.43 and 52 x 439.79.
+- name: NZ Super gross rates in 2023-24
   period: 2024
   absolute_error_margin: 0.01
   input:
@@ -20,9 +22,10 @@
     living_alone: [true, false, false]
     has_partner: [false, false, true]
   output:
-    nz_superannuation: [31184.83, 28697.52, 23713.80]
+    nz_superannuation: [30090.84, 27686.36, 22869.08]
 
-- name: NZ Super gross rates across April 2025 after both adjustments
+# 52 x 606.67, 52 x 558.31 and 52 x 461.41.
+- name: NZ Super gross rates in 2024-25
   period: 2025
   absolute_error_margin: 0.01
   input:
@@ -31,9 +34,10 @@
     living_alone: [true, false, false]
     has_partner: [false, false, true]
   output:
-    nz_superannuation: [32348.82, 29756.52, 24583.34]
+    nz_superannuation: [31546.84, 29032.12, 23993.32]
 
-- name: NZ Super gross rates across April 2026
+# 52 x 627.14, 52 x 576.80 and 52 x 476.47.
+- name: NZ Super gross rates in 2025-26
   period: 2026
   absolute_error_margin: 0.01
   input:
@@ -42,11 +46,22 @@
     living_alone: [true, false, false]
     has_partner: [false, false, true]
   output:
-    nz_superannuation: [33403.85, 30728.97, 25390.36]
+    nz_superannuation: [32611.28, 29993.60, 24776.44]
 
-# Schedule 1 Part 1 clause 1(c) applies to anyone who is partnered, so a
-# partnered recipient who lives alone gets the partnered rate:
-# 52 * (476.47 * 90 + 492.14 * 275) / 365 = 25390.36.
+# 52 x 647.37, 52 x 595.57 and 52 x 492.14.
+- name: NZ Super gross rates in 2026-27
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: [65, 65, 65]
+    receiving_nz_super: [true, true, true]
+    living_alone: [true, false, false]
+    has_partner: [false, false, true]
+  output:
+    nz_superannuation: [33663.24, 30969.64, 25591.28]
+
+# Schedule 1 Part 1 clause 1(c) covers anyone who is partnered, so a partnered
+# recipient who lives alone gets the partnered rate: 52 x 476.47.
 - name: A partnered recipient who lives alone gets the partnered rate
   period: 2026
   absolute_error_margin: 0.01
@@ -56,7 +71,7 @@
     has_partner: true
     living_alone: true
   output:
-    nz_superannuation: 25390.36
+    nz_superannuation: 24776.44
 
 - name: Standard NZ Super is payable per recipient without an earnings test
   period: 2026
@@ -77,9 +92,20 @@
   output:
     people:
       recipient:
-        nz_superannuation: 25390.36
+        nz_superannuation: 24776.44
       partner:
         nz_superannuation: 0
+
+# 52 x 627.14 at the threshold age.
+- name: NZ Super standard age qualification includes a person aged 65
+  period: 2026
+  absolute_error_margin: 0.01
+  input:
+    age: 65
+    receiving_nz_super: true
+    living_alone: true
+  output:
+    nz_superannuation: 32611.28
 
 - name: NZ Super standard age qualification excludes a person aged 64
   period: 2026
