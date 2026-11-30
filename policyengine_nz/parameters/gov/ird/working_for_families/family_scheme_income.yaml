@@ -2,7 +2,7 @@ description: Family scheme income rules for the Working for Families income test
 metadata:
   label: Family scheme income
 child_passive_income_exemption:
-  description: Amount of a dependent child's passive income, royalties, rent and similar amounts in an income year that is left out of the caregiver's family scheme income, under section MB 11(2); the model applies it to the child's investment income and reads the value in force on 1 April of each tax year
+  description: Amount of a dependent child's passive income, royalties, rent and similar amounts in an income year that is left out of the caregiver's family scheme income, under section MB 11(2); the model applies it to the child's investment income (that of a child with a care payment for Best Start only) and reads the value in force on 1 April of each tax year
   metadata:
     unit: currency-NZD
     label: Child passive income exemption
@@ -10,4 +10,9 @@ child_passive_income_exemption:
       - title: Income Tax Act 2007, section MB 11(2)
         href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM3661995.html
   values:
-    2021-04-01: 500
+    2021-04-01:
+      value: 500
+      metadata:
+        reference:
+          - title: Income Tax Act 2007, section MB 11(2), as substituted with effect from 1 April 2011 by the Taxation (Tax Administration and Remedial Matters) Act 2011, section 107(2), and in force on 1 April 2021
+            href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM3661995/

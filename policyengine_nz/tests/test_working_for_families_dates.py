@@ -151,6 +151,55 @@ def test_value_changes_on_date(path, before, old, on, new):
     assert leaf(on) == pytest.approx(new)
 
 
+IN_FORCE_2021 = (
+    "https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/"
+)
+# The section each parameter's first row cites, as in force on 1 April 2021.
+FIRST_ROW_SECTIONS = {
+    "family_tax_credit_rates.rates.eldest_child": "DLM1518515",
+    "family_tax_credit_rates.rates.subsequent_child": "DLM1518515",
+    "family_tax_credit_income_test.thresholds.full_payment_threshold": "DLM1518553",
+    "family_tax_credit_income_test.thresholds.abatement_rate": "DLM1518553",
+    "in_work_tax_credit.rates.base_rate": "DLM1518534",
+    "in_work_tax_credit.rates.additional_child_rate": "DLM1518534",
+    "best_start.rates.annual_rate": "LMS63785",
+    "best_start.eligibility.max_age_months": "LMS63782",
+    "best_start.eligibility.eligible_by_birth_date": "LMS63782",
+    "best_start.income_test.threshold": "LMS63788",
+    "best_start.income_test.abatement_rate": "LMS63788",
+    "best_start.income_test.first_year_exempt_by_birth_date": "LMS63788",
+    "family_scheme_income.child_passive_income_exemption": "DLM3661995",
+}
+
+
+@pytest.mark.parametrize("path", FIRST_ROW_SECTIONS)
+def test_each_row_cites_a_source_in_force_at_its_date(path):
+    rows = sorted(parameter(path).values_list, key=lambda row: row.instant_str)
+    sources = [row.metadata["reference"] for row in rows]
+    (first,) = sources[0]
+    assert first["href"] == f"{IN_FORCE_2021}{FIRST_ROW_SECTIONS[path]}/"
+    assert "in force on 1 April 2021" in first["title"]
+    for source in sources[1:]:
+        # The amending Act or Order behind each later row.
+        assert "Act 20" in source[0]["title"] or "Order 20" in source[0]["title"]
+        assert "Income Tax Act 2007" not in source[0]["title"]
+        assert all("legislation.govt.nz" in reference["href"] for reference in source)
+
+
+def test_every_parameter_is_checked():
+    leaves = {
+        leaf.name.removeprefix("gov.ird.working_for_families.")
+        for leaf in WFF.get_descendants()
+        if hasattr(leaf, "values_list")
+    }
+    assert leaves == set(FIRST_ROW_SECTIONS)
+
+
+def test_the_best_start_cohort_description_names_the_due_date():
+    cohort = parameter("best_start.eligibility.eligible_by_birth_date")
+    assert "child_due_date" in cohort.description
+
+
 def test_best_start_birth_date_rules():
     eligible = parameter("best_start.eligibility.eligible_by_birth_date")
     exempt = parameter("best_start.income_test.first_year_exempt_by_birth_date")

@@ -14,6 +14,7 @@ This module needs only numpy, so its functions take arrays and populations
 rather than model variables.
 """
 
+import re
 from datetime import date
 
 import numpy as np
@@ -30,6 +31,7 @@ IWTC_MINIMUM_CHILDREN = 3
 SIXTEEN_YEARS = 16 * 12
 EIGHTEEN_YEARS = 18 * 12
 ONE_YEAR = 12
+ISO_DATE = re.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def tax_year(period):
@@ -94,13 +96,34 @@ def add_months(dates, months):
 
 
 def iso_dates(given, name):
-    """Return an input's ISO dates, with NaT where it is empty."""
+    """Return an input's ISO dates, with NaT where it is empty.
+
+    Raise an error for anything else: a part of a date, a time, or a day that
+    the calendar does not have.
+    """
+    text = np.asarray(given).astype(str)
+    values, index = np.unique(text, return_inverse=True)
+    dates = np.array([_iso_date(value, name) for value in values], "datetime64[D]")
+    return dates[index.reshape(text.shape)]
+
+
+def _iso_date(text, name):
+    if text == "":
+        return np.datetime64("NaT", "D")
     try:
-        return np.asarray(given).astype("datetime64[D]")
-    except ValueError as error:
-        raise ValueError(
-            f"{name} must be empty or an ISO date such as 2023-04-01"
-        ) from error
+        if ISO_DATE.fullmatch(text):
+            return np.datetime64(date.fromisoformat(text), "D")
+    except ValueError:
+        pass
+    raise ValueError(
+        f"{name} must be empty or an ISO date such as 2023-04-01; got {text}"
+    )
+
+
+def require_order(first, last, first_name, last_name):
+    """Raise an error where two given dates contradict each other."""
+    if (first > last).any():
+        raise ValueError(f"{last_name} must not be before {first_name}")
 
 
 def offsets(dates, year_start, n_days):
@@ -172,6 +195,19 @@ def child_counts(family, period, n_days, exclude=None):
     return daily_counts(family.members_entity_id, family.count, start, end, n_days)
 
 
+def family_sum(family, values):
+    """Sum a person array by family, with 0 for a family that has no members.
+
+    Core's sum over all roles stops at the last family that has a member.
+    """
+    return np.bincount(family.members_entity_id, weights=values, minlength=family.count)
+
+
+def family_any(family, values):
+    """Return whether a condition holds for any member of each family."""
+    return family_sum(family, values) > 0
+
+
 def caregivers(family, period, parent_role):
     """Return the members in the parent role who are not counted as children."""
     members = family.members
@@ -203,18 +239,19 @@ def cents(amount):
     return np.round(np.asarray(amount, dtype=float), 2)
 
 
-def entitlement_periods(child_starts, ftc_children, iwtc_children):
+def entitlement_periods(child_starts, *children_by_credit):
     """Mark each family's first day and each day on which a new period starts.
 
     Section MC 8 requires each entitlement period to have one set of dependent
-    children and one composition of credits, so a period starts when the
-    number of children for either credit changes. A child who starts as
-    another stops leaves both numbers unchanged, so each child's first day
-    starts a period too.
+    children and one composition of the WFF tax credit, which section MC 1(2)
+    makes up from the Family Tax Credit, the In-Work Tax Credit and Best Start
+    among others. So a period starts when the number of children for any of
+    the credits changes. A child who starts as another stops can leave the
+    numbers unchanged, so each child's first day starts a period too.
     """
     starts = child_starts.copy()
     starts[:, 0] = True
-    for counts in (ftc_children, iwtc_children):
+    for counts in children_by_credit:
         starts[:, 1:] |= counts[:, 1:] != counts[:, :-1]
     return starts
 

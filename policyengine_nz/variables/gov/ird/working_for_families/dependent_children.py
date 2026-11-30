@@ -11,6 +11,7 @@ from policyengine_nz.working_for_families import (
     child_periods,
     iso_dates,
     offsets,
+    require_order,
     tax_year,
 )
 
@@ -39,7 +40,7 @@ class wff_child_member(Variable):
 
     def formula(person, period, parameters):
         in_child_role = person.has_role(Family.CHILD)
-        family_has_child_role = person.family.any(in_child_role)
+        family_has_child_role = person.family.any(in_child_role, role=Family.CHILD)
         under_caregiver_age = person("age", period) < MINIMUM_CAREGIVER_AGE
         return in_child_role | (~family_has_child_role & under_caregiver_age)
 
@@ -47,8 +48,14 @@ class wff_child_member(Variable):
 def child_period(person, period):
     year_start, year_end = tax_year(period)
     n_days = int((year_end - year_start).astype(int))
-    birth = birth_dates(
-        person("child_birth_date", period), person("age", period), year_start
+    given_birth = person("child_birth_date", period)
+    birth = birth_dates(given_birth, person("age", period), year_start)
+    last_day = iso_dates(person("wff_child_last_day", period), "wff_child_last_day")
+    require_order(
+        iso_dates(given_birth, "child_birth_date"),
+        last_day,
+        "child_birth_date",
+        "wff_child_last_day",
     )
     return child_periods(
         birth,
@@ -58,7 +65,7 @@ def child_period(person, period):
         person("has_partner", period),
         person("is_financially_independent", period),
         person("wff_qualifying_18_year_old", period),
-        iso_dates(person("wff_child_last_day", period), "wff_child_last_day"),
+        last_day,
     )
 
 

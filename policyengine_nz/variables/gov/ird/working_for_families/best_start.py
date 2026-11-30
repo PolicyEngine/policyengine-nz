@@ -16,6 +16,41 @@ from policyengine_nz.working_for_families import (
 ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 
 
+def best_start_children(family, period, parameters):
+    """Count each family's exempt and abatable Best Start children on each day."""
+    days = tax_year_days(period)
+    year_start = days[0]
+    n_days = len(days)
+    p = parameters.gov.ird.working_for_families.best_start
+    members = family.members
+    birth = birth_dates(
+        members("child_birth_date", period), members("age", period), year_start
+    )
+    due = iso_dates(members("child_due_date", period), "child_due_date")
+    cohort = p.eligibility.eligible_by_birth_date
+    max_months = int(daily_values(p.eligibility.max_age_months, days[:1])[0])
+    ranges = best_start_periods(
+        birth,
+        year_start,
+        n_days,
+        members("wff_child_start_day", period),
+        members("wff_child_end_day", period),
+        max_months,
+        values_at_dates(cohort, birth) | values_at_dates(cohort, due),
+        values_at_dates(p.income_test.first_year_exempt_by_birth_date, birth),
+    )
+    first_day = family("wff_caregiver_first_day", period)[:, None]
+    qualifies = np.arange(n_days) >= first_day
+    return [
+        where(
+            qualifies,
+            daily_counts(family.members_entity_id, family.count, *days_paid, n_days),
+            0,
+        )
+        for days_paid in ranges
+    ]
+
+
 class best_start(Variable):
     value_type = float
     entity = Family
@@ -29,8 +64,8 @@ class best_start(Variable):
         "before 1 April 2026 is not abated before their first birthday; a "
         "child born on or after that date is abated from birth. On each day, "
         "one family abatement (the abatement rate per complete dollar of "
-        "family income over the threshold) reduces the total for the abatable "
-        "children, never below zero. Inland Revenue's IR271 tables show that "
+        "best_start_family_income over the threshold) reduces the total for "
+        "the abatable children, never below zero. Inland Revenue's IR271 tables show that "
         "shared abatement for children who are all abatable for the whole "
         "year, and the model applies it to every mix of children. Without "
         "child_birth_date the model takes 1 October of the birth year implied "
@@ -49,39 +84,12 @@ class best_start(Variable):
 
     def formula(family, period, parameters):
         days = tax_year_days(period)
-        year_start = days[0]
-        n_days = len(days)
         p = parameters.gov.ird.working_for_families.best_start
-        members = family.members
-        birth = birth_dates(
-            members("child_birth_date", period), members("age", period), year_start
-        )
-        due = iso_dates(members("child_due_date", period), "child_due_date")
-        cohort = p.eligibility.eligible_by_birth_date
-        max_months = int(daily_values(p.eligibility.max_age_months, days[:1])[0])
-        exempt, abatable = best_start_periods(
-            birth,
-            year_start,
-            n_days,
-            members("wff_child_start_day", period),
-            members("wff_child_end_day", period),
-            max_months,
-            values_at_dates(cohort, birth) | values_at_dates(cohort, due),
-            values_at_dates(p.income_test.first_year_exempt_by_birth_date, birth),
-        )
-        first_day = family("wff_caregiver_first_day", period)[:, None]
-        qualifies = np.arange(n_days) >= first_day
-
-        def children(periods):
-            counts = daily_counts(
-                family.members_entity_id, family.count, *periods, n_days
-            )
-            return where(qualifies, counts, 0)
-
+        exempt, abatable = best_start_children(family, period, parameters)
         return best_start_amount(
-            children(exempt),
-            children(abatable),
-            family("family_income", period),
+            exempt,
+            abatable,
+            family("best_start_family_income", period),
             daily_values(p.rates.annual_rate, days),
             daily_values(p.income_test.threshold, days),
             daily_values(p.income_test.abatement_rate, days),

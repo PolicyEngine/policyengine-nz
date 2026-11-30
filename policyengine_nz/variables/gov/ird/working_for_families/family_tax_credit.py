@@ -2,6 +2,9 @@
 
 from policyengine_nz.model_api import *
 
+from policyengine_nz.variables.gov.ird.working_for_families.best_start import (
+    best_start_children,
+)
 from policyengine_nz.working_for_families import (
     child_counts,
     daily_abatement,
@@ -57,6 +60,7 @@ def abating_credits(family, period, parameters):
         daily_values(thresholds.full_payment_threshold, days),
         daily_values(thresholds.abatement_rate, days),
     )
+    exempt, abatable = best_start_children(family, period, parameters)
     starts = entitlement_periods(
         first_days(
             family.members_entity_id,
@@ -67,6 +71,7 @@ def abating_credits(family, period, parameters):
         ),
         ftc_children,
         iwtc_children,
+        exempt + abatable,
     )
     net_ftc, net_iwtc = net_credits(starts, ftc, iwtc, abatement)
     return {
@@ -110,14 +115,18 @@ class family_credit_abatement(Variable):
         "family income over the threshold, times the days in each entitlement "
         "period divided by 365, summed over the year's entitlement periods "
         "before any limit to the credits. A new entitlement period starts when "
-        "a child starts or stops being a child and when the family starts or "
-        "stops qualifying for the Family Tax Credit or the In-Work Tax Credit "
-        "(sections MC 8 and MC 11). Family income covers the whole year, since "
-        "the model assumes one relationship status for the year. Protected "
-        "months (section MD 14) are not modelled."
+        "a child starts or stops being a child, when the family starts or "
+        "stops qualifying for the Family Tax Credit or the In-Work Tax Credit, "
+        "and when a child starts or stops qualifying for Best Start, such as "
+        "on their third birthday (sections MC 8 and MC 11; section MC 1(2) "
+        "makes Best Start part of the WFF tax credit, whose composition "
+        "section MC 8(1)(e) keeps fixed in a period). Family income covers the "
+        "whole year, since the model assumes one relationship status for the "
+        "year. Protected months (section MD 14) are not modelled."
     )
     reference = (
         ACT + "DLM1518553.html",
+        ACT + "DLM1518475.html",
         ACT + "DLM1518488.html",
         ACT + "DLM1518498.html",
     )

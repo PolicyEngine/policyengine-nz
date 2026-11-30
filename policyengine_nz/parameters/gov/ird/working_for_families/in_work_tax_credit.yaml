@@ -16,7 +16,7 @@ rates:
         metadata:
           reference:
             - title: Income Tax Act 2007, section MD 10(3)(a), as amended by the Taxation (Support for Children in Hardship) Act 2015, section 4, and in force on 1 April 2021
-              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518534.html
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518534/
       2024-07-31:
         value: 5070
         metadata:
@@ -51,4 +51,4 @@ rates:
         metadata:
           reference:
             - title: Income Tax Act 2007, section MD 10(3)(b), in force on 1 April 2021
-              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518534.html
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518534/

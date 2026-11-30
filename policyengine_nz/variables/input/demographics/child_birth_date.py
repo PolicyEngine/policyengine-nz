@@ -9,7 +9,7 @@ class child_birth_date(Variable):
     definition_period = ETERNITY
     label = "Child birth date"
     documentation = (
-        "Date of birth as an ISO date such as 2023-04-01. When it is empty, "
+        "Date of birth as an ISO date such as 2023-04-01, or empty. When it is empty, "
         "the Working for Families credits take 1 October of the birth year "
         "implied by age at 31 March. It sets the days a child counts for the "
         "Family Tax Credit, In-Work Tax Credit and Best Start."

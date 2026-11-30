@@ -15,8 +15,8 @@ rates:
         value: 3120
         metadata:
           reference:
-            - title: Income Tax Act 2007, section MG 2, as inserted from 1 July 2018 and in force on 1 April 2021
-              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63785.html
+            - title: Income Tax Act 2007, section MG 2, as inserted from 1 July 2018 by the Families Package (Income Tax and Benefits) Act 2017, section 22, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/LMS63785/
       2022-04-01:
         value: 3388
         metadata:
@@ -51,16 +51,26 @@ eligibility:
         - title: Income Tax Act 2007, section MG 1(1)(c)
           href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63782.html
     values:
-      2021-04-01: 36
+      2021-04-01:
+        value: 36
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MG 1(1)(c), as inserted from 1 July 2018 by the Families Package (Income Tax and Benefits) Act 2017, section 22, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/LMS63782/
   eligible_by_birth_date:
-    description: Whether a child born on a given date can receive Best Start, under section MG 1(1)(d); the model reads this at each child's birth date, and a child born before the first date cannot
+    description: Whether a child born, or due to be born, on a given date can receive Best Start, under section MG 1(1)(d); the model reads this at each child's birth date and expected due date (child_due_date), so a child born before the first date qualifies only when due on or after it
     metadata:
       label: Best Start birth cohort
       reference:
         - title: Income Tax Act 2007, section MG 1(1)(d)
           href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63782.html
     values:
-      2018-07-01: true
+      2018-07-01:
+        value: true
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MG 1(1)(d), as inserted from 1 July 2018 by the Families Package (Income Tax and Benefits) Act 2017, section 22, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/LMS63782/
 income_test:
   threshold:
     description: Annual family scheme income above which the Best Start abatement applies, under section MG 3(2)(a)
@@ -71,7 +81,12 @@ income_test:
         - title: Income Tax Act 2007, section MG 3(2)(a)
           href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63788.html
     values:
-      2021-04-01: 79000
+      2021-04-01:
+        value: 79000
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MG 3(2)(a), as inserted from 1 July 2018 by the Families Package (Income Tax and Benefits) Act 2017, section 22, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/LMS63788/
   abatement_rate:
     description: Abatement per complete dollar of family scheme income over the threshold, under section MG 3(2)(a)
     metadata:
@@ -81,7 +96,12 @@ income_test:
         - title: Income Tax Act 2007, section MG 3(2)(a)
           href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63788.html
     values:
-      2021-04-01: 0.21
+      2021-04-01:
+        value: 0.21
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MG 3(2)(a), as inserted from 1 July 2018 by the Families Package (Income Tax and Benefits) Act 2017, section 22, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/LMS63788/
   first_year_exempt_by_birth_date:
     description: Whether the abatement skips the days before a child's first birthday, for a child born on a given date, under section MG 3(2)(b)(i); the model reads this at each child's birth date
     metadata:
@@ -90,7 +110,12 @@ income_test:
         - title: Income Tax Act 2007, section MG 3(2)(b)(i)
           href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS63788.html
     values:
-      2018-07-01: true
+      2018-07-01:
+        value: true
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, section MG 3(2)(b)(i), as inserted from 1 July 2018 by the Families Package (Income Tax and Benefits) Act 2017, section 22, and in force on 1 April 2021
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/LMS63788/
       2026-04-01:
         value: false
         metadata:

@@ -16,7 +16,7 @@ thresholds:
         metadata:
           reference:
             - title: Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021
-              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518553/
       2026-04-01:
         value: 44900
         metadata:
@@ -37,7 +37,7 @@ thresholds:
         metadata:
           reference:
             - title: Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021
-              href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518553/
       2022-04-01:
         value: 0.27
         metadata:

@@ -7,8 +7,10 @@ from policyengine_nz.variables.gov.ird.working_for_families.family_tax_credit im
 )
 from policyengine_nz.working_for_families import (
     caregivers,
+    family_any,
     iso_dates,
     offsets,
+    require_order,
     tax_year,
 )
 
@@ -44,9 +46,13 @@ class in_work_tax_credit_earner_status(Variable):
     label = "Whether the person is an earner for the In-Work Tax Credit"
     documentation = (
         "Set YES or NO to state whether the person is an earner under section "
-        "MD 9, as for a business with receipts and no net profit, or the "
-        "close-company route in section MD 9(1)(b). AUTOMATIC reads the "
-        "person's employment and self-employment income."
+        "MD 9. AUTOMATIC reads the person's employment and self-employment "
+        "income, and takes any net business income or loss as a sign that the "
+        "business had income (section MD 9(2)(c)). Net amounts cannot show "
+        "that, so set NO for a person whose business had expenses and no "
+        "income and who has no other qualifying income, and YES for a "
+        "business whose income and expenses net to zero, or for the "
+        "close-company route in section MD 9(1)(b)."
     )
     reference = ACT + "DLM1518532.html"
 
@@ -60,7 +66,9 @@ class in_work_tax_credit_earner(Variable):
         "Section MD 9, from in_work_tax_credit_earner_status. Under AUTOMATIC, "
         "a person is an earner when they have employment income above zero or "
         "any self-employment income, including a loss, or deducted losses of a "
-        "separate self-employment activity. An annual amount cannot show which "
+        "separate self-employment activity. A loss is taken as a sign that the "
+        "business had income below its expenses: set the status to NO for one "
+        "that had none. An annual amount cannot show which "
         "weeks it was earned in, so the earner counts in every week of the tax "
         "year unless the family gives in_work_tax_credit_first_day or "
         "in_work_tax_credit_last_day."
@@ -104,7 +112,8 @@ class in_work_tax_credit_first_day(Variable):
         "MD 8 and MD 9 for part of the tax year: when work starts or stops, "
         "when a main benefit starts or stops, or when the 14-day concession in "
         "section MD 9(6) applies. The dates then take the place of the annual "
-        "earner and benefit tests. One unbroken range of days can be given."
+        "earner and benefit tests. One unbroken range of days can be given. A "
+        "last day before the first day raises an error."
     )
     reference = (ACT + "DLM1518530.html", ACT + "DLM1518532.html")
 
@@ -122,10 +131,10 @@ class in_work_tax_credit_last_day(Variable):
 
 def known_days(family, period):
     """Return the given first and last days, with NaT where they are empty."""
-    return [
-        iso_dates(family(name, period), name)
-        for name in ("in_work_tax_credit_first_day", "in_work_tax_credit_last_day")
-    ]
+    names = ("in_work_tax_credit_first_day", "in_work_tax_credit_last_day")
+    first, last = (iso_dates(family(name, period), name) for name in names)
+    require_order(first, last, *names)
+    return first, last
 
 
 class in_work_tax_credit_start_day(Variable):
@@ -187,15 +196,20 @@ class in_work_tax_credit_eligible(Variable):
     def formula(family, period, parameters):
         members = family.members
         caregiver = caregivers(family, period, Family.PARENT)
-        earner = family.any(caregiver & members("in_work_tax_credit_earner", period))
-        excluded = family.any(
+        earner = family_any(
+            family, caregiver & members("in_work_tax_credit_earner", period)
+        )
+        excluded = family_any(
+            family,
             caregiver
             & (
                 members("receiving_jobseeker_support", period)
                 | members("in_work_tax_credit_excluded_payment", period)
-            )
+            ),
         )
-        veterans = family.any(caregiver & members("wff_veterans_payment", period))
+        veterans = family_any(
+            family, caregiver & members("wff_veterans_payment", period)
+        )
         first, last = known_days(family, period)
         dated = ~np.isnat(first) | ~np.isnat(last)
         return (dated | (earner & ~excluded)) & ~veterans
