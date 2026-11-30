@@ -13,6 +13,29 @@
   output: &cap_outputs
     accommodation_supplement_before_abatement: [8580, 12220, 12220, 15860, 5460, 8060, 8060, 11440, 4160, 5460, 5460, 8320, 3640, 4160, 4160, 6240]
 
+# Schedule 4, Part 7 has had these caps since 26 November 2018, so the first
+# 1 January they cover is in 2018-19.
+- name: Accommodation Supplement caps in 2017-18, before the Act
+  period: 2018
+  input: *cap_inputs
+  output:
+    accommodation_supplement_before_abatement: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+- name: Accommodation Supplement caps in 2018-19
+  period: 2019
+  input: *cap_inputs
+  output: *cap_outputs
+
+- name: Accommodation Supplement caps in 2021-22
+  period: 2022
+  input: *cap_inputs
+  output: *cap_outputs
+
+- name: Accommodation Supplement caps in 2022-23
+  period: 2023
+  input: *cap_inputs
+  output: *cap_outputs
+
 - name: Accommodation Supplement caps in 2024-25
   period: 2025
   input: *cap_inputs
@@ -53,6 +76,43 @@
     accommodation_supplement_weekly_base_rate: [400, 400, 400, 400]
   output:
     accommodation_supplement_before_abatement: [15860, 8580, 12220, 8580]
+
+# Clause 6A started on 26 November 2022. Schedule 1, clause 94 keeps it from a
+# grant outside its three groups, such as one suspended at that date and
+# restored without a new application. From 1 April 2027 clause 132 applies
+# clause 6A to every supplement. The second person is outside clause 94.
+- name: Accommodation Supplement caps for community spouses before clause 6A
+  period: 2022
+  input: &community_spouse_inputs
+    accommodation_supplement_area: [1, 1, 1]
+    accommodation_supplement_is_partnered: [true, true, true]
+    accommodation_supplement_is_community_spouse: [true, true, false]
+    accommodation_supplement_outside_2022_amendment: [false, true, false]
+    accommodation_supplement_weekly_costs: [1000, 1000, 1000]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400]
+    accommodation_supplement_cash_assets: [16200, 16200, 16200]
+  output:
+    accommodation_supplement_before_abatement: [12220, 12220, 12220]
+    accommodation_supplement_meets_cash_assets_test: [true, true, true]
+
+- name: Accommodation Supplement caps for community spouses in 2022-23
+  period: 2023
+  input: *community_spouse_inputs
+  output: &community_spouse_outputs
+    accommodation_supplement_before_abatement: [8580, 12220, 12220]
+    accommodation_supplement_meets_cash_assets_test: [true, true, true]
+
+- name: Accommodation Supplement caps for community spouses in 2026-27
+  period: 2027
+  input: *community_spouse_inputs
+  output: *community_spouse_outputs
+
+- name: Accommodation Supplement caps for community spouses in 2027-28
+  period: 2028
+  input: *community_spouse_inputs
+  output:
+    accommodation_supplement_before_abatement: [8580, 8580, 12220]
+    accommodation_supplement_meets_cash_assets_test: [true, true, true]
 
 # Clauses 1 and 4: a couple with any dependent child gets the largest cap in
 # each area. With $1,000 costs and a $400 base rate every cap binds.
@@ -144,8 +204,8 @@
 # The Social Assistance Legislation (Accommodation Supplement and
 # Income-related Rent) Amendment Act 2025 changed which costs count from
 # 2 March 2026 but kept the caps, shares and cash asset limits. Costs are an
-# assessed input, so equal assessed costs give equal results in 2025-26 and
-# 2026-27. Weekly rates: 70, 56 and 305.
+# assessed input, so these two cases give equal assessed costs in 2025-26 and
+# 2026-27 and expect equal results. Weekly rates: 70, 56 and 305.
 - name: Accommodation Supplement in 2025-26
   period: 2026
   input: &cost_base_inputs
@@ -208,7 +268,19 @@
   output: &asset_outputs
     accommodation_supplement_meets_cash_assets_test: [true, false, true, false, true, false, true, false, true, false, true]
 
-# Regulation 15(1) reads the same from 1 April 2022.
+# Regulation 15(1) has kept its limits since 26 November 2018. No earlier year
+# meets the test.
+- name: Accommodation Supplement cash assets limits in 2017-18, before the Act
+  period: 2018
+  input: *asset_inputs
+  output:
+    accommodation_supplement_meets_cash_assets_test: [false, false, false, false, false, false, false, false, false, false, false]
+
+- name: Accommodation Supplement cash assets limits in 2018-19
+  period: 2019
+  input: *asset_inputs
+  output: *asset_outputs
+
 - name: Accommodation Supplement cash assets limits in 2022-23
   period: 2023
   input: *asset_inputs
@@ -231,6 +303,11 @@
 
 - name: Accommodation Supplement cash assets limits in 2027-28
   period: 2028
+  input: *asset_inputs
+  output: *asset_outputs
+
+- name: Accommodation Supplement cash assets limits in 2029-30
+  period: 2030
   input: *asset_inputs
   output: *asset_outputs
 

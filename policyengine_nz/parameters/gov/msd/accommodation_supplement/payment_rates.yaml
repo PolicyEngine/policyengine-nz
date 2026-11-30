@@ -1,8 +1,8 @@
 description: Accommodation Supplement payment rates by statutory area and applicant category
 metadata:
   label: Accommodation Supplement payment rates
-# Schedule 4, Part 7 has kept these caps since 1 April 2022, so each series has
-# one entry. 2026 No 54 restates them for homeowners from 1 April 2027.
+# Schedule 4, Part 7 has kept these caps since it started on 26 November 2018,
+# so each series has one entry. 2026 No 54 restates them for homeowners from 1 April 2027.
 # couple means a couple without dependent children. family_1_child means a sole
 # parent with one dependent child. family_2_plus_children also covers a couple
 # with one or more dependent children.
@@ -14,25 +14,25 @@ rates:
       label: Area 1 maximum weekly rates
     single:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 165
           metadata: &schedule_4_part_7
             reference:
-              - title: Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 7, as at 1 April 2022
-                href: https://www.legislation.govt.nz/act/public/2018/32/en/2022-04-01/sections/LMS118453/
+              - title: Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 7, as at 26 November 2018
+                href: https://www.legislation.govt.nz/act/public/2018/32/en/2018-11-26/sections/LMS118453/
     couple:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 235
           metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 235
           metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 305
           metadata: *schedule_4_part_7
   area_2:
@@ -42,22 +42,22 @@ rates:
       label: Area 2 maximum weekly rates
     single:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 105
           metadata: *schedule_4_part_7
     couple:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 155
           metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 155
           metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 220
           metadata: *schedule_4_part_7
   area_3:
@@ -67,22 +67,22 @@ rates:
       label: Area 3 maximum weekly rates
     single:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 80
           metadata: *schedule_4_part_7
     couple:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 105
           metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 105
           metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 160
           metadata: *schedule_4_part_7
   area_4:
@@ -92,21 +92,21 @@ rates:
       label: Area 4 maximum weekly rates
     single:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 70
           metadata: *schedule_4_part_7
     couple:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 80
           metadata: *schedule_4_part_7
     family_1_child:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 80
           metadata: *schedule_4_part_7
     family_2_plus_children:
       values:
-        2022-04-01:
+        2018-11-26:
           value: 120
           metadata: *schedule_4_part_7

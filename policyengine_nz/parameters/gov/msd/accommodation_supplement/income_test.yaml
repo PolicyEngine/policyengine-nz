@@ -1,26 +1,26 @@
 description: Accommodation Supplement cash asset limits and cost thresholds
 metadata:
   label: Accommodation Supplement thresholds
-# Regulation 15(1) has not changed these cash asset limits since 1 April 2022,
-# so each limit has one entry.
+# Regulation 15(1) has kept these cash asset limits since it started on 26
+# November 2018 (regulation 2(1)), so each limit has one entry.
 thresholds:
   cash_assets_limit_single:
     description: Cash assets limit for single people without dependent children
     metadata:
       unit: currency-NZD
     values:
-      2022-04-01:
+      2018-11-26:
         value: 8100
         metadata: &regulation_15
           reference:
-            - title: Social Security Regulations 2018, regulation 15(1), as at 1 April 2022
-              href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2022-04-01/sections/LMS96256/
+            - title: Social Security Regulations 2018, regulation 15(1), as made on 15 October 2018
+              href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2018-10-15/sections/LMS96256/
   cash_assets_limit_couple:
     description: Cash assets limit for partnered people and sole parents
     metadata:
       unit: currency-NZD
     values:
-      2022-04-01:
+      2018-11-26:
         value: 16200
         metadata: *regulation_15
   rent_or_board_base_rate_share:
@@ -28,18 +28,18 @@ thresholds:
     metadata:
       unit: /1
     values:
-      2023-04-01:
+      2018-11-26:
         value: 0.25
         metadata: &schedule_4_part_7
           reference:
-            - title: Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 6, as at 1 April 2023
-              href: https://www.legislation.govt.nz/act/public/2018/32/en/2023-04-01/sections/LMS118453/
+            - title: Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 6, as at 26 November 2018
+              href: https://www.legislation.govt.nz/act/public/2018/32/en/2018-11-26/sections/LMS118453/
   homeowner_base_rate_share:
     description: Share of the base rate used as the homeowner entry threshold, for homeowners other than specified persons from April 2027
     metadata:
       unit: /1
     values:
-      2023-04-01:
+      2018-11-26:
         value: 0.30
         metadata: *schedule_4_part_7
       2027-04-01:
@@ -72,6 +72,6 @@ thresholds:
     metadata:
       unit: /1
     values:
-      2023-04-01:
+      2018-11-26:
         value: 0.70
         metadata: *schedule_4_part_7

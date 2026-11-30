@@ -5,7 +5,7 @@ Period N is the tax year ending 31 March N.
 
 import numpy as np
 import pytest
-from policyengine_core.periods import YEAR
+from policyengine_core.periods import YEAR, instant
 from policyengine_core.simulations import SimulationBuilder
 from policyengine_core.variables import QuantityType
 
@@ -17,6 +17,7 @@ INPUTS = {
     "accommodation_supplement_area": 1,
     "accommodation_supplement_is_partnered": True,
     "accommodation_supplement_is_community_spouse": True,
+    "accommodation_supplement_outside_2022_amendment": True,
     "accommodation_supplement_dependent_children": 3,
     "accommodation_supplement_excluded_children": 2,
     "accommodation_supplement_is_homeowner": True,
@@ -28,7 +29,11 @@ INPUTS = {
 # A homeowner with a $400 base rate and $250 of weekly costs gets
 # 0.7 x (250 - 120) = 91 a week at the 30% threshold and
 # 0.7 x (250 - 160) = 63 at the 40% threshold.
-ORDINARY = {**INPUTS, "accommodation_supplement_is_specified_person": False}
+ORDINARY = {
+    **INPUTS,
+    "accommodation_supplement_outside_2022_amendment": False,
+    "accommodation_supplement_is_specified_person": False,
+}
 
 
 @pytest.fixture(scope="module")
@@ -47,8 +52,10 @@ def _simulation(system, years, inputs=ORDINARY):
 @pytest.mark.parametrize(
     ("year", "weekly_rate"),
     [
-        ("2022", 0),
-        ("2023", 0),
+        ("2018", 0),
+        ("2019", 91),
+        ("2022", 91),
+        ("2023", 91),
         ("2024", 91),
         ("2026", 91),
         ("2027", 91),
@@ -63,11 +70,156 @@ def test_amount_by_tax_year(system, year, weekly_rate):
 
 @pytest.mark.parametrize(
     ("year", "meets_test"),
-    [("2022", False), ("2023", True), ("2024", True), ("2028", True)],
+    [
+        ("2018", False),
+        ("2019", True),
+        ("2022", True),
+        ("2023", True),
+        ("2024", True),
+        ("2028", True),
+    ],
 )
 def test_cash_assets_result_by_tax_year(system, year, meets_test):
     result = _simulation(system, {year: {}}).calculate(ASSETS_TEST, year)
     assert result[0] == meets_test
+
+
+RENTER = {
+    "accommodation_supplement_area": 1,
+    "accommodation_supplement_weekly_base_rate": 400.0,
+    "accommodation_supplement_weekly_costs": 250.0,
+    "accommodation_supplement_cash_assets": 8100.0,
+}
+
+
+# The Act's first snapshot is 1 January 2019. 0.7 x (250 - 100) = 105 a week.
+@pytest.mark.parametrize("year", range(2019, 2031))
+def test_single_renter_at_the_asset_limit_in_every_year(system, year):
+    simulation = _simulation(system, {str(year): {}}, RENTER)
+    assert simulation.calculate(AMOUNT, str(year))[0] == pytest.approx(5460)
+    assert simulation.calculate(ASSETS_TEST, str(year)).tolist() == [True]
+
+
+# Regulation 15(1): $8,100, or $16,200 for a person in a relationship or with
+# a dependent child, inclusive.
+@pytest.mark.parametrize("year", range(2019, 2031))
+@pytest.mark.parametrize(
+    ("partnered", "children", "limit"),
+    [(False, 0, 8100), (True, 0, 16200), (False, 1, 16200), (True, 1, 16200)],
+)
+def test_asset_limits_to_the_cent(system, year, partnered, children, limit):
+    for cents, meets_test in [(-1, True), (0, True), (1, False)]:
+        inputs = {
+            "accommodation_supplement_is_partnered": partnered,
+            "accommodation_supplement_dependent_children": children,
+            "accommodation_supplement_cash_assets": limit + cents / 100,
+        }
+        simulation = _simulation(system, {str(year): {}}, inputs)
+        assert simulation.calculate(ASSETS_TEST, str(year)).tolist() == [meets_test]
+
+
+# A community spouse or partner in Area 1 with costs above every cap. Clause 6A
+# starts on 26 November 2022 for the groups in Schedule 1, clause 94, and covers
+# every supplement from 1 April 2027 (clause 132). Before it applies the cap is
+# 235 for a couple and 305 for a couple with a child. From then it is 165, or
+# 235 with a child.
+@pytest.mark.parametrize("children", [0, 1])
+@pytest.mark.parametrize("year", range(2019, 2031))
+@pytest.mark.parametrize("homeowner", [False, True])
+@pytest.mark.parametrize("outside", [False, True])
+def test_community_spouse_cap(system, year, outside, homeowner, children):
+    inputs = {
+        "accommodation_supplement_area": 1,
+        "accommodation_supplement_is_partnered": True,
+        "accommodation_supplement_is_community_spouse": True,
+        "accommodation_supplement_outside_2022_amendment": outside,
+        "accommodation_supplement_dependent_children": children,
+        "accommodation_supplement_is_homeowner": homeowner,
+        "accommodation_supplement_weekly_base_rate": 400.0,
+        "accommodation_supplement_weekly_costs": 1000.0,
+        "accommodation_supplement_cash_assets": 16200.0,
+    }
+    clause_6a = year >= 2028 or (year >= 2023 and not outside)
+    cap = (165, 235)[children] if clause_6a else (235, 305)[children]
+    simulation = _simulation(system, {str(year): {}}, inputs)
+    assert simulation.calculate(AMOUNT, str(year))[0] == 52 * cap
+    # The limit stays the one for a person in a relationship.
+    assert simulation.calculate(ASSETS_TEST, str(year)).tolist() == [True]
+
+
+@pytest.mark.parametrize("year", ["2022", "2026", "2028"])
+@pytest.mark.parametrize("partnered", [False, True])
+def test_outside_2022_amendment_changes_community_spouses_only(system, year, partnered):
+    inputs = {
+        "accommodation_supplement_area": 1,
+        "accommodation_supplement_is_partnered": partnered,
+        "accommodation_supplement_outside_2022_amendment": True,
+        "accommodation_supplement_weekly_base_rate": 400.0,
+        "accommodation_supplement_weekly_costs": 1000.0,
+    }
+    simulation = _simulation(system, {year: {}}, inputs)
+    assert simulation.calculate(AMOUNT, year)[0] == 52 * (235 if partnered else 165)
+
+
+# Some areas give equal caps to a couple and to a sole parent with one child,
+# so give each of the 16 caps its own value.
+def test_each_applicant_category_reads_its_own_cap():
+    system = NewZealandTaxBenefitSystem()
+    rates = system.parameters.gov.msd.accommodation_supplement.payment_rates.rates
+    categories = {
+        "single": (False, 0),
+        "couple": (True, 0),
+        "family_1_child": (False, 1),
+        "family_2_plus_children": (True, 1),
+    }
+    for area in range(1, 5):
+        for place, category in enumerate(categories):
+            rates.children[f"area_{area}"].children[category].update(
+                start=instant("2018-11-26"), value=100 * area + place
+            )
+    for area in range(1, 5):
+        for place, (partnered, children) in enumerate(categories.values()):
+            inputs = {
+                "accommodation_supplement_area": area,
+                "accommodation_supplement_is_partnered": partnered,
+                "accommodation_supplement_dependent_children": children,
+                "accommodation_supplement_weekly_base_rate": 400.0,
+                "accommodation_supplement_weekly_costs": 10000.0,
+            }
+            amount = _simulation(system, {"2026": {}}, inputs).calculate(AMOUNT, "2026")
+            assert amount[0] == 52 * (100 * area + place), (area, place)
+
+
+@pytest.mark.parametrize("area", [-5, -4, -3, -2, -1, 0, 5, 6, 100])
+def test_an_area_outside_1_to_4_gives_no_supplement(system, area):
+    inputs = {**RENTER, "accommodation_supplement_area": area}
+    assert _simulation(system, {"2026": {}}, inputs).calculate(AMOUNT, "2026")[0] == 0
+
+
+@pytest.mark.parametrize(
+    "variable",
+    [
+        "accommodation_supplement_weekly_base_rate",
+        "accommodation_supplement_cash_assets",
+    ],
+)
+def test_not_assessed_is_minus_one(system, variable):
+    simulation = SimulationBuilder().build_default_simulation(system, count=1)
+    assert simulation.calculate(variable, "2026").tolist() == [-1]
+
+
+# A renter in Area 1 pays $320 a week, has a base rate of $400 and lets a
+# separately identifiable part of the home (20% of its area) to a person who
+# lives elsewhere, and has a boarder who pays $100 a week for board and lodgings.
+# To 1 March 2026 former section 65(2)(a) counts the $320 of rent payable:
+# 0.7 x (320 - 100) = 154. From 2 March 2026 clause 7 counts
+# 320 x (1 - 0.2) - 0.62 x 100 = 194: 0.7 x (194 - 100) = 65.8.
+def test_each_cost_definition_gives_its_own_amount(system):
+    old = {"accommodation_supplement_weekly_costs": 320.0}
+    new = {"accommodation_supplement_weekly_costs": 320 * (1 - 0.2) - 0.62 * 100}
+    simulation = _simulation(system, {"2026": old, "2027": new}, RENTER)
+    assert simulation.calculate(AMOUNT, "2026")[0] == pytest.approx(52 * 154)
+    assert simulation.calculate(AMOUNT, "2027")[0] == pytest.approx(52 * 65.8)
 
 
 # Period 2026 is the tax year to 31 March 2026 and period 2027 the year to
@@ -174,7 +326,18 @@ def test_every_variable_is_annual_and_only_the_amount_is_a_flow(system):
     ("variable", "phrase"),
     [
         (AMOUNT, "52 times the weekly rate on 1 January of the period"),
-        (AMOUNT, "the weeks from 2 to 31 March 2026"),
+        (AMOUNT, "The weeks from 2 to 31 March 2026 fall in period 2026"),
+        (AMOUNT, "their rates do not enter it"),
+        (AMOUNT, "clause 105 applies the new cost rules to existing grants"),
+        (AMOUNT, "clause 104, which keeps the earlier rules for the decision"),
+        (AMOUNT, "application made but not decided before that date"),
+        ("accommodation_supplement_is_community_spouse", "26 November 2022"),
+        (
+            "accommodation_supplement_outside_2022_amendment",
+            "suspended at that commencement",
+        ),
+        (ASSETS_TEST, "26 November 2018"),
+        ("accommodation_supplement_cash_assets", "section 67(c)"),
         ("accommodation_supplement_weekly_costs", "section 68(1)"),
         ("accommodation_supplement_weekly_costs", "the total of both members' costs"),
     ],

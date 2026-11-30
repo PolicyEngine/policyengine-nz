@@ -47,6 +47,32 @@ class accommodation_supplement_is_community_spouse(Variable):
     definition_period = YEAR
     quantity_type = QuantityType.STOCK
     label = "Applicant is a community spouse or partner under Schedule 2"
+    documentation = (
+        "Sets the cap under Schedule 4, Part 7, clause 6A, which the Social "
+        "Security (Accommodation Supplement) Amendment Act 2022, section 9 "
+        "inserted on 26 November 2022. Before then a community spouse or "
+        "partner gets the cap of a person in a relationship."
+    )
+
+
+class accommodation_supplement_outside_2022_amendment(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = False
+    label = "Applicant is outside the groups the 2022 community spouse rule applies to"
+    documentation = (
+        "Schedule 1, clause 94 applies the 2022 amendments only to a person "
+        "who was entitled to, had applied for and was receiving a supplement "
+        "immediately before 26 November 2022, an applicant whose application "
+        "was made but not withdrawn or determined before then, and an "
+        "applicant whose application is made after it. True for anyone else, "
+        "such as a person whose supplement was suspended at that commencement "
+        "and later restored without a new application. It keeps clause 6A "
+        "from applying until 1 April 2027, when Schedule 1, clause 132 "
+        "applies clause 6A, as the 2026 Act replaced it, to every supplement."
+    )
 
 
 class accommodation_supplement_dependent_children(Variable):
@@ -152,7 +178,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
     )
 
 
-def _annual_amount_before_abatement(person, period, parameters, homeowner_share):
+def _annual_amount_before_abatement(
+    person, period, parameters, single_rate, homeowner_share
+):
     p = parameters(period).gov.msd.accommodation_supplement
     area = person("accommodation_supplement_area", period)
     valid_area = (area >= 1) & (area <= 4)
@@ -161,8 +189,7 @@ def _annual_amount_before_abatement(person, period, parameters, homeowner_share)
     ]
 
     partnered = person("accommodation_supplement_is_partnered", period)
-    community_spouse = person("accommodation_supplement_is_community_spouse", period)
-    partnered_for_rate = partnered & ~community_spouse
+    partnered_for_rate = partnered & np.logical_not(single_rate)
     children = person("accommodation_supplement_dependent_children", period)
     excluded = person("accommodation_supplement_excluded_children", period)
     included_children = max_(children - excluded, 0)
@@ -208,27 +235,54 @@ class accommodation_supplement_before_abatement(Variable):
     documentation = (
         "52 times the weekly rate on 1 January of the period, before abatement "
         "under regulation 18 and rounding under regulation 19. A rate that "
-        "changes within the tax year does not change this amount: from 2 March "
-        "2026, Schedule 1, clauses 104 and 105 apply the new cost rules to some "
-        "grants, and the weeks from 2 to 31 March 2026 at the new rate are "
-        "outside period 2026. It is 0 for an area outside 1 to 4 or an "
-        "unassessed (-1) base rate. The formula starts with the 2023-24 tax "
-        "year. The 2027 homeowner thresholds hold for every supplement from "
+        "changes within the tax year does not change this amount. The weeks "
+        "from 2 to 31 March 2026 fall in period 2026, and their rates do not "
+        "enter it: Schedule 1, clause 105 applies the new cost rules to "
+        "existing grants for weeks starting on or after 2 March 2026, subject "
+        "to clause 104, which keeps the earlier rules for the decision on an "
+        "application made but not decided before that date. The amount is 0 "
+        "for an area outside 1 to 4, an unassessed (-1) base rate or a tax "
+        "year before 2018-19, since the Act's supplement starts on 26 November "
+        "2018. The 2027 homeowner thresholds hold for every supplement from "
         "2027-28 (Schedule 1, clause 132)."
     )
     reference = [
-        "https://www.legislation.govt.nz/act/public/2018/32/en/2023-04-01/sections/LMS118453/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/2018-11-26/sections/LMS118453/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/2022-11-26/sections/LMS118453/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS789928/",
         "https://www.legislation.govt.nz/act/public/2026/54/en/latest/sections/LMS1607698/",
     ]
 
-    def formula_2023_04_01(person, period, parameters):
+    def formula_2018_11_26(person, period, parameters):
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
         return _annual_amount_before_abatement(
-            person, period, parameters, thresholds.homeowner_base_rate_share
+            person,
+            period,
+            parameters,
+            single_rate=False,
+            homeowner_share=thresholds.homeowner_base_rate_share,
         )
 
+    # Clause 6A, for the groups in Schedule 1, clause 94.
+    def formula_2022_11_26(person, period, parameters):
+        thresholds = parameters(
+            period
+        ).gov.msd.accommodation_supplement.income_test.thresholds
+        community_spouse = person(
+            "accommodation_supplement_is_community_spouse", period
+        )
+        outside = person("accommodation_supplement_outside_2022_amendment", period)
+        return _annual_amount_before_abatement(
+            person,
+            period,
+            parameters,
+            single_rate=community_spouse & ~outside,
+            homeowner_share=thresholds.homeowner_base_rate_share,
+        )
+
+    # Clause 6A and the homeowner thresholds, for every supplement.
     def formula_2027_04_01(person, period, parameters):
         thresholds = parameters(
             period
@@ -240,7 +294,11 @@ class accommodation_supplement_before_abatement(Variable):
             thresholds.homeowner_base_rate_share,
         )
         return _annual_amount_before_abatement(
-            person, period, parameters, homeowner_share
+            person,
+            period,
+            parameters,
+            single_rate=person("accommodation_supplement_is_community_spouse", period),
+            homeowner_share=homeowner_share,
         )
 
 
@@ -254,7 +312,10 @@ class accommodation_supplement_cash_assets(Variable):
     label = "Applicant's assessed cash assets after applicable exemptions and partner aggregation"
     documentation = (
         "The default of -1 means not assessed and fails the cash assets test, as "
-        "does a missing (NaN) amount."
+        "does a missing (NaN) amount. Before 26 November 2022, and afterwards "
+        "for a person outside Schedule 1, clause 94's groups, former section "
+        "69(2) leaves out the assets of a spouse or partner in the "
+        "circumstances of section 67(c)."
     )
 
 
@@ -265,12 +326,13 @@ class accommodation_supplement_meets_cash_assets_test(Variable):
     quantity_type = QuantityType.STOCK
     label = "Applicant meets the Accommodation Supplement cash assets requirement"
     documentation = (
-        "Regulation 15(1) reads the same from 1 April 2022, so the test applies "
-        "from the 2022-23 tax year."
+        "Regulation 15(1) has kept its limits since it started on 26 November "
+        "2018, so the test applies from the 2018-19 tax year. Earlier years give "
+        "false."
     )
-    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2022-04-01/sections/LMS96256/"
+    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2018-10-15/sections/LMS96256/"
 
-    def formula_2022_04_01(person, period, parameters):
+    def formula_2018_11_26(person, period, parameters):
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
