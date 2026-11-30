@@ -1,116 +1,92 @@
-"""Accommodation Supplement weekly rates and cash assets tests use one day."""
+"""Accommodation Supplement amounts and cash assets results by tax year.
+
+Period N is the tax year ending 31 March N.
+"""
 
 import numpy as np
 import pytest
-from policyengine_core.errors import PeriodMismatchError, SituationParsingError
-from policyengine_core.periods import period
-from policyengine_core.simulations import Simulation, SimulationBuilder
+from policyengine_core.periods import YEAR
+from policyengine_core.simulations import SimulationBuilder
 
 from policyengine_nz import NewZealandTaxBenefitSystem
 
-DAY = "2026-04-01"
-ASSETS = "accommodation_supplement_cash_assets"
-FORMULA_VARIABLES = (
-    "accommodation_supplement_weekly_rate_before_abatement",
-    "accommodation_supplement_meets_cash_assets_test",
-)
+AMOUNT = "accommodation_supplement_before_abatement"
+ASSETS_TEST = "accommodation_supplement_meets_cash_assets_test"
+INPUTS = {
+    "accommodation_supplement_area": 1,
+    "accommodation_supplement_is_homeowner": True,
+    "accommodation_supplement_weekly_base_rate": 400.0,
+    "accommodation_supplement_weekly_costs": 250.0,
+    "accommodation_supplement_cash_assets": 8100.0,
+}
 
 
-def _simulation():
+def _simulation(year):
     simulation = SimulationBuilder().build_default_simulation(
         NewZealandTaxBenefitSystem(), count=1
     )
-    simulation.set_input("accommodation_supplement_area", DAY, np.array([1]))
-    simulation.set_input(
-        "accommodation_supplement_weekly_base_rate", DAY, np.array([400.0])
-    )
-    simulation.set_input(
-        "accommodation_supplement_weekly_costs", DAY, np.array([250.0])
-    )
-    simulation.set_input(ASSETS, DAY, np.array([5000.0]))
+    for variable, value in INPUTS.items():
+        simulation.set_input(variable, year, np.array([value]))
     return simulation
 
 
-def test_day_period_computes():
-    simulation = _simulation()
-    rate = simulation.calculate(
-        "accommodation_supplement_weekly_rate_before_abatement", DAY
-    )
-    assert rate[0] == pytest.approx(105)
-    assert simulation.calculate("accommodation_supplement_meets_cash_assets_test", DAY)[
-        0
-    ]
-
-
-@pytest.mark.parametrize("variable", FORMULA_VARIABLES)
-@pytest.mark.parametrize("period", ["2026", "2026-04"])
-def test_month_or_year_period_raises(variable, period):
-    with pytest.raises(ValueError, match="evaluate it for a day"):
-        _simulation().calculate(variable, period)
-
-
-@pytest.mark.parametrize("variable", FORMULA_VARIABLES)
-def test_refused_add_does_not_allow_monthly_calculation(variable):
-    simulation = _simulation()
-    with pytest.raises(ValueError, match="Aggregation is undefined"):
-        simulation.calculate_add(variable, "2026-04")
-    assert not simulation.get_known_periods(variable)
-    with pytest.raises(ValueError, match="evaluate it for a day"):
-        simulation.calculate(variable, "2026-04")
-
-
-@pytest.mark.parametrize("variable", FORMULA_VARIABLES)
-def test_add_refuses_single_day(variable):
-    with pytest.raises(ValueError, match="Aggregation is undefined"):
-        _simulation().calculate_add(variable, DAY)
-
-
-@pytest.mark.parametrize("variable", FORMULA_VARIABLES)
-@pytest.mark.parametrize("requested_period", [DAY, "2026-04"])
-def test_divide_refuses_day_variables(variable, requested_period):
-    with pytest.raises(ValueError, match="only variables defined yearly"):
-        _simulation().calculate_divide(variable, requested_period)
-
-
-@pytest.mark.parametrize("variable", FORMULA_VARIABLES)
-@pytest.mark.parametrize("requested_period", ["2026-04", "day:2026-04-01:2"])
-def test_invalid_period_raises_even_with_cached_value(variable, requested_period):
-    simulation = _simulation()
-    requested_period = period(requested_period)
-    simulation.get_holder(variable).put_in_cache(np.array([1]), requested_period)
-    with pytest.raises(ValueError, match="evaluate it for a day"):
-        simulation.calculate(variable, requested_period)
+# A homeowner with a $400 base rate and $250 of weekly costs gets
+# 0.7 x (250 - 120) = 91 a week at the 30% threshold and
+# 0.7 x (250 - 160) = 63 at the 40% threshold.
+@pytest.mark.parametrize(
+    ("year", "weekly_rate"),
+    [
+        ("2022", 0),
+        ("2023", 0),
+        ("2024", 91),
+        ("2026", 91),
+        ("2027", 91),
+        ("2028", 63),
+        ("2029", 63),
+    ],
+)
+def test_amount_by_tax_year(year, weekly_rate):
+    amount = _simulation(year).calculate(AMOUNT, year)
+    assert amount[0] == pytest.approx(52 * weekly_rate)
 
 
 @pytest.mark.parametrize(
-    ("variable", "year", "day_before", "default"),
-    [
-        (FORMULA_VARIABLES[0], "2023", "2023-03-31", 0),
-        (FORMULA_VARIABLES[1], "2022", "2022-03-31", False),
-    ],
+    ("year", "meets_test"),
+    [("2022", False), ("2023", True), ("2024", True), ("2028", True)],
 )
-def test_first_formula_year_raises_and_prior_day_returns_default(
-    variable, year, day_before, default
-):
-    simulation = _simulation()
-    with pytest.raises(ValueError, match="evaluate it for a day"):
-        simulation.calculate(variable, year)
-    assert simulation.calculate(variable, day_before)[0] == default
+def test_cash_assets_result_by_tax_year(year, meets_test):
+    assert _simulation(year).calculate(ASSETS_TEST, year)[0] == meets_test
 
 
-@pytest.mark.parametrize("input_period", ["2026-04", "day:2026-04-01:2"])
-def test_wrong_period_cash_assets_input_does_not_carry_over(input_period):
-    simulation = SimulationBuilder().build_default_simulation(
-        NewZealandTaxBenefitSystem()
+def test_month_gives_a_twelfth_of_the_amount_and_the_years_stocks():
+    simulation = _simulation("2026")
+    assert simulation.calculate(AMOUNT, "2026-04")[0] == pytest.approx(52 * 91 / 12)
+    assert simulation.calculate(ASSETS_TEST, "2026-04")[0]
+    for variable, value in INPUTS.items():
+        assert simulation.calculate(variable, "2026-04")[0] == value
+
+
+def test_year_is_unchanged_after_month_and_aggregated_requests():
+    simulation = _simulation("2026")
+    simulation.calculate(AMOUNT, "2026-04")
+    assert simulation.calculate_divide(AMOUNT, "2026-04")[0] == pytest.approx(
+        52 * 91 / 12
     )
-    with pytest.raises(PeriodMismatchError, match="Set .* for a single day"):
-        simulation.set_input(ASSETS, input_period, np.array([1000.0]))
-    assert simulation.start_instant is None
-    assert not simulation.get_known_periods(ASSETS)
-    assert not simulation.calculate(FORMULA_VARIABLES[1], DAY)[0]
+    assert simulation.calculate_add(AMOUNT, "2026")[0] == pytest.approx(52 * 91)
+    assert simulation.calculate(AMOUNT, "2026")[0] == pytest.approx(52 * 91)
 
 
-def test_monthly_cash_assets_input_in_situation_raises():
-    situation = {"people": {"applicant": {ASSETS: {"2026-04": 1000}}}}
-    with pytest.raises(SituationParsingError, match="Set .* for a single day"):
-        Simulation(situation=situation, tax_benefit_system=NewZealandTaxBenefitSystem())
+@pytest.mark.parametrize("variable", [AMOUNT, ASSETS_TEST])
+def test_day_raises(variable):
+    with pytest.raises(ValueError, match="must be computed for a whole year"):
+        _simulation("2026").calculate(variable, "2026-04-01")
+
+
+def test_every_variable_is_defined_by_year():
+    variables = {
+        name: variable
+        for name, variable in NewZealandTaxBenefitSystem().variables.items()
+        if name.startswith("accommodation_supplement_")
+    }
+    assert len(variables) == 12
+    assert {variable.definition_period for variable in variables.values()} == {YEAR}

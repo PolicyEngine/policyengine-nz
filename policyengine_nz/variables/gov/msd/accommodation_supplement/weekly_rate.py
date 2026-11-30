@@ -1,6 +1,9 @@
+from policyengine_core.variables import QuantityType
+
 from policyengine_nz.model_api import (
-    DAY,
     NZD,
+    WEEKS_IN_YEAR,
+    YEAR,
     Person,
     Variable,
     max_,
@@ -10,39 +13,44 @@ from policyengine_nz.model_api import (
     where,
 )
 
-# Use a single day in the assessment week for the weekly rate, the cash assets
-# test, and their inputs. The tax-benefit system enforces the period.
+# Period N is the tax year ending 31 March N, and the formulas read parameters
+# on 1 January N. Each input holds for the whole tax year. The inputs and the
+# cash assets test are stocks, so a request for a month returns the year's value.
 
 
 class accommodation_supplement_area(Variable):
     value_type = int
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = "Applicant's statutory Accommodation Supplement area (1 to 4)"
     documentation = (
         "Area under Schedule 4, Part 7, clause 8. Any other value gives a "
-        "weekly rate of 0."
+        "supplement of 0."
     )
 
 
 class accommodation_supplement_is_partnered(Variable):
     value_type = bool
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = "Accommodation Supplement applicant is in a relationship"
 
 
 class accommodation_supplement_is_community_spouse(Variable):
     value_type = bool
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = "Applicant is a community spouse or partner under Schedule 2"
 
 
 class accommodation_supplement_dependent_children(Variable):
     value_type = int
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = (
         "Applicant's dependent children, including any covered by an orphan's "
         "or unsupported child's benefit"
@@ -58,7 +66,8 @@ class accommodation_supplement_dependent_children(Variable):
 class accommodation_supplement_excluded_children(Variable):
     value_type = int
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = "Applicant's dependent children covered by an orphan's or unsupported child's benefit"
     documentation = (
         "Included in accommodation_supplement_dependent_children and removed "
@@ -69,7 +78,8 @@ class accommodation_supplement_excluded_children(Variable):
 class accommodation_supplement_is_homeowner(Variable):
     value_type = bool
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = "Applicant is assessed under the homeowner cost rules"
     documentation = (
         "True for mortgage and other home ownership payments (Schedule 4, "
@@ -82,7 +92,8 @@ class accommodation_supplement_is_homeowner(Variable):
 class accommodation_supplement_is_specified_person(Variable):
     value_type = bool
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     default_value = False
     label = (
         "Applicant, or their spouse or partner, receives supported living "
@@ -105,35 +116,39 @@ class accommodation_supplement_is_specified_person(Variable):
 class accommodation_supplement_weekly_costs(Variable):
     value_type = float
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     unit = NZD
     label = "Applicant's assessed weekly costs counted for the Accommodation Supplement"
     documentation = (
-        "Weekly amount, assessed outside the model. For weeks starting before "
-        "2 March 2026, supply weekly accommodation costs, with accommodation "
-        "costs as defined in section 65(2) before its repeal on that date. For "
-        "weeks starting on or after 2 March 2026, supply weekly qualifying "
-        "accommodation costs under Schedule 4, Part 7, clause 7, as substituted "
-        "by the Social Assistance Legislation (Accommodation Supplement and "
-        "Income-related Rent) Amendment Act 2025. Schedule 1, clauses 104 and "
-        "105 cover applications and grants that straddle that date."
+        "Weekly amount for the tax year, assessed outside the model. For tax "
+        "years to 2025-26, supply weekly accommodation costs, with "
+        "accommodation costs as defined in section 65(2) before its repeal on "
+        "2 March 2026. From 2026-27, supply weekly qualifying accommodation "
+        "costs under Schedule 4, Part 7, clause 7, as substituted by the Social "
+        "Assistance Legislation (Accommodation Supplement and Income-related "
+        "Rent) Amendment Act 2025. The model takes one figure a year, so it "
+        "leaves out that change for the weeks from 2 to 31 March 2026. Schedule "
+        "1, clauses 104 and 105 cover applications and grants that straddle "
+        "2 March 2026."
     )
 
 
 class accommodation_supplement_weekly_base_rate(Variable):
     value_type = float
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     default_value = -1
     unit = NZD
     label = "Applicant's assessed weekly base rate under regulation 17"
     documentation = (
-        "Weekly amount. The default of -1 means not assessed and gives a "
-        "weekly rate of 0."
+        "Weekly amount for the tax year. The default of -1 means not assessed "
+        "and gives a supplement of 0."
     )
 
 
-def _weekly_rate_before_abatement(person, period, parameters, homeowner_share):
+def _annual_amount_before_abatement(person, period, parameters, homeowner_share):
     p = parameters(period).gov.msd.accommodation_supplement
     area = person("accommodation_supplement_area", period)
     valid_area = (area >= 1) & (area <= 4)
@@ -175,20 +190,22 @@ def _weekly_rate_before_abatement(person, period, parameters, homeowner_share):
     base_rate = person("accommodation_supplement_weekly_base_rate", period)
     costs = person("accommodation_supplement_weekly_costs", period)
     gross = thresholds.subsidy_rate * max_(0, costs - share * base_rate)
-    return where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
+    weekly_rate = where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
+    return weekly_rate * WEEKS_IN_YEAR
 
 
-class accommodation_supplement_weekly_rate_before_abatement(Variable):
+class accommodation_supplement_before_abatement(Variable):
     value_type = float
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
     unit = NZD
-    label = "Weekly Accommodation Supplement rate before income abatement and rounding"
+    label = "Accommodation Supplement for the year before income abatement and rounding"
     documentation = (
-        "A weekly amount held in a DAY-period variable: evaluate it for a day "
-        "in the assessment week. It is the rate before abatement under "
-        "regulation 18 and rounding under regulation 19, and is 0 for an area "
-        "outside 1 to 4 or an unassessed (-1) base rate."
+        "52 times the weekly rate before abatement under regulation 18 and "
+        "rounding under regulation 19. It is 0 for an area outside 1 to 4 or an "
+        "unassessed (-1) base rate. The formula starts with the 2023-24 tax "
+        "year. The 2027 homeowner thresholds hold for every supplement from "
+        "2027-28 (Schedule 1, clause 132)."
     )
     reference = [
         "https://www.legislation.govt.nz/act/public/2018/32/en/2023-04-01/sections/LMS118453/",
@@ -199,7 +216,7 @@ class accommodation_supplement_weekly_rate_before_abatement(Variable):
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
-        return _weekly_rate_before_abatement(
+        return _annual_amount_before_abatement(
             person, period, parameters, thresholds.homeowner_base_rate_share
         )
 
@@ -213,7 +230,7 @@ class accommodation_supplement_weekly_rate_before_abatement(Variable):
             thresholds.specified_person_homeowner_base_rate_share,
             thresholds.homeowner_base_rate_share,
         )
-        return _weekly_rate_before_abatement(
+        return _annual_amount_before_abatement(
             person, period, parameters, homeowner_share
         )
 
@@ -221,7 +238,8 @@ class accommodation_supplement_weekly_rate_before_abatement(Variable):
 class accommodation_supplement_cash_assets(Variable):
     value_type = float
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     default_value = -1
     unit = NZD
     label = "Applicant's assessed cash assets after applicable exemptions and partner aggregation"
@@ -233,11 +251,12 @@ class accommodation_supplement_cash_assets(Variable):
 class accommodation_supplement_meets_cash_assets_test(Variable):
     value_type = bool
     entity = Person
-    definition_period = DAY
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = "Applicant meets the Accommodation Supplement cash assets requirement"
     documentation = (
         "Regulation 15(1) reads the same from 1 April 2022, so the test applies "
-        "from that date. Evaluate it for a day."
+        "from the 2022-23 tax year."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/2022-04-01/sections/LMS96256/"
 
