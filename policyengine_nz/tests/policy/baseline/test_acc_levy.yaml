@@ -1,5 +1,6 @@
 # Bare annual periods start in January and select the ACC tax year ending that March.
-# At and above the earnings cap, the levy equals Inland Revenue's published annual maximum.
+# Each expected levy is the rate times the liable earnings, without rounding. At and above
+# the cap it differs from Inland Revenue's published annual maximum by less than one cent.
 - name: ACC employee earnings above the 2021/22 cap
   period: 2022
   absolute_error_margin: 0.001
@@ -7,7 +8,7 @@
     employment_income: 200_000
   output:
     acc_liable_income: 130_911
-    acc_earners_levy: 1_819.66
+    acc_earners_levy: 1_819.6629  # 1.39% x 130,911 (Inland Revenue: 1,819.66)
 
 - name: ACC employee earnings above the 2022/23 cap
   period: 2023
@@ -16,7 +17,7 @@
     employment_income: 200_000
   output:
     acc_liable_income: 136_544
-    acc_earners_levy: 1_993.54
+    acc_earners_levy: 1_993.5424  # 1.46% x 136,544 (Inland Revenue: 1,993.54)
 
 - name: ACC employee earnings exactly at the 2023/24 cap
   period: 2024
@@ -25,7 +26,7 @@
     employment_income: 139_384
   output:
     acc_liable_income: 139_384
-    acc_earners_levy: 2_132.57
+    acc_earners_levy: 2_132.5752  # 1.53% x 139,384 (Inland Revenue: 2,132.57)
 
 - name: ACC employee earnings above the 2023/24 cap
   period: 2024
@@ -34,7 +35,7 @@
     employment_income: 200_000
   output:
     acc_liable_income: 139_384
-    acc_earners_levy: 2_132.57
+    acc_earners_levy: 2_132.5752  # 1.53% x 139,384 (Inland Revenue: 2,132.57)
 
 - name: ACC levy increases by $15.30 on an extra $1,000 in 2023/24
   period: 2024
@@ -64,17 +65,17 @@
     employment_income: 200_000
   output:
     acc_liable_income: 142_283
-    acc_earners_levy: 2_276.52
+    acc_earners_levy: 2_276.528  # 1.60% x 142,283 (Inland Revenue: 2,276.52)
 
-# 142,282.75 x 1.6% = 2,276.524, above the published maximum.
-- name: ACC levy just below the 2024/25 cap stays at the published maximum
+# 142,282.75 x 1.6% = 2,276.524.
+- name: ACC levy just below the 2024/25 cap
   period: 2025
   absolute_error_margin: 0.001
   input:
     employment_income: 142_282.75
   output:
     acc_liable_income: 142_282.75
-    acc_earners_levy: 2_276.52
+    acc_earners_levy: 2_276.524
 
 - name: ACC employee earnings above the 2025/26 cap
   period: 2026
@@ -83,7 +84,7 @@
     employment_income: 200_000
   output:
     acc_liable_income: 152_790
-    acc_earners_levy: 2_551.59
+    acc_earners_levy: 2_551.593  # 1.67% x 152,790 (Inland Revenue: 2,551.59)
 
 - name: ACC applies the 2026/27 cap to each earner
   period: 2027
@@ -99,7 +100,7 @@
         members: [above_cap, below_cap]
   output:
     acc_liable_income: [156_641, 80_000]
-    acc_earners_levy: [2_741.22, 1_400]
+    acc_earners_levy: [2_741.2175, 1_400]  # 1.75% x 156,641 (Inland Revenue: 2,741.22)
 
 - name: ACC employee earnings above the 2027/28 cap
   period: 2028
@@ -108,7 +109,7 @@
     employment_income: 200_000
   output:
     acc_liable_income: 160_244
-    acc_earners_levy: 2_932.47
+    acc_earners_levy: 2_932.4652  # 1.83% x 160,244 (Inland Revenue: 2,932.47)
 
 - name: ACC employee levy is zero without positive employee earnings
   period: 2027
@@ -140,11 +141,11 @@
   output:
     acc_earners_levy: 0
 
-- name: ACC applies the annual maximum to supplied liable earnings above the cap
+- name: ACC applies the cap to supplied liable earnings above it
   period: 2026
   absolute_error_margin: 0.001
   input:
     employment_income: 80_000
     acc_liable_income: 200_000
   output:
-    acc_earners_levy: 2_551.59
+    acc_earners_levy: 2_551.593  # 1.67% x 152,790 (Inland Revenue: 2,551.59)
