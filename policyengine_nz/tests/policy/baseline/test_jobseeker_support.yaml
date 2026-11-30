@@ -1,0 +1,672 @@
+# Each case reads the rates in force on 1 January of the period, which are the
+# rates for the year from the previous 1 April. Annual amounts are 52 times the
+# weekly payment. Clause numbers are Social Security Act 2018 Schedule 4 Part 1.
+
+- name: Jobseeker Support rates from 1 April 2022, read on 1 January 2023
+  period: 2023
+  absolute_error_margin: 0.01
+  input:
+    people:
+      at_home:
+        receiving_jobseeker_support: true
+        age: 19
+        jobseeker_lives_with_parent: true
+      away:
+        receiving_jobseeker_support: true
+        age: 19
+      aged_25:
+        receiving_jobseeker_support: true
+        age: 25
+      protected:
+        receiving_jobseeker_support: true
+        age: 40
+        jobseeker_2013_transfer: true
+      single_parent:
+        receiving_jobseeker_support: true
+        age: 40
+        is_sole_parent: true
+      one_grant:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      separate_grants:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+      one_grant_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+      separate_grants_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
+    benefit_units: {}  # each person in their own benefit unit
+  output:
+    people:
+      at_home:
+        jobseeker_support: 12_155.00  # 52 x 233.75, cl 1(a), Order 2022 Sch 2 Pt 1
+      away:
+        jobseeker_support: 14_267.24  # 52 x 274.37, cl 1(b), Order 2022 Sch 2 Pt 1
+      aged_25:
+        jobseeker_support: 16_380.00  # 52 x 315.00, cl 1(d), Order 2022 Sch 2 Pt 1
+      protected:
+        jobseeker_support: 16_906.24  # 52 x 325.12, cl 1(c), Order 2022 Sch 2 Pt 1
+      single_parent:
+        jobseeker_support: 22_929.92  # 52 x 440.96, cl 1(e) and (f), Order 2022 Sch 2 Pt 1
+      one_grant:
+        jobseeker_support: 13_936.00  # 52 x 536.00 / 2, cl 1(j)(i), partner not modelled, Order 2022 Sch 2 Pt 1
+      separate_grants:
+        jobseeker_support: 13_936.00  # 52 x 268.00, cl 1(g)(i), Order 2022 Sch 2 Pt 1
+      one_grant_with_child:
+        jobseeker_support: 14_716.00  # 52 x 566.00 / 2, cl 1(j)(ii), partner not modelled, Order 2022 Sch 2 Pt 1
+      separate_grants_with_child:
+        jobseeker_support: 14_716.00  # 52 x 283.00, cl 1(g)(ii), Order 2022 Sch 2 Pt 1
+
+- name: Jobseeker Support rates from 1 April 2023, read on 1 January 2024
+  period: 2024
+  absolute_error_margin: 0.01
+  input:
+    people:
+      at_home:
+        receiving_jobseeker_support: true
+        age: 19
+        jobseeker_lives_with_parent: true
+      away:
+        receiving_jobseeker_support: true
+        age: 19
+      aged_25:
+        receiving_jobseeker_support: true
+        age: 25
+      protected:
+        receiving_jobseeker_support: true
+        age: 40
+        jobseeker_2013_transfer: true
+      single_parent:
+        receiving_jobseeker_support: true
+        age: 40
+        is_sole_parent: true
+      one_grant:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      separate_grants:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+      one_grant_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+      separate_grants_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
+    benefit_units: {}  # each person in their own benefit unit
+  output:
+    people:
+      at_home:
+        jobseeker_support: 13_032.76  # 52 x 250.63, cl 1(a), Order 2023 Sch 2 Pt 1
+      away:
+        jobseeker_support: 15_297.36  # 52 x 294.18, cl 1(b), Order 2023 Sch 2 Pt 1
+      aged_25:
+        jobseeker_support: 17_562.48  # 52 x 337.74, cl 1(d), Order 2023 Sch 2 Pt 1
+      protected:
+        jobseeker_support: 18_126.68  # 52 x 348.59, cl 1(c), Order 2023 Sch 2 Pt 1
+      single_parent:
+        jobseeker_support: 24_585.08  # 52 x 472.79, cl 1(e) and (f), Order 2023 Sch 2 Pt 1
+      one_grant:
+        jobseeker_support: 14_942.20  # 52 x 574.70 / 2, cl 1(j)(i), partner not modelled, Order 2023 Sch 2 Pt 1
+      separate_grants:
+        jobseeker_support: 14_942.20  # 52 x 287.35, cl 1(g)(i), Order 2023 Sch 2 Pt 1
+      one_grant_with_child:
+        jobseeker_support: 15_778.36  # 52 x 606.86 / 2, cl 1(j)(ii), partner not modelled, Order 2023 Sch 2 Pt 1
+      separate_grants_with_child:
+        jobseeker_support: 15_778.36  # 52 x 303.43, cl 1(g)(ii), Order 2023 Sch 2 Pt 1
+
+- name: Jobseeker Support rates from 1 April 2024, read on 1 January 2025
+  period: 2025
+  absolute_error_margin: 0.01
+  input:
+    people:
+      at_home:
+        receiving_jobseeker_support: true
+        age: 19
+        jobseeker_lives_with_parent: true
+      away:
+        receiving_jobseeker_support: true
+        age: 19
+      aged_25:
+        receiving_jobseeker_support: true
+        age: 25
+      protected:
+        receiving_jobseeker_support: true
+        age: 40
+        jobseeker_2013_transfer: true
+      single_parent:
+        receiving_jobseeker_support: true
+        age: 40
+        is_sole_parent: true
+      one_grant:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      separate_grants:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+      one_grant_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+      separate_grants_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
+    benefit_units: {}  # each person in their own benefit unit
+  output:
+    people:
+      at_home:
+        jobseeker_support: 13_639.60  # 52 x 262.30, cl 1(a), Order 2024 Sch 1 Pt 1
+      away:
+        jobseeker_support: 16_009.24  # 52 x 307.87, cl 1(b), Order 2024 Sch 1 Pt 1
+      aged_25:
+        jobseeker_support: 18_379.92  # 52 x 353.46, cl 1(d), Order 2024 Sch 1 Pt 1
+      protected:
+        jobseeker_support: 18_970.64  # 52 x 364.82, cl 1(c), Order 2024 Sch 1 Pt 1
+      single_parent:
+        jobseeker_support: 25_729.60  # 52 x 494.80, cl 1(e) and (f), Order 2024 Sch 1 Pt 1
+      one_grant:
+        jobseeker_support: 15_637.96  # 52 x 601.46 / 2, cl 1(j)(i), partner not modelled, Order 2024 Sch 1 Pt 1
+      separate_grants:
+        jobseeker_support: 15_637.96  # 52 x 300.73, cl 1(g)(i), Order 2024 Sch 1 Pt 1
+      one_grant_with_child:
+        jobseeker_support: 16_512.60  # 52 x 635.10 / 2, cl 1(j)(ii), partner not modelled, Order 2024 Sch 1 Pt 1
+      separate_grants_with_child:
+        jobseeker_support: 16_512.60  # 52 x 317.55, cl 1(g)(ii), Order 2024 Sch 1 Pt 1
+
+- name: Jobseeker Support rates from 1 April 2025, read on 1 January 2026
+  period: 2026
+  absolute_error_margin: 0.01
+  input:
+    people:
+      at_home:
+        receiving_jobseeker_support: true
+        age: 19
+        jobseeker_lives_with_parent: true
+      away:
+        receiving_jobseeker_support: true
+        age: 19
+      aged_25:
+        receiving_jobseeker_support: true
+        age: 25
+      protected:
+        receiving_jobseeker_support: true
+        age: 40
+        jobseeker_2013_transfer: true
+      single_parent:
+        receiving_jobseeker_support: true
+        age: 40
+        is_sole_parent: true
+      one_grant:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      separate_grants:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+      one_grant_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+      separate_grants_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
+    benefit_units: {}  # each person in their own benefit unit
+  output:
+    people:
+      at_home:
+        jobseeker_support: 13_942.76  # 52 x 268.13, cl 1(a), Order 2025 Sch 1 Pt 1
+      away:
+        jobseeker_support: 16_365.44  # 52 x 314.72, cl 1(b), Order 2025 Sch 1 Pt 1
+      aged_25:
+        jobseeker_support: 18_788.64  # 52 x 361.32, cl 1(d), Order 2025 Sch 1 Pt 1
+      protected:
+        jobseeker_support: 19_392.36  # 52 x 372.93, cl 1(c), Order 2025 Sch 1 Pt 1
+      single_parent:
+        jobseeker_support: 26_301.60  # 52 x 505.80, cl 1(e) and (f), Order 2025 Sch 1 Pt 1
+      one_grant:
+        jobseeker_support: 15_985.84  # 52 x 614.84 / 2, cl 1(j)(i), partner not modelled, Order 2025 Sch 1 Pt 1
+      separate_grants:
+        jobseeker_support: 15_985.84  # 52 x 307.42, cl 1(g)(i), Order 2025 Sch 1 Pt 1
+      one_grant_with_child:
+        jobseeker_support: 16_879.72  # 52 x 649.22 / 2, cl 1(j)(ii), partner not modelled, Order 2025 Sch 1 Pt 1
+      separate_grants_with_child:
+        jobseeker_support: 16_879.72  # 52 x 324.61, cl 1(g)(ii), Order 2025 Sch 1 Pt 1
+
+- name: Jobseeker Support rates from 1 April 2026, read on 1 January 2027
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      at_home:
+        receiving_jobseeker_support: true
+        age: 19
+        jobseeker_lives_with_parent: true
+      away:
+        receiving_jobseeker_support: true
+        age: 19
+      aged_25:
+        receiving_jobseeker_support: true
+        age: 25
+      protected:
+        receiving_jobseeker_support: true
+        age: 40
+        jobseeker_2013_transfer: true
+      single_parent:
+        receiving_jobseeker_support: true
+        age: 40
+        is_sole_parent: true
+      one_grant:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      separate_grants:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+      one_grant_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+      separate_grants_with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
+    benefit_units: {}  # each person in their own benefit unit
+  output:
+    people:
+      at_home:
+        jobseeker_support: 14_375.92  # 52 x 276.46, cl 1(a), Order 2026 Sch 1 Pt 1
+      away:
+        jobseeker_support: 16_874.00  # 52 x 324.50, cl 1(b), Order 2026 Sch 1 Pt 1
+      aged_25:
+        jobseeker_support: 19_372.60  # 52 x 372.55, cl 1(d), Order 2026 Sch 1 Pt 1
+      protected:
+        jobseeker_support: 19_995.04  # 52 x 384.52, cl 1(c), Order 2026 Sch 1 Pt 1
+      single_parent:
+        jobseeker_support: 27_119.04  # 52 x 521.52, cl 1(e) and (f), Order 2026 Sch 1 Pt 1
+      one_grant:
+        jobseeker_support: 16_482.44  # 52 x 633.94 / 2, cl 1(j)(i), partner not modelled, Order 2026 Sch 1 Pt 1
+      separate_grants:
+        jobseeker_support: 16_482.44  # 52 x 316.97, cl 1(g)(i), Order 2026 Sch 1 Pt 1
+      one_grant_with_child:
+        jobseeker_support: 17_404.40  # 52 x 669.40 / 2, cl 1(j)(ii), partner not modelled, Order 2026 Sch 1 Pt 1
+      separate_grants_with_child:
+        jobseeker_support: 17_404.40  # 52 x 334.70, cl 1(g)(ii), Order 2026 Sch 1 Pt 1
+
+- name: Under regulation 191(2), MSD pays each partner half of a clause 1(j) couple rate
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      one_grant:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      one_grant_partner:
+        age: 42
+        has_partner: true
+      with_child:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      with_child_partner:
+        age: 42
+        has_partner: true
+      child:
+        age: 2
+      both_grants_first:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      both_grants_second:
+        receiving_jobseeker_support: true
+        age: 42
+        has_partner: true
+      super_partner_first:
+        receiving_jobseeker_support: true
+        age: 60
+        has_partner: true
+      super_partner_second:
+        receiving_nz_super: true
+        age: 67
+        has_partner: true
+      unmodelled_benefit_first:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+      unmodelled_benefit_second:
+        age: 42
+        has_partner: true
+      not_partner_first:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      not_partner_second:
+        age: 30
+    benefit_units:
+      one_grant_unit:
+        adults: [one_grant, one_grant_partner]
+      with_child_unit:
+        adults: [with_child, with_child_partner]
+        children: [child]
+      both_grants_unit:
+        adults: [both_grants_first, both_grants_second]
+        jobseeker_weekly_assessable_income: 300
+      super_unit:
+        adults: [super_partner_first, super_partner_second]
+      unmodelled_benefit_unit:
+        adults: [unmodelled_benefit_first, unmodelled_benefit_second]
+      not_partner_unit:
+        adults: [not_partner_first, not_partner_second]
+  output:
+    people:
+      one_grant:
+        jobseeker_support: 16_482.44  # 52 x 633.94 / 2, cl 1(j)(i) split 50/50
+      one_grant_partner:
+        jobseeker_support: 16_482.44  # the partner's half
+      with_child:
+        jobseeker_support: 17_404.40  # 52 x 669.40 / 2, cl 1(j)(ii); the child in the unit is a dependent child
+      with_child_partner:
+        jobseeker_support: 17_404.40  # the partner's half
+      child:
+        jobseeker_support: 0.00  # no grant
+      both_grants_first:
+        jobseeker_support: 13_934.44  # 52 x (316.97 - 0.35 x 140), cl 1(g)(i), Income Test 4 on $300 combined; the partner's own grant, not split
+      both_grants_second:
+        jobseeker_support: 13_934.44  # same, from this partner's own grant
+      super_partner_first:
+        jobseeker_support: 16_482.44  # 52 x 316.97, cl 1(h)(i): the partner has NZ Superannuation; the grant is the applicant's own and is not split
+      super_partner_second:
+        jobseeker_support: 0.00  # NZ Superannuation partner: no Jobseeker Support
+      unmodelled_benefit_first:
+        jobseeker_support: 16_482.44  # 52 x 316.97, cl 1(g)(i): the partner's own benefit is not modelled; not split
+      unmodelled_benefit_second:
+        jobseeker_support: 0.00  # no grant and no share of a cl 1(g) rate
+      not_partner_first:
+        jobseeker_support: 16_482.44  # 52 x 633.94 / 2, cl 1(j)(i); the other adult is not a partner, so the partner's half is not modelled
+      not_partner_second:
+        jobseeker_support: 0.00  # not a partner: no share
+
+- name: Without benefit units, the partner gets no share of the couple rate
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      recipient:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      partner:
+        age: 40
+        has_partner: true
+      child:
+        age: 5
+  output:
+    people:
+      recipient:
+        jobseeker_support: 16_482.44  # 52 x 633.94 / 2: all three share one default unit, so the partner is not identified
+      partner:
+        jobseeker_support: 0.00  # no share
+      child:
+        jobseeker_support: 0.00  # no share
+
+- name: Jobseeker Support income tests and zero floors
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      lower_threshold:
+        receiving_jobseeker_support: true
+        age: 25
+      test_3:
+        receiving_jobseeker_support: true
+        age: 25
+      test_3_at_home:
+        receiving_jobseeker_support: true
+        age: 19
+        jobseeker_lives_with_parent: true
+      fully_abated:
+        receiving_jobseeker_support: true
+        age: 25
+      test_1_first_band:
+        receiving_jobseeker_support: true
+        age: 30
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+      upper_threshold:
+        receiving_jobseeker_support: true
+        age: 30
+        is_sole_parent: true
+      test_1_second_band:
+        receiving_jobseeker_support: true
+        age: 30
+        is_sole_parent: true
+      test_1_near_floor:
+        receiving_jobseeker_support: true
+        age: 30
+        is_sole_parent: true
+      test_1_floor:
+        receiving_jobseeker_support: true
+        age: 30
+        is_sole_parent: true
+      test_1_protected:
+        receiving_jobseeker_support: true
+        age: 40
+        jobseeker_2013_transfer: true
+      test_4:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+      test_4_with_child:
+        receiving_jobseeker_support: true
+        age: 30
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+      test_4_floor:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        jobseeker_partner_has_main_benefit: true
+    benefit_units:
+      lower_threshold_unit:
+        adults: [lower_threshold]
+        jobseeker_weekly_assessable_income: 160
+      test_3_unit:
+        adults: [test_3]
+        jobseeker_weekly_assessable_income: 200
+      test_3_at_home_unit:
+        adults: [test_3_at_home]
+        jobseeker_weekly_assessable_income: 200
+      fully_abated_unit:
+        adults: [fully_abated]
+        jobseeker_weekly_assessable_income: 800
+      test_1_first_band_unit:
+        adults: [test_1_first_band]
+        jobseeker_weekly_assessable_income: 200
+      upper_threshold_unit:
+        adults: [upper_threshold]
+        jobseeker_weekly_assessable_income: 250
+      test_1_second_band_unit:
+        adults: [test_1_second_band]
+        jobseeker_weekly_assessable_income: 300
+      test_1_near_floor_unit:
+        adults: [test_1_near_floor]
+        jobseeker_weekly_assessable_income: 950
+      test_1_floor_unit:
+        adults: [test_1_floor]
+        jobseeker_weekly_assessable_income: 1000
+      test_1_protected_unit:
+        adults: [test_1_protected]
+        jobseeker_weekly_assessable_income: 300
+      test_4_unit:
+        adults: [test_4]
+        jobseeker_weekly_assessable_income: 300
+      test_4_with_child_unit:
+        adults: [test_4_with_child]
+        jobseeker_weekly_assessable_income: 260
+      test_4_floor_unit:
+        adults: [test_4_floor]
+        jobseeker_weekly_assessable_income: 1100
+  output:
+    people:
+      lower_threshold:
+        jobseeker_support: 19_372.60  # 52 x max(0, 372.55 - 0), $160 a week, cl 1(d), Income Test 3
+      test_3:
+        jobseeker_support: 17_916.60  # 52 x max(0, 372.55 - 28), $200 a week, cl 1(d), Income Test 3
+      test_3_at_home:
+        jobseeker_support: 12_919.92  # 52 x max(0, 276.46 - 28), $200 a week, cl 1(a), Income Test 3; mirrors rulespec-nz rates.test.yaml:40
+      fully_abated:
+        jobseeker_support: 0.00  # 52 x max(0, 372.55 - 448), $800 a week, cl 1(d), Income Test 3, floored at 0
+      test_1_first_band:
+        jobseeker_support: 26_495.04  # 52 x max(0, 521.52 - 12), $200 a week, cl 1(e) or (f), Income Test 1
+      upper_threshold:
+        jobseeker_support: 25_715.04  # 52 x max(0, 521.52 - 27), $250 a week, cl 1(e) or (f), Income Test 1
+      test_1_second_band:
+        jobseeker_support: 23_895.04  # 52 x max(0, 521.52 - 62), $300 a week, cl 1(e) or (f), Income Test 1
+      test_1_near_floor:
+        jobseeker_support: 235.04  # 52 x max(0, 521.52 - 517), $950 a week, cl 1(e) or (f), Income Test 1
+      test_1_floor:
+        jobseeker_support: 0.00  # 52 x max(0, 521.52 - 552), $1000 a week, cl 1(e) or (f), Income Test 1, floored at 0
+      test_1_protected:
+        jobseeker_support: 16_771.04  # 52 x max(0, 384.52 - 62), $300 a week, cl 1(c), Income Test 1
+      test_4:
+        jobseeker_support: 13_934.44  # 52 x max(0, 316.97 - 49), $300 a week, cl 1(g)(i), Income Test 4
+      test_4_with_child:
+        jobseeker_support: 15_584.40  # 52 x max(0, 334.70 - 35), $260 a week, cl 1(g)(ii), Income Test 4; mirrors rulespec-nz rates.test.yaml:62
+      test_4_floor:
+        jobseeker_support: 0.00  # 52 x max(0, 316.97 - 329), $1100 a week, cl 1(g)(i), Income Test 4, floored at 0
+
+- name: Income Test 3 reduces a couple's clause 1(j)(ii) rate before MSD splits it
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      couple_first:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+      couple_second:
+        age: 40
+        has_partner: true
+      couple_child:
+        age: 2
+    benefit_units:
+      couple_unit:
+        adults: [couple_first, couple_second]
+        children: [couple_child]
+        jobseeker_weekly_assessable_income: 200
+  output:
+    people:
+      couple_first:
+        jobseeker_support: 16_676.40  # 52 x (669.40 - 28) / 2, cl 1(j)(ii), Income Test 3 on $200 combined
+      couple_second:
+        jobseeker_support: 16_676.40  # the partner's half
+      couple_child:
+        jobseeker_support: 0.00  # no grant
+
+- name: Jobseeker Support ages and clause 6
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      aged_17:
+        receiving_jobseeker_support: true
+        age: 17
+      aged_17_at_home:
+        receiving_jobseeker_support: true
+        age: 17
+        jobseeker_lives_with_parent: true
+      aged_17_partnered:
+        receiving_jobseeker_support: true
+        age: 17
+        has_partner: true
+      aged_20_at_home:
+        receiving_jobseeker_support: true
+        age: 20
+        jobseeker_lives_with_parent: true
+      aged_24:
+        receiving_jobseeker_support: true
+        age: 24
+      aged_25:
+        receiving_jobseeker_support: true
+        age: 25
+      clause_6:
+        receiving_jobseeker_support: true
+        age: 40
+        has_partner: true
+        is_sole_parent: true
+    benefit_units: {}  # each person in their own benefit unit
+  output:
+    people:
+      aged_17:
+        jobseeker_support: 16_874.00  # 52 x 324.50, cl 1(b) has no lower age; s 25(4) allows a hardship grant at 16 or 17 between academic years
+      aged_17_at_home:
+        jobseeker_support: 14_375.92  # 52 x 276.46, cl 1(a)
+      aged_17_partnered:
+        jobseeker_support: 16_482.44  # 52 x 633.94 / 2, cl 1(j)(i), partner not modelled
+      aged_20_at_home:
+        jobseeker_support: 16_874.00  # 52 x 324.50, cl 1(a) ends at 20, so cl 1(b)
+      aged_24:
+        jobseeker_support: 16_874.00  # 52 x 324.50, cl 1(b)
+      aged_25:
+        jobseeker_support: 19_372.60  # 52 x 372.55, cl 1(d)
+      clause_6:
+        jobseeker_support: 27_119.04  # 52 x 521.52, treated as single under cl 6, so cl 1(e) or (f)
+
+- name: A single beneficiary with a child in the benefit unit gets the clause 1(e) or 1(f) rate
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        receiving_jobseeker_support: true
+        age: 30
+      child:
+        age: 8
+    benefit_units:
+      parent_unit:
+        adults: [parent]
+        children: [child]
+        jobseeker_weekly_assessable_income: 200
+  output:
+    people:
+      parent:
+        jobseeker_support: 26_495.04  # 52 x max(0, 521.52 - 12), $200 a week, cl 1(e) or (f), Income Test 1; the member in the child role counts without is_sole_parent or jobseeker_dependent_child_status
+      child:
+        jobseeker_support: 0.00  # no grant
