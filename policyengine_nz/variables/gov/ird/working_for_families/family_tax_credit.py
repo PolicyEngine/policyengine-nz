@@ -3,14 +3,79 @@
 from policyengine_nz.model_api import *
 
 from policyengine_nz.working_for_families import (
-    abatement_amount,
     child_counts,
+    daily_abatement,
+    daily_family_tax_credit,
     daily_values,
-    family_tax_credit_amount,
+    entitlement_periods,
+    first_days,
+    net_credits,
     tax_year_days,
+    weekly_amounts,
 )
 
 ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
+
+
+def abating_credits(family, period, parameters):
+    """Return the year's two credits and their abatement, by day and net by period."""
+    days = tax_year_days(period)
+    day = np.arange(len(days))
+    p = parameters.gov.ird.working_for_families
+    rates = p.family_tax_credit_rates.rates
+    thresholds = p.family_tax_credit_income_test.thresholds
+    in_work = p.in_work_tax_credit.rates
+    members = family.members
+
+    qualifies = day >= family("wff_caregiver_first_day", period)[:, None]
+    works = family("in_work_tax_credit_eligible", period)[:, None] & (
+        (day >= family("in_work_tax_credit_start_day", period)[:, None])
+        & (day < family("in_work_tax_credit_end_day", period)[:, None])
+    )
+    # Children with a care payment count for the In-Work Tax Credit only.
+    children = child_counts(family, period, len(days))
+    dependent = child_counts(
+        family, period, len(days), exclude=members("wff_care_payment_child", period)
+    )
+    ftc_children = where(qualifies, dependent, 0)
+    iwtc_children = where(qualifies & works, children, 0)
+
+    ftc = daily_family_tax_credit(
+        ftc_children,
+        daily_values(rates.eldest_child, days),
+        daily_values(rates.subsequent_child, days),
+    )
+    iwtc = weekly_amounts(
+        iwtc_children >= 1,
+        iwtc_children,
+        daily_values(in_work.base_rate, days),
+        daily_values(in_work.additional_child_rate, days),
+    )
+    abatement = daily_abatement(
+        (ftc_children >= 1) | (iwtc_children >= 1),
+        family("family_income", period),
+        daily_values(thresholds.full_payment_threshold, days),
+        daily_values(thresholds.abatement_rate, days),
+    )
+    starts = entitlement_periods(
+        first_days(
+            family.members_entity_id,
+            family.count,
+            members("wff_child_start_day", period),
+            members("wff_child_end_day", period),
+            len(days),
+        ),
+        ftc_children,
+        iwtc_children,
+    )
+    net_ftc, net_iwtc = net_credits(starts, ftc, iwtc, abatement)
+    return {
+        "family_tax_credit_before_abatement": ftc.sum(axis=1),
+        "in_work_tax_credit_before_abatement": iwtc.sum(axis=1),
+        "family_credit_abatement": abatement.sum(axis=1),
+        "family_tax_credit": net_ftc,
+        "in_work_tax_credit": net_iwtc,
+    }
 
 
 class family_tax_credit_before_abatement(Variable):
@@ -22,7 +87,8 @@ class family_tax_credit_before_abatement(Variable):
         "Section MD 3: on each day of the tax year, the eldest dependent "
         "child's amount plus the other amount for each other dependent child, "
         "summed and divided by 365. A child counts from birth, or from 1 "
-        "April, to the end of their days as a child (see wff_child_start_day). "
+        "April, to the end of their days as a child (see wff_child_start_day), "
+        "on days when a caregiver qualifies (see wff_caregiver_first_day). "
         "Children for whom a care payment is made do not count. Shared care "
         "(section MD 3(7)) is not modelled."
     )
@@ -30,20 +96,8 @@ class family_tax_credit_before_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        days = tax_year_days(period)
-        p = parameters.gov.ird.working_for_families.family_tax_credit_rates.rates
-        counts = child_counts(
-            family,
-            period,
-            len(days),
-            exclude=family.members("wff_care_payment_child", period),
-        )
-        amount = family_tax_credit_amount(
-            counts,
-            daily_values(p.eldest_child, days),
-            daily_values(p.subsequent_child, days),
-        )
-        return where(family("wff_eligible_caregiver", period), amount, 0)
+        credits = abating_credits(family, period, parameters)
+        return credits["family_tax_credit_before_abatement"]
 
 
 class family_credit_abatement(Variable):
@@ -53,38 +107,25 @@ class family_credit_abatement(Variable):
     label = "Shared Working for Families abatement"
     documentation = (
         "Section MD 13: the full-year abatement, a rate per complete dollar of "
-        "family income over the threshold, times the days in the entitlement "
-        "period divided by 365. The entitlement period is the days the family "
-        "qualifies for the Family Tax Credit or the In-Work Tax Credit. "
-        "Section MD 2(2)(c) applies it to the Family Tax Credit first and the "
-        "In-Work Tax Credit second. Protected months (section MD 14) are not "
-        "modelled."
+        "family income over the threshold, times the days in each entitlement "
+        "period divided by 365, summed over the year's entitlement periods "
+        "before any limit to the credits. A new entitlement period starts when "
+        "a child starts or stops being a child and when the family starts or "
+        "stops qualifying for the Family Tax Credit or the In-Work Tax Credit "
+        "(sections MC 8 and MC 11). Family income covers the whole year, since "
+        "the model assumes one relationship status for the year. Protected "
+        "months (section MD 14) are not modelled."
     )
-    reference = (ACT + "DLM1518553.html", ACT + "DLM1518512.html")
+    reference = (
+        ACT + "DLM1518553.html",
+        ACT + "DLM1518488.html",
+        ACT + "DLM1518498.html",
+    )
     unit = NZD
 
     def formula(family, period, parameters):
-        days = tax_year_days(period)
-        p = parameters.gov.ird.working_for_families
-        thresholds = p.family_tax_credit_income_test.thresholds
-        ftc_children = child_counts(
-            family,
-            period,
-            len(days),
-            exclude=family.members("wff_care_payment_child", period),
-        )
-        all_children = child_counts(family, period, len(days))
-        iwtc_eligible = family("in_work_tax_credit_eligible", period)
-        eligible = family("wff_eligible_caregiver", period)
-        entitled = (
-            (ftc_children >= 1) | ((all_children >= 1) & iwtc_eligible[:, None])
-        ) & eligible[:, None]
-        return abatement_amount(
-            entitled,
-            family("family_income", period),
-            daily_values(thresholds.full_payment_threshold, days),
-            daily_values(thresholds.abatement_rate, days),
-        )
+        credits = abating_credits(family, period, parameters)
+        return credits["family_credit_abatement"]
 
 
 class family_tax_credit(Variable):
@@ -94,7 +135,8 @@ class family_tax_credit(Variable):
     label = "Family Tax Credit"
     documentation = (
         "Family Tax Credit after the shared abatement, which reduces it first "
-        "(sections MD 1 and MD 2(2)(c)), never below zero (section MA 4)."
+        "(sections MD 1 and MD 2(2)(c)), never below zero (section MA 4). Each "
+        "entitlement period's abatement reduces that period's credit only."
     )
     reference = (
         ACT + "DLM1518504.html",
@@ -104,8 +146,5 @@ class family_tax_credit(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        return max_(
-            0,
-            family("family_tax_credit_before_abatement", period)
-            - family("family_credit_abatement", period),
-        )
+        credits = abating_credits(family, period, parameters)
+        return credits["family_tax_credit"]

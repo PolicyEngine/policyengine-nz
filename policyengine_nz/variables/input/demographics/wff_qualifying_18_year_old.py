@@ -18,7 +18,8 @@ class wff_qualifying_18_year_old(Variable):
         "which they turn 18. Section MC 9(3) ends the period the Commissioner "
         "determines on or before the first instalment day of the next "
         "calendar year, so 31 December is a modelling choice at or just "
-        "before that limit."
+        "before that limit. Give wff_child_last_day when the determined period "
+        "ends earlier."
     )
     reference = (
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518490.html",

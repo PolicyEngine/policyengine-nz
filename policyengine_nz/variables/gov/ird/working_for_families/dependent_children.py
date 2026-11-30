@@ -4,9 +4,13 @@ from policyengine_nz.model_api import *
 
 from policyengine_nz.working_for_families import (
     MINIMUM_CAREGIVER_AGE,
+    SIXTEEN_YEARS,
+    add_months,
     birth_dates,
     caregivers,
     child_periods,
+    iso_dates,
+    offsets,
     tax_year,
 )
 
@@ -46,14 +50,15 @@ def child_period(person, period):
     birth = birth_dates(
         person("child_birth_date", period), person("age", period), year_start
     )
-    counted = person("wff_child_member", period) & ~person("has_partner", period)
     return child_periods(
         birth,
         year_start,
         n_days,
-        counted,
+        person("wff_child_member", period),
+        person("has_partner", period),
         person("is_financially_independent", period),
         person("wff_qualifying_18_year_old", period),
+        iso_dates(person("wff_child_last_day", period), "wff_child_last_day"),
     )
 
 
@@ -68,8 +73,9 @@ class wff_child_start_day(Variable):
         "child, not in a relationship, from birth until their 18th birthday. "
         "A financially independent child stops at 16, and an 18-year-old "
         "covered by section MC 9 continues to 31 December of the year they "
-        "turn 18. Both days are 0 for someone who is never a child in the "
-        "year."
+        "turn 18. A known wff_child_last_day ends the days earlier and takes "
+        "the place of the annual relationship and independence statuses. Both "
+        "days are 0 for someone who is never a child in the year."
     )
     reference = (
         YA_1,
@@ -98,17 +104,19 @@ class wff_child_end_day(Variable):
         return child_period(person, period)[1]
 
 
-class wff_eligible_caregiver(Variable):
-    value_type = bool
+class wff_caregiver_first_day(Variable):
+    value_type = int
     entity = Family
     definition_period = YEAR
-    label = "Family has a caregiver who can qualify for Working for Families"
+    label = "First day a caregiver can qualify for Working for Families"
     documentation = (
-        "Whether a member in the parent role who is not counted as a child is "
-        "16 or older at 31 March (section MC 3), and no such member receives "
-        "a veterans' payment that section MC 6(a) excludes. Age at 31 March "
-        "stands in for age on each day, since the model has no birth dates "
-        "for caregivers."
+        "Days from 1 April to the first day of the tax year on which a "
+        "caregiver is 16 or older (section MC 3), or the number of days in the "
+        "year if none is. A caregiver is a member in the parent role who is "
+        "not counted as a child. Their 16th birthday follows child_birth_date "
+        "when it is set, and 1 October of the year implied by age otherwise. A "
+        "caregiver who receives a veterans' payment does not qualify (section "
+        "MC 6(a)), and their partner still can."
     )
     reference = (
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518479.html",
@@ -116,11 +124,18 @@ class wff_eligible_caregiver(Variable):
     )
 
     def formula(family, period, parameters):
-        caregiver = caregivers(family, period, Family.PARENT)
-        old_enough = family.any(
-            caregiver & (family.members("age", period) >= MINIMUM_CAREGIVER_AGE)
+        year_start, year_end = tax_year(period)
+        n_days = int((year_end - year_start).astype(int))
+        members = family.members
+        birth = birth_dates(
+            members("child_birth_date", period), members("age", period), year_start
         )
-        veterans = family.any(
-            caregiver & family.members("wff_veterans_payment", period)
+        sixteenth = offsets(add_months(birth, SIXTEEN_YEARS), year_start, n_days)
+        qualifies = caregivers(family, period, Family.PARENT) & ~members(
+            "wff_veterans_payment", period
         )
-        return old_enough & ~veterans
+        first = np.full(family.count, n_days)
+        np.minimum.at(
+            first, family.members_entity_id, where(qualifies, sixteenth, n_days)
+        )
+        return first

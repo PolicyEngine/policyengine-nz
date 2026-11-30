@@ -704,24 +704,24 @@
         parents: [parent]
         children: [child]
   output:
-    in_work_tax_credit_disqualifying_benefit: true
+    in_work_tax_credit_eligible: false
     in_work_tax_credit: 0
     family_tax_credit: 7_524
 
-- name: A benefit excluded by MD 8 set directly blocks the In-Work Tax Credit only
+- name: Another payment excluded by MD 8 blocks the In-Work Tax Credit only
   period: 2026
   input:
     people:
       parent:
         age: 35
         employment_income: 30_000
+        in_work_tax_credit_excluded_payment: true
       child:
         age: 5
     families:
       family:
         parents: [parent]
         children: [child]
-        in_work_tax_credit_disqualifying_benefit: true
   output:
     in_work_tax_credit: 0
     family_tax_credit: 7_524

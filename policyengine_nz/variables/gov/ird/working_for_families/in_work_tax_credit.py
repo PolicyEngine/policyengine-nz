@@ -2,12 +2,14 @@
 
 from policyengine_nz.model_api import *
 
+from policyengine_nz.variables.gov.ird.working_for_families.family_tax_credit import (
+    abating_credits,
+)
 from policyengine_nz.working_for_families import (
     caregivers,
-    child_counts,
-    daily_values,
-    tax_year_days,
-    weekly_amount,
+    iso_dates,
+    offsets,
+    tax_year,
 )
 
 ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
@@ -27,59 +29,154 @@ class work_hours_per_week(Variable):
     reference = ACT + "DLM1518419.html"
 
 
+class InWorkTaxCreditEarnerStatus(Enum):
+    AUTOMATIC = "Automatic"
+    YES = "An earner"
+    NO = "Not an earner"
+
+
+class in_work_tax_credit_earner_status(Variable):
+    value_type = Enum
+    possible_values = InWorkTaxCreditEarnerStatus
+    default_value = InWorkTaxCreditEarnerStatus.AUTOMATIC
+    entity = Person
+    definition_period = YEAR
+    label = "Whether the person is an earner for the In-Work Tax Credit"
+    documentation = (
+        "Set YES or NO to state whether the person is an earner under section "
+        "MD 9, as for a business with receipts and no net profit, or the "
+        "close-company route in section MD 9(1)(b). AUTOMATIC reads the "
+        "person's employment and self-employment income."
+    )
+    reference = ACT + "DLM1518532.html"
+
+
 class in_work_tax_credit_earner(Variable):
     value_type = bool
     entity = Person
     definition_period = YEAR
     label = "Earner for the In-Work Tax Credit"
     documentation = (
-        "Section MD 9: has employment income or self-employment income, "
-        "including a business carried on at a loss. The model treats an "
-        "earner as earning in every week of the tax year. The close-company "
-        "shareholder route (section MD 9(1)(b)) and the 14-day concession "
-        "(section MD 9(6)) are not modelled."
+        "Section MD 9, from in_work_tax_credit_earner_status. Under AUTOMATIC, "
+        "a person is an earner when they have employment income above zero or "
+        "any self-employment income, including a loss, or deducted losses of a "
+        "separate self-employment activity. An annual amount cannot show which "
+        "weeks it was earned in, so the earner counts in every week of the tax "
+        "year unless the family gives in_work_tax_credit_first_day or "
+        "in_work_tax_credit_last_day."
     )
     reference = ACT + "DLM1518532.html"
 
     def formula(person, period, parameters):
-        return (person("employment_income", period) > 0) | (
-            person("self_employment_income", period) != 0
+        status = person("in_work_tax_credit_earner_status", period)
+        options = status.possible_values
+        has_earnings = (
+            (person("employment_income", period) > 0)
+            | (person("self_employment_income", period) != 0)
+            | (person("self_employment_activity_losses", period) > 0)
         )
+        return where(status == options.AUTOMATIC, has_earnings, status == options.YES)
 
 
-class in_work_tax_credit_disqualifying_benefit(Variable):
+class in_work_tax_credit_excluded_payment(Variable):
     value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Receives a payment that section MD 8 excludes"
+    documentation = (
+        "Whether the person receives a main benefit other than the Jobseeker "
+        "Support that receiving_jobseeker_support records (section MD 8(a)), "
+        "or a student basic grant and independent circumstances grant (section "
+        "MD 8(b)). It blocks only the In-Work Tax Credit, for the person and "
+        "their partner."
+    )
+    reference = ACT + "DLM1518530.html"
+
+
+class in_work_tax_credit_first_day(Variable):
+    value_type = str
     entity = Family
     definition_period = YEAR
-    label = "Caregiver receives a main benefit or student grants excluded by MD 8"
+    label = "First day the family meets the In-Work Tax Credit work and benefit tests"
     documentation = (
-        "Section MD 8(a) and (b): a caregiver or their partner receives a main "
-        "benefit, or a student basic grant and independent circumstances "
-        "grant. By default, true when a caregiver has "
-        "receiving_jobseeker_support set; set it directly for other main "
-        "benefits or the grants. It blocks only the In-Work Tax Credit. The "
-        "veterans' payments in section MD 8(c) also bar the other credits, "
-        "through wff_veterans_payment."
+        "ISO date such as 2026-09-28, or empty. Set this date, "
+        "in_work_tax_credit_last_day or both when the family meets sections "
+        "MD 8 and MD 9 for part of the tax year: when work starts or stops, "
+        "when a main benefit starts or stops, or when the 14-day concession in "
+        "section MD 9(6) applies. The dates then take the place of the annual "
+        "earner and benefit tests. One unbroken range of days can be given."
     )
-    reference = (ACT + "DLM1518530.html", ACT + "DLM1518484.html")
+    reference = (ACT + "DLM1518530.html", ACT + "DLM1518532.html")
+
+
+class in_work_tax_credit_last_day(Variable):
+    value_type = str
+    entity = Family
+    definition_period = YEAR
+    label = "Last day the family meets the In-Work Tax Credit work and benefit tests"
+    documentation = (
+        "ISO date such as 2027-01-31, or empty. See in_work_tax_credit_first_day."
+    )
+    reference = (ACT + "DLM1518530.html", ACT + "DLM1518532.html")
+
+
+def known_days(family, period):
+    """Return the given first and last days, with NaT where they are empty."""
+    return [
+        iso_dates(family(name, period), name)
+        for name in ("in_work_tax_credit_first_day", "in_work_tax_credit_last_day")
+    ]
+
+
+class in_work_tax_credit_start_day(Variable):
+    value_type = int
+    entity = Family
+    definition_period = YEAR
+    label = "First day the In-Work Tax Credit work and benefit tests can be met"
+    documentation = (
+        "Days from 1 April to in_work_tax_credit_first_day, or 0 when it is empty."
+    )
+    reference = ACT + "DLM1518532.html"
 
     def formula(family, period, parameters):
-        caregiver = caregivers(family, period, Family.PARENT)
-        return family.any(
-            caregiver & family.members("receiving_jobseeker_support", period)
-        )
+        year_start, year_end = tax_year(period)
+        n_days = int((year_end - year_start).astype(int))
+        first, _ = known_days(family, period)
+        return where(np.isnat(first), 0, offsets(first, year_start, n_days))
+
+
+class in_work_tax_credit_end_day(Variable):
+    value_type = int
+    entity = Family
+    definition_period = YEAR
+    label = "Day after the last day the In-Work Tax Credit tests can be met"
+    documentation = (
+        "Days from 1 April to the day after in_work_tax_credit_last_day, or "
+        "the days in the year when it is empty."
+    )
+    reference = ACT + "DLM1518532.html"
+
+    def formula(family, period, parameters):
+        year_start, year_end = tax_year(period)
+        n_days = int((year_end - year_start).astype(int))
+        _, last = known_days(family, period)
+        day_after = offsets(last + np.timedelta64(1, "D"), year_start, n_days)
+        return where(np.isnat(last), n_days, day_after)
 
 
 class in_work_tax_credit_eligible(Variable):
     value_type = bool
     entity = Family
     definition_period = YEAR
-    label = "Family meets the In-Work Tax Credit requirements other than a child"
+    label = "Family meets the In-Work Tax Credit work and benefit tests"
     documentation = (
-        "A qualifying caregiver (sections MC 3 and MC 6), a caregiver or "
-        "partner who is an earner (section MD 9), and no benefit excluded by "
-        "section MD 8. Days with a child (section MD 6) are counted "
-        "separately."
+        "A caregiver is an earner (section MD 9), and no caregiver receives a "
+        "payment that section MD 8 excludes: Jobseeker Support or another main "
+        "benefit, the student grants, or a veterans' payment. A family that "
+        "gives in_work_tax_credit_first_day or in_work_tax_credit_last_day "
+        "meets the earner, benefit and student grant tests on the days they "
+        "cover. Days with a child and a qualifying caregiver (sections MD 5 "
+        "and MD 6) are counted separately."
     )
     reference = (
         ACT + "DLM1518526.html",
@@ -88,15 +185,20 @@ class in_work_tax_credit_eligible(Variable):
     )
 
     def formula(family, period, parameters):
+        members = family.members
         caregiver = caregivers(family, period, Family.PARENT)
-        earner = family.any(
-            caregiver & family.members("in_work_tax_credit_earner", period)
+        earner = family.any(caregiver & members("in_work_tax_credit_earner", period))
+        excluded = family.any(
+            caregiver
+            & (
+                members("receiving_jobseeker_support", period)
+                | members("in_work_tax_credit_excluded_payment", period)
+            )
         )
-        return (
-            family("wff_eligible_caregiver", period)
-            & earner
-            & ~family("in_work_tax_credit_disqualifying_benefit", period)
-        )
+        veterans = family.any(caregiver & members("wff_veterans_payment", period))
+        first, last = known_days(family, period)
+        dated = ~np.isnat(first) | ~np.isnat(last)
+        return (dated | (earner & ~excluded)) & ~veterans
 
 
 class in_work_tax_credit_before_abatement(Variable):
@@ -107,11 +209,13 @@ class in_work_tax_credit_before_abatement(Variable):
     documentation = (
         "Section MD 10: amount A plus amount B for each child over 3, times "
         "the whole weeks of entitlement, divided by 52. A full year has 52 "
-        "whole weeks. Weeks run from the first day the family has a child "
-        "and meets the other requirements, and each week takes the amounts in "
-        "force on its last day. That choice sets how a rate change in the "
-        "middle of a week is paid, such as the 31 July 2024 increase at the "
-        "boundary between sections MF 4J and MF 4K, and no source settles it. "
+        "whole weeks. Weeks run from the first day of each unbroken run of "
+        "days on which the family has a child and meets the other "
+        "requirements, and each week takes the amounts in force, and belongs "
+        "to the entitlement period, on its last day. That choice sets how a "
+        "rate change in the middle of a week is paid, such as the 31 July 2024 "
+        "increase at the boundary between sections MF 4J and MF 4K, and no "
+        "source settles it. "
         "Children for whom a care payment is made count (section MD 6(2))."
     )
     reference = (
@@ -123,18 +227,8 @@ class in_work_tax_credit_before_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        days = tax_year_days(period)
-        p = parameters.gov.ird.working_for_families.in_work_tax_credit.rates
-        counts = child_counts(family, period, len(days))
-        entitled = (counts >= 1) & family("in_work_tax_credit_eligible", period)[
-            :, None
-        ]
-        return weekly_amount(
-            entitled,
-            counts,
-            daily_values(p.base_rate, days),
-            daily_values(p.additional_child_rate, days),
-        )
+        credits = abating_credits(family, period, parameters)
+        return credits["in_work_tax_credit_before_abatement"]
 
 
 class in_work_tax_credit(Variable):
@@ -143,9 +237,9 @@ class in_work_tax_credit(Variable):
     definition_period = YEAR
     label = "In-Work Tax Credit"
     documentation = (
-        "In-Work Tax Credit after the part of the shared abatement that the "
-        "Family Tax Credit does not absorb (section MD 2(2)(c)), never below "
-        "zero (section MA 4)."
+        "In-Work Tax Credit after the part of each entitlement period's "
+        "abatement that its Family Tax Credit does not absorb (section MD "
+        "2(2)(c)), never below zero (section MA 4)."
     )
     reference = (
         ACT + "DLM1518504.html",
@@ -155,11 +249,5 @@ class in_work_tax_credit(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        remaining = max_(
-            0,
-            family("family_credit_abatement", period)
-            - family("family_tax_credit_before_abatement", period),
-        )
-        return max_(
-            0, family("in_work_tax_credit_before_abatement", period) - remaining
-        )
+        credits = abating_credits(family, period, parameters)
+        return credits["in_work_tax_credit"]

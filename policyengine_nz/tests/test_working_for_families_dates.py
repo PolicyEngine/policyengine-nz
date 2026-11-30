@@ -162,13 +162,19 @@ def test_best_start_birth_date_rules():
     assert not exempt("2026-04-01")
 
 
-def test_april_label_is_the_same_tax_year():
-    assert tax_year(make_period("year:2024-04")) == tax_year(make_period("2025"))
+def test_a_bare_year_is_the_tax_year_ending_that_march():
+    assert [str(day) for day in tax_year(make_period("2025"))] == [
+        "2024-04-01",
+        "2025-04-01",
+    ]
 
 
-def test_other_start_months_raise():
+@pytest.mark.parametrize(
+    "label", ["year:2024-04", "year:2024-05", "year:2024-07", "day:2025-01-02"]
+)
+def test_periods_that_do_not_start_on_1_january_raise(label):
     with pytest.raises(ValueError):
-        tax_year(make_period("year:2024-07"))
+        tax_year(make_period(label))
 
 
 def test_tax_years_before_2021_22_raise():

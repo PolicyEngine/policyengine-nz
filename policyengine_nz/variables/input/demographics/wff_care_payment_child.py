@@ -14,9 +14,12 @@ class wff_care_payment_child(Variable):
     documentation = (
         "Section YA 1 leaves such a child out of the definition of dependent "
         "child for the Family Tax Credit, so the model does not count them "
-        "for it. Section MD 6(2) treats the child as financially dependent "
-        "for the In-Work Tax Credit, and the YA 1 definition includes them "
-        "for Best Start, so both credits count them."
+        "for it. Leave this false for a child whom paragraph (c) of that "
+        "definition includes despite a section 363 payment: one to whom section "
+        "361 of the Oranga Tamariki Act 1989 applies and whom section 362 "
+        "places in the charge of a parent. Section MD 6(2) treats the child as "
+        "financially dependent for the In-Work Tax Credit, and the YA 1 "
+        "definition includes them for Best Start, so both credits count them."
     )
     reference = (
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1520575.html",

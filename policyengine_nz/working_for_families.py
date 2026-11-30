@@ -1,15 +1,14 @@
 """Tax-year dates, dated parameter reads and day counts for Working for Families.
 
 Period N is the tax year from 1 April N - 1 to 31 March N, so period 2025
-covers 1 April 2024 to 31 March 2025. A period labelled from its first day,
-such as year:2024-04, is the same tax year.
+covers 1 April 2024 to 31 March 2025. Only a bare year names a tax year.
 
 The credits read each rate, amount and threshold on every day of the tax year
 and weight each value by the days it applies (or, for the In-Work Tax Credit,
-by the weeks). A reform of one of them dated 1 January N therefore changes the
-last 90 days of tax year N (91 in a leap year). The section MB 11 child income
-exemption and the Best Start age limit are read on 1 April, and the Best Start
-birth-date rules at each child's birth date.
+by the whole weeks that end on those days). A reform of one of them dated 1
+January N therefore changes the last 90 days of tax year N (91 in a leap year).
+The section MB 11 child income exemption and the Best Start age limit are read
+on 1 April, and the Best Start birth-date rules at each child's birth date.
 
 This module needs only numpy, so its functions take arrays and populations
 rather than model variables.
@@ -36,12 +35,12 @@ ONE_YEAR = 12
 def tax_year(period):
     """Return the first day of the tax year and the day after its last day."""
     start = period.start
-    if start.day != 1 or start.month not in (1, 4):
+    if start.day != 1 or start.month != 1:
         raise ValueError(
-            "Working for Families periods must start on 1 January (the tax "
-            f"year ending that March) or on 1 April; got {period}"
+            "Working for Families periods are bare years, each the tax year "
+            f"ending that March; got {period}"
         )
-    first = date(start.year - (start.month == 1), 4, 1)
+    first = date(start.year - 1, 4, 1)
     return (
         np.datetime64(first, "D"),
         np.datetime64(date(first.year + 1, 4, 1), "D"),
@@ -94,6 +93,16 @@ def add_months(dates, months):
     return np.minimum(target.astype("datetime64[D]") + (dates - month), last_day)
 
 
+def iso_dates(given, name):
+    """Return an input's ISO dates, with NaT where it is empty."""
+    try:
+        return np.asarray(given).astype("datetime64[D]")
+    except ValueError as error:
+        raise ValueError(
+            f"{name} must be empty or an ISO date such as 2023-04-01"
+        ) from error
+
+
 def offsets(dates, year_start, n_days):
     """Return each date as days from 1 April, clipped to the tax year."""
     return np.clip((dates - year_start).astype(int), 0, n_days)
@@ -106,39 +115,42 @@ def birth_dates(given, age, year_start):
     was born between 1 April and 31 March of the tax year that began A years
     before this one. 1 October is about the middle of that range.
     """
-    try:
-        dates = np.asarray(given).astype("datetime64[D]")
-    except ValueError as error:
-        raise ValueError(
-            "child_birth_date must be empty or an ISO date such as 2023-04-01"
-        ) from error
+    dates = iso_dates(given, "child_birth_date")
     october = year_start.astype("datetime64[Y]").astype("datetime64[M]") + 9
     months_back = (np.asarray(age) * 12).astype("timedelta64[M]")
     imputed = (october - months_back).astype("datetime64[D]")
     return np.where(np.isnat(dates), imputed, dates)
 
 
-def child_periods(birth, year_start, n_days, counted, independent, qualifying_18):
+def child_periods(
+    birth, year_start, n_days, counted, partnered, independent, qualifying_18, last_day
+):
     """Return the days, as [start, end) offsets from 1 April, a person is a child.
 
     A child counts from birth until their 18th birthday (Income Tax Act 2007,
-    section YA 1 "child"). A financially independent child stops at 16. An
-    18-year-old covered by section MC 9 counts until the end of the calendar
-    year of their 18th birthday. Section MC 9(3) ends the Commissioner's
-    period on or before the first instalment day of the next calendar year, so
-    ending on 31 December is a modelling choice at or just before that limit.
+    section YA 1 "child"), or, for an 18-year-old covered by section MC 9,
+    until the end of the calendar year of that birthday at the latest. Section
+    MC 9(3) ends the Commissioner's period on or before the first instalment
+    day of the next calendar year, so 31 December is a modelling choice at or
+    just before that limit.
+
+    A known last day as a child ends the count earlier. Without one, a person
+    with a partner is never a child, and a financially independent child stops
+    at 16.
     """
     sixteenth = add_months(birth, SIXTEEN_YEARS)
     eighteenth = add_months(birth, EIGHTEEN_YEARS)
     year_after = (eighteenth.astype("datetime64[Y]") + 1).astype("datetime64[D]")
+    limit = np.where(qualifying_18, year_after, eighteenth)
+    known = ~np.isnat(last_day)
     end_date = np.where(
-        independent,
-        sixteenth,
-        np.where(qualifying_18, year_after, eighteenth),
+        known,
+        np.minimum(limit, last_day + np.timedelta64(1, "D")),
+        np.where(independent, np.minimum(limit, sixteenth), limit),
     )
     start = offsets(np.maximum(birth, year_start), year_start, n_days)
     end = offsets(end_date, year_start, n_days)
-    counted = counted & (end > start)
+    counted = counted & (known | ~partnered) & (end > start)
     return np.where(counted, start, 0), np.where(counted, end, 0)
 
 
@@ -177,51 +189,100 @@ def segments(*daily):
         yield slice(first, stop), stacked[first]
 
 
-def family_tax_credit_amount(counts, eldest, subsequent):
-    """Section MD 3: eldest and other dependent children, by day, ÷ 365."""
-    total = np.zeros(len(counts))
-    for days, (eldest_rate, subsequent_rate) in segments(eldest, subsequent):
-        block = counts[:, days]
-        total += np.count_nonzero(block >= 1, axis=1) * eldest_rate
-        total += np.maximum(block - 1, 0).sum(axis=1) * subsequent_rate
-    return total / DAYS_DIVISOR
+def complete_dollars(income, threshold):
+    """Return the complete dollars of income over the threshold.
+
+    The excess is rounded to cents first, since a stored amount such as
+    44,901.20 is not exact in binary.
+    """
+    return np.floor(cents(np.maximum(income - threshold, 0)))
 
 
-def weekly_amount(entitled, counts, base, additional):
+def cents(amount):
+    """Return an amount in 64 bits, rounded to cents."""
+    return np.round(np.asarray(amount, dtype=float), 2)
+
+
+def entitlement_periods(child_starts, ftc_children, iwtc_children):
+    """Mark each family's first day and each day on which a new period starts.
+
+    Section MC 8 requires each entitlement period to have one set of dependent
+    children and one composition of credits, so a period starts when the
+    number of children for either credit changes. A child who starts as
+    another stops leaves both numbers unchanged, so each child's first day
+    starts a period too.
+    """
+    starts = child_starts.copy()
+    starts[:, 0] = True
+    for counts in (ftc_children, iwtc_children):
+        starts[:, 1:] |= counts[:, 1:] != counts[:, :-1]
+    return starts
+
+
+def first_days(family_index, n_families, start, end, n_days):
+    """Mark, for each family and day, a member whose [start, end) begins then."""
+    first = np.zeros((n_families, n_days), dtype=bool)
+    used = end > start
+    first[family_index[used], start[used]] = True
+    return first
+
+
+def weekly_amounts(entitled, counts, base, additional):
     """Section MD 10: amount A plus amount B per child over 3, by whole week.
 
-    Weeks run from the family's first entitled day, and a week counts when
-    the family is entitled on all 7 days. Each week takes the amounts in
-    force, and the number of children, on its last day; no source sets how a
-    week that straddles a rate change is paid, so this is a modelling choice.
+    Section MD 10(3)(d) counts whole weeks over each unbroken run of
+    entitlement, so weeks start again after a gap. The result holds each
+    week's amount on its last day, at the amounts and the number of children
+    on that day. No source sets how a week that straddles a rate change or two
+    entitlement periods is paid, so this is a modelling choice.
     """
-    n_families, n_days = entitled.shape
-    rows = np.arange(n_families)
-    first = np.argmax(entitled, axis=1)
-    cumulative = np.zeros((n_families, n_days + 1), dtype=np.int32)
-    cumulative[:, 1:] = np.cumsum(entitled, axis=1, dtype=np.int32)
-    total = np.zeros(n_families)
-    for week in range(n_days // 7):
-        begin = np.minimum(first + 7 * week, n_days)
-        stop = np.minimum(first + 7 * week + 7, n_days)
-        whole = (stop - begin == 7) & (
-            cumulative[rows, stop] - cumulative[rows, begin] == 7
-        )
-        last = np.maximum(stop - 1, 0)
-        children = np.maximum(counts[rows, last], IWTC_MINIMUM_CHILDREN)
-        rate = base[last] + additional[last] * (children - IWTC_MINIMUM_CHILDREN)
-        total += np.where(whole, rate, 0)
-    return total / WEEKS_DIVISOR
+    n_days = entitled.shape[1]
+    day = np.arange(n_days)
+    begins = entitled.copy()
+    begins[:, 1:] &= ~entitled[:, :-1]
+    run_start = np.maximum.accumulate(np.where(begins, day, 0), axis=1)
+    last_day_of_week = entitled & ((day - run_start) % 7 == 6)
+    extra = np.maximum(counts - IWTC_MINIMUM_CHILDREN, 0)
+    return np.where(last_day_of_week, base + additional * extra, 0) / WEEKS_DIVISOR
 
 
-def abatement_amount(entitled, income, thresholds, rates):
-    """Section MD 13: rate per complete dollar over the threshold, × days ÷ 365."""
-    total = np.zeros(len(income))
+def daily_family_tax_credit(counts, eldest, subsequent):
+    """Section MD 3: eldest and other dependent children, by day, ÷ 365."""
+    amount = np.where(counts >= 1, eldest, 0) + subsequent * np.maximum(counts - 1, 0)
+    return amount / DAYS_DIVISOR
+
+
+def daily_abatement(entitled, income, thresholds, rates):
+    """Section MD 13: rate per complete dollar over the threshold, by day, ÷ 365."""
+    full_year = np.zeros(entitled.shape)
     for days, (threshold, rate) in segments(thresholds, rates):
-        entitled_days = np.count_nonzero(entitled[:, days], axis=1)
-        excess = np.floor(np.maximum(income - threshold, 0))
-        total += excess * rate * entitled_days
-    return total / DAYS_DIVISOR
+        full_year[:, days] = (complete_dollars(income, threshold) * rate)[:, None]
+    return np.where(entitled, full_year, 0) / DAYS_DIVISOR
+
+
+def net_credits(starts, family_tax_credit, in_work_tax_credit, abatement):
+    """Return each family's two credits net of the abatement.
+
+    Section MD 2(2)(c) applies each entitlement period's abatement to that
+    period's Family Tax Credit and then to its In-Work Tax Credit, and neither
+    falls below zero (section MA 4). Unused abatement does not carry over to
+    another period.
+    """
+    period = np.cumsum(starts.ravel()) - 1
+    family = np.repeat(np.arange(len(starts)), np.count_nonzero(starts, axis=1))
+
+    def by_period(daily):
+        return np.bincount(period, weights=daily.ravel())
+
+    def by_family(amount):
+        return np.bincount(family, weights=amount)
+
+    gross, debit = by_period(family_tax_credit), by_period(abatement)
+    remaining = np.maximum(debit - gross, 0)
+    return (
+        by_family(np.maximum(gross - debit, 0)),
+        by_family(np.maximum(by_period(in_work_tax_credit) - remaining, 0)),
+    )
 
 
 def best_start_periods(
@@ -254,9 +315,7 @@ def best_start_amount(exempt, abatable, income, rates, thresholds, abatement_rat
     for days, (rate, threshold, abatement_rate) in segments(
         rates, thresholds, abatement_rates
     ):
-        full_year_abatement = np.floor(np.maximum(income - threshold, 0)) * (
-            abatement_rate
-        )
+        full_year_abatement = complete_dollars(income, threshold) * abatement_rate
         total += exempt[:, days].sum(axis=1) * rate
         block = abatable[:, days]
         for children in range(1, int(block.max(initial=0)) + 1):
