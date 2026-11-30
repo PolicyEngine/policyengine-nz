@@ -404,20 +404,27 @@ def _or_none(values):
 @pytest.mark.parametrize(
     "rate, abatement, net_ftc, net_iwtc",
     [
-        (0, [0] * 5, [7, 7, 7, 0, 0], [1, 1, 1, 0, 0]),
-        (1, [math.inf, None, 7, 0, 0], [0, None, 0, 0, 0], [0, None, 1, 0, 0]),
+        (0, [0] * 6, [7, 7, 7, 0, 0, 7], [1, 1, 1, 0, 0, 1]),
+        (
+            1,
+            [math.inf, None, 7, 0, 0, 0],
+            [0, None, 0, 0, 0, 7],
+            [0, None, 1, 0, 0, 1],
+        ),
     ],
 )
 def test_an_income_that_is_not_finite_abates_only_at_a_positive_rate(
     rate, abatement, net_ftc, net_iwtc
 ):
-    # The first three families have a child for $1 a day of Family Tax Credit
-    # and one whole week at $1. The last two have no child, so nothing abates.
-    starts = np.zeros((5, 7), dtype=bool)
+    # Each family but the fourth and fifth has a child for $1 a day of Family
+    # Tax Credit and one whole week at $1. The fourth and fifth have no child,
+    # so nothing abates. An income of minus infinity, in the last family, is
+    # over no threshold, so nothing abates there either.
+    starts = np.zeros((6, 7), dtype=bool)
     starts[:, 0] = True
-    children = np.ones((5, 7), dtype=int)
-    children[3:] = 0
-    income = [np.inf, np.nan, 365, np.inf, np.nan]
+    children = np.ones((6, 7), dtype=int)
+    children[3:5] = 0
+    income = [np.inf, np.nan, 365, np.inf, np.nan, -np.inf]
     with np.errstate(all="raise"):
         totals = _totals(starts, children, children, income, 365, 0, 52, 0, 0, rate)
     assert [_or_none(values) for values in totals[2:]] == [
@@ -428,18 +435,62 @@ def test_an_income_that_is_not_finite_abates_only_at_a_positive_rate(
 
 
 @pytest.mark.parametrize(
-    "rate, expected", [(0, [14, 14, 7, 14]), (0.5, [7, None, 7, 14])]
+    "income, abatement, net_ftc, net_iwtc",
+    [(np.nan, None, None, None), (np.inf, math.inf, 7, 1)],
+)
+def test_a_period_that_abates_an_income_that_is_not_finite_leaves_the_others(
+    income, abatement, net_ftc, net_iwtc
+):
+    # Two families with a child for $1 a day of Family Tax Credit and $1 a whole
+    # week, in two weekly periods. Nothing abates in the first, and the second
+    # abates at the smallest positive rate, so the exact sums run to over 1,000
+    # bits. The second family's income is finite.
+    days = 14
+    starts = np.zeros((2, days), dtype=bool)
+    starts[:, [0, 7]] = True
+    children = np.ones((2, days), dtype=int)
+    amounts = [_daily(value, days) for value in (365, 0, 52, 0, 0)]
+    rates = np.concatenate([_daily(0, 7), _daily(5e-324, 7)])
+    names = ("family_credit_abatement", "net_ftc", "net_iwtc")
+
+    def totals(rows, incomes):
+        with np.errstate(all="raise"):
+            sums = credit_sums(
+                starts[rows],
+                children[rows],
+                children[rows],
+                np.array(incomes),
+                *amounts,
+                rates,
+            )
+            return [
+                _or_none(stored(getattr(sums, name), sums.denominator).tolist())
+                for name in ("abatement", "net_ftc", "net_iwtc")
+            ]
+
+    both = totals([0, 1], [income, 1_000.0])
+    assert [values[0] for values in both] == [abatement, net_ftc, net_iwtc], names
+    assert [values[1] for values in both] == [
+        values[0] for values in totals([1], [1_000.0])
+    ]
+    assert [values[1] for values in both] == [0, 14, 2]
+
+
+@pytest.mark.parametrize(
+    "rate, expected", [(0, [14, 14, 7, 14, 14]), (0.5, [7, None, 7, 14, 14])]
 )
 def test_best_start_abates_an_income_that_is_not_finite_only_at_a_positive_rate(
     rate, expected
 ):
     # $1 a day for each child. Each family has an exempt child, and all but the
-    # third have an abatable one. An infinite income leaves the abatable child
-    # nothing, and NaN leaves NaN where a child's amount abates.
-    exempt = np.ones((4, 7), dtype=int)
-    abatable = np.ones((4, 7), dtype=int)
+    # third have an abatable one. An income of positive infinity leaves the
+    # abatable child nothing, and NaN leaves NaN where a child's amount abates.
+    # Minus infinity is over no threshold, so both of the last family's
+    # children receive the full amount.
+    exempt = np.ones((5, 7), dtype=int)
+    abatable = np.ones((5, 7), dtype=int)
     abatable[2] = 0
-    income = np.array([np.inf, np.nan, np.nan, 0])
+    income = np.array([np.inf, np.nan, np.nan, 0, -np.inf])
     with np.errstate(all="raise"):
         total, denominator = best_start_sums(
             exempt, abatable, income, _daily(365, 7), _daily(0, 7), _daily(rate, 7)
@@ -1233,9 +1284,9 @@ def test_a_childs_income_needs_a_caregiver(system):
 
 @pytest.mark.parametrize("label", ["year:2026-04", "year:2026-05", "year:2026-07"])
 @pytest.mark.parametrize("name", [FTC, IWTC, BEST_START, "family_income"])
-def test_only_bare_years_name_a_tax_year(system, name, label):
+def test_only_years_from_1_january_name_a_tax_year(system, name, label):
     simulation = _simulation(system, [([WORKER], [CHILD], {})])
-    with pytest.raises(ValueError, match="bare years"):
+    with pytest.raises(ValueError, match="start on 1 January"):
         simulation.calculate(name, label)
 
 
@@ -1630,14 +1681,23 @@ def test_a_reformed_first_year_exemption_is_read_at_the_birth_date(start, amount
         ("family_tax_credit_rates.rates.eldest_child", [7_921]),
         ("family_tax_credit_rates.rates.eldest_child", [1, 2]),
         ("family_tax_credit_rates.rates.eldest_child", 10**400),
+        # Python will not print these, so pytest needs names for them.
+        pytest.param(
+            "family_tax_credit_rates.rates.eldest_child", 10**5000, id="10**5000"
+        ),
+        pytest.param(
+            "family_tax_credit_rates.rates.eldest_child", [10**5000], id="[10**5000]"
+        ),
         ("family_scheme_income.child_passive_income_exemption", 10**400),
         ("family_tax_credit_income_test.thresholds.abatement_rate", True),
     ],
 )
 def test_a_reform_outside_the_ranges_raises(path, value):
     system = _reformed(path, "2026-04-01", value)
-    with pytest.raises(ValueError, match=path.split(".")[-1]):
+    with pytest.raises(ValueError, match=path.split(".")[-1]) as error:
         _amounts(system, [WORKER], [CHILD, TODDLER])
+    # The message shows at most 80 characters of the value.
+    assert len(str(error.value)) < 250
 
 
 @pytest.mark.parametrize(

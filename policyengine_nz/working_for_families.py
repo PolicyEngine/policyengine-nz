@@ -1,7 +1,8 @@
 """Tax-year dates, dated parameter reads and exact sums for Working for Families.
 
 Period N is the tax year from 1 April N - 1 to 31 March N, so period 2025
-covers 1 April 2024 to 31 March 2025. Only a bare year names a tax year.
+covers 1 April 2024 to 31 March 2025. Only a year that starts on 1 January
+names a tax year.
 
 The credits read each rate, amount and threshold on every day of the tax year
 and weight each value by the days it applies (or, for the In-Work Tax Credit,
@@ -70,8 +71,8 @@ def tax_year(period):
     start = period.start
     if start.day != 1 or start.month != 1:
         raise ValueError(
-            "Working for Families periods are bare years, each the tax year "
-            f"ending that March; got {period}"
+            "Working for Families periods are years that start on 1 January, "
+            f"each the tax year ending that March; got {period}"
         )
     first = date(start.year - 1, 4, 1)
     return (
@@ -125,9 +126,21 @@ def _checked(name, value, maximum, step):
     ):
         steps = "" if step is None else f" in steps of {float(step):g}"
         raise ValueError(
-            f"{name} must be a number from 0 to {maximum:,}{steps}; got {value!r}"
+            f"{name} must be a number from 0 to {maximum:,}{steps}; got {_shown(value)}"
         )
     return float(value)
+
+
+def _shown(value):
+    """Return a rejected value as text of at most 80 characters."""
+    if isinstance(value, int) and value.bit_length() > 256:
+        return f"an integer of {value.bit_length()} bits"
+    try:
+        text = repr(value)
+    except ValueError:
+        # Python will not print an integer of more than 4,300 digits.
+        return f"a {type(value).__name__} too large to print"
+    return text if len(text) <= 80 else f"{text[:77]}..."
 
 
 def daily_rates(parameter, days):
@@ -531,8 +544,10 @@ def credit_sums(
     The days, weeks and children are counted by period and by run of unchanged
     parameters, and the counts weight exact amounts and rates. The result holds
     each family's totals as Python integers over the denominator it returns.
-    An infinite abatement leaves no net credit, and NaN income in a period with
-    an abatement gives NaN.
+    A period with an infinite abatement pays no net credit and makes the
+    family's abatement infinite. NaN income in a period with an abatement makes
+    the family's abatement and net credits NaN, which overrides infinity. An
+    income of minus infinity is over no threshold, so nothing abates.
     """
     period = np.cumsum(starts.ravel()).reshape(starts.shape) - 1
     owner = np.repeat(np.arange(len(starts)), np.count_nonzero(starts, axis=1))
@@ -551,6 +566,11 @@ def credit_sums(
         total = np.zeros(len(starts), dtype=object)
         np.add.at(total, owner, values)
         return total
+
+    def any_by_family(mask):
+        hit = np.zeros(len(starts), dtype=bool)
+        np.logical_or.at(hit, owner, mask)
+        return hit
 
     ftc_days = ftc_children >= 1
     extra_children = np.maximum(ftc_children - 1, 0)
@@ -586,13 +606,15 @@ def credit_sums(
     net_ftc = np.where(ftc > debit, ftc - debit, 0)
     leftover = np.where(debit > ftc, debit - ftc, 0)
     net_iwtc = np.where(iwtc > leftover, iwtc - leftover, 0)
-    debit[infinite], net_ftc[infinite], net_iwtc[infinite] = math.inf, 0, 0
+    # Add each family's whole numbers first: an integer this large added to an
+    # infinity or NaN raises. Then mark the families those periods belong to.
     for values in (debit, net_ftc, net_iwtc):
-        values[missing] = math.nan
-    return Credits(
-        *(by_family(values) for values in (ftc, iwtc, debit, net_ftc, net_iwtc)),
-        YEAR_PARTS << shift,
-    )
+        values[infinite | missing] = 0
+    totals = [by_family(values) for values in (ftc, iwtc, debit, net_ftc, net_iwtc)]
+    totals[2][any_by_family(infinite)] = math.inf
+    for values in totals[2:]:
+        values[any_by_family(missing)] = math.nan
+    return Credits(*totals, YEAR_PARTS << shift)
 
 
 def best_start_periods(
@@ -622,7 +644,8 @@ def best_start_sums(exempt, abatable, income, rates, thresholds, abatement_rates
     children rather than charged once per child. Return each family's total as
     a Python integer over the denominator returned. An infinite abatement
     leaves nothing for abatable children, and NaN income gives NaN for a family
-    with an abatable child.
+    with an abatable child. An income of minus infinity is over no threshold,
+    so nothing abates.
     """
     numerators, shift = rate_numerators(np.unique(abatement_rates).tolist())
     total = np.zeros(len(income), dtype=object)
