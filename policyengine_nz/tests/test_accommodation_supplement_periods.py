@@ -329,8 +329,9 @@ def test_every_variable_is_annual_and_only_the_amount_is_a_flow(system):
         (AMOUNT, "The weeks from 2 to 31 March 2026 fall in period 2026"),
         (AMOUNT, "their rates do not enter it"),
         (AMOUNT, "clause 105 applies the new cost rules to existing grants"),
-        (AMOUNT, "clause 104, which keeps the earlier rules for the decision"),
-        (AMOUNT, "application made but not decided before that date"),
+        (AMOUNT, "clause 104, which keeps the earlier rules for the section 301"),
+        (AMOUNT, "decision on an application made before that date that was not"),
+        (AMOUNT, "was not withdrawn, did not lapse and was not decided"),
         ("accommodation_supplement_is_community_spouse", "26 November 2022"),
         (
             "accommodation_supplement_outside_2022_amendment",
