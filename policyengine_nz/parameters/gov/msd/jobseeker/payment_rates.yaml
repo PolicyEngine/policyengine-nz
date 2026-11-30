@@ -1,59 +1,146 @@
-description: Jobseeker Support payment rates
-reference:
-  - title: Jobseeker Support
-    href: https://www.workandincome.govt.nz/products/a-z-benefits/jobseeker-support.html
-  - title: Benefit rates from 1 April 2025
-    href: https://www.workandincome.govt.nz/products/benefit-rates/benefit-rates-april-2025.html
+description: Jobseeker Support weekly rates (Social Security Act 2018, Schedule 4 Part 1 clause 1)
 metadata:
   label: Jobseeker Support payment rates
+  reference:
+    - &order_2022
+      title: Social Security (Rates of Benefits and Allowances) Order 2022, clause 8(1) and Schedule 2 Part 1 (after clause 5 and Schedule 1 Part 1)
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2022/28/en/latest/sections/LMS645845/
+    - &order_2023
+      title: Social Security (Rates of Benefits and Allowances) Order 2023, clause 8(1) and Schedule 2 Part 1 (after clause 5 and Schedule 1 Part 1)
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/38/en/latest/sections/LMS821586/
+    - &order_2024
+      title: Social Security (Rates of Benefits and Allowances) Order 2024, clause 5 and Schedule 1 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2024/11/en/latest/sections/LMS937569/
+    - &order_2025
+      title: Social Security (Rates of Benefits and Allowances) Order 2025, clause 5 and Schedule 1 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2025/9/en/latest/sections/LMS1025771/
+    - &order_2026
+      title: Social Security (Rates of Benefits and Allowances) Order 2026, clause 5 and Schedule 1 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/36/en/latest/sections/LMS1574007/
 rates:
   single_18_24:
-    description: Weekly rate for single person aged 18-24
+    description: Legacy name for the clause 1(b) rate, which has no lower age. Weekly rate, before Income Test 3, for a single beneficiary under 25 without dependent children who is not paid under clause 1(a)
     metadata:
       unit: currency-NZD
-      label: Single 18-24 weekly rate
+      label: Single under 25 weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(b)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
-      2022-04-01: 250.74
-      2023-04-01: 261.21
-      2024-04-01: 277.37
-      2025-04-01: 297.37  # Estimated increase
+      2022-04-01: {value: 274.37, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 294.18, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 307.87, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 314.72, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 324.50, metadata: {reference: [*order_2026]}}
   single_25_plus:
-    description: Weekly rate for single person aged 25 and over
+    description: Weekly rate, before Income Test 3, for any other single beneficiary without dependent children, in practice one aged 25 or older (clause 1(d))
     metadata:
       unit: currency-NZD
-      label: Single 25+ weekly rate  
+      label: Single 25+ weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(d)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
-      2022-04-01: 315.93
-      2023-04-01: 329.17
-      2024-04-01: 349.66
-      2025-04-01: 374.66  # Estimated increase
+      2022-04-01: {value: 315.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 337.74, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 353.46, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 361.32, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 372.55, metadata: {reference: [*order_2026]}}
   couple_both_eligible:
-    description: Weekly rate for couples (both eligible)
+    description: Legacy name for the clause 1(j)(i) rate, which applies when only one partner is granted a benefit. Combined weekly rate, before Income Test 3, for a beneficiary whose partner is not granted a main benefit, NZ Superannuation or a veteran's pension in their own right, with no dependent children
     metadata:
       unit: currency-NZD
-      label: Couple both eligible weekly rate
+      label: Childless couple combined weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(j)(i)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
-      2022-04-01: 525.82
-      2023-04-01: 547.87
-      2024-04-01: 582.03
-      2025-04-01: 624.03  # Estimated increase
+      2022-04-01: {value: 536.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 574.70, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 601.46, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 614.84, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 633.94, metadata: {reference: [*order_2026]}}
   couple_one_eligible:
-    description: Weekly rate for couples (one eligible)
+    description: Legacy name for the clause 1(g)(i) and 1(h)(i) rate, which applies when both partners have their own grant. Weekly rate, before Income Test 4, for a beneficiary whose partner is granted a main benefit, NZ Superannuation or a veteran's pension in their own right, with no dependent children
     metadata:
       unit: currency-NZD
-      label: Couple one eligible weekly rate
+      label: Childless partnered beneficiary individual weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clauses 1(g)(i) and 1(h)(i)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
-      2022-04-01: 262.91
-      2023-04-01: 273.94
-      2024-04-01: 291.01
-      2025-04-01: 312.01  # Estimated increase
+      2022-04-01: {value: 268.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 287.35, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 300.73, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 307.42, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 316.97, metadata: {reference: [*order_2026]}}
   sole_parent:
-    description: Weekly rate for sole parents
+    description: Weekly rate, before Income Test 1, for a single beneficiary with one or more dependent children (clauses 1(e) and 1(f), which set the same amount)
     metadata:
       unit: currency-NZD
-      label: Sole parent weekly rate
+      label: Single parent weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clauses 1(e) and 1(f)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
-      2022-04-01: 434.16
-      2023-04-01: 452.37
-      2024-04-01: 480.74
-      2025-04-01: 515.74  # Estimated increase
+      2022-04-01: {value: 440.96, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 472.79, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 494.80, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 505.80, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 521.52, metadata: {reference: [*order_2026]}}
+  single_under_20_living_with_parent:
+    description: Weekly rate, before Income Test 3, for a single beneficiary under 20 who lives with a parent as clause 8 defines it and whose benefit commenced on or after 1 July 1998 (clause 1(a))
+    metadata:
+      unit: currency-NZD
+      label: Single under 20 living with a parent weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(a)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 233.75, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 250.63, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 262.30, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 268.13, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 276.46, metadata: {reference: [*order_2026]}}
+  single_2013_transfer:
+    description: Weekly rate, before Income Test 1, for any other single beneficiary without dependent children who was transferred to Jobseeker Support on 15 July 2013 under Schedule 32 of the Social Security Act 1964 (clause 1(c))
+    metadata:
+      unit: currency-NZD
+      label: Single 2013 transfer weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(c)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 325.12, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 348.59, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 364.82, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 372.93, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 384.52, metadata: {reference: [*order_2026]}}
+  couple_with_children:
+    description: Combined weekly rate, before Income Test 3, for a beneficiary whose partner is not granted a main benefit, NZ Superannuation or a veteran's pension in their own right, with one or more dependent children (clause 1(j)(ii))
+    metadata:
+      unit: currency-NZD
+      label: Couple with children combined weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(j)(ii)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 566.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 606.86, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 635.10, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 649.22, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 669.40, metadata: {reference: [*order_2026]}}
+  partnered_with_children:
+    description: Weekly rate, before Income Test 4, for a beneficiary whose partner is granted a main benefit, NZ Superannuation or a veteran's pension in their own right, with one or more dependent children (clauses 1(g)(ii) and 1(h)(ii), which set the same amount from 1 April 2022)
+    metadata:
+      unit: currency-NZD
+      label: Partnered parent individual weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clauses 1(g)(ii) and 1(h)(ii)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 283.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 303.43, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 317.55, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 324.61, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 334.70, metadata: {reference: [*order_2026]}}

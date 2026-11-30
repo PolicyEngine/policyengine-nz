@@ -1,0 +1,68 @@
+description: Jobseeker Support income tests (Social Security Act 2018, Schedule 2), as reductions of the weekly rate per dollar of weekly income
+metadata:
+  label: Jobseeker Support income tests
+  reference:
+    - &li_2021_16
+      title: Social Security (Definitions of Income Test 1, Income Test 2, Income Test 3, and Income Test 4) Order 2021, clause 3
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2021/16/en/latest/
+income_test_1:
+  description: Income Test 1 reduction of the weekly rate, per dollar of the total weekly income of the beneficiary and any partner in each band
+  metadata:
+    type: marginal_rate
+    threshold_unit: currency-NZD
+    rate_unit: /1
+    label: Income Test 1
+    reference:
+      - title: Social Security Act 2018, Schedule 2, definition of Income Test 1
+        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6784552.html
+  brackets:
+    - threshold:
+        2021-04-01: 0
+      rate:
+        2021-04-01: 0
+    - threshold:
+        2021-04-01: {value: 160, metadata: {reference: [*li_2021_16]}}
+      rate:
+        2021-04-01: 0.3
+    - threshold:
+        2021-04-01: {value: 250, metadata: {reference: [*li_2021_16]}}
+      rate:
+        2021-04-01: 0.7
+income_test_3:
+  description: Income Test 3 reduction of the weekly rate, per dollar of the total weekly income of the beneficiary and any partner above the threshold
+  metadata:
+    type: marginal_rate
+    threshold_unit: currency-NZD
+    rate_unit: /1
+    label: Income Test 3
+    reference:
+      - title: Social Security Act 2018, Schedule 2, definition of Income Test 3
+        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6784556.html
+  brackets:
+    - threshold:
+        2021-04-01: 0
+      rate:
+        2021-04-01: 0
+    - threshold:
+        2021-04-01: {value: 160, metadata: {reference: [*li_2021_16]}}
+      rate:
+        2021-04-01: 0.7
+income_test_4:
+  description: Income Test 4 reduction of the weekly rate, per dollar of the total weekly income of the beneficiary and any partner above the threshold
+  metadata:
+    type: marginal_rate
+    threshold_unit: currency-NZD
+    rate_unit: /1
+    label: Income Test 4
+    reference:
+      - title: Social Security Act 2018, Schedule 2, definition of Income Test 4
+        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6784558.html
+  brackets:
+    - threshold:
+        2021-04-01: 0
+      rate:
+        2021-04-01: 0
+    - threshold:
+        2021-04-01: {value: 160, metadata: {reference: [*li_2021_16]}}
+      rate:
+        2021-04-01: 0.35
