@@ -12,12 +12,14 @@ from policyengine_core.simulations import Simulation
 
 from policyengine_nz import NewZealandTaxBenefitSystem
 from policyengine_nz.working_for_families import (
+    abated,
     changes,
     complete_dollars,
     in_work_amount,
     iso_dates,
     net_credits,
     weekly_amounts,
+    whole_cents,
 )
 
 FTC, IWTC, BEST_START = "family_tax_credit", "in_work_tax_credit", "best_start"
@@ -1001,11 +1003,24 @@ def test_complete_dollars_are_counted_in_cents():
         assert complete_dollars(np.array([44_901.0]), 1e307).tolist() == [0]
         assert complete_dollars(np.array([1.0]), -1e307).tolist() == [1e307]
         assert complete_dollars(np.array([-1e308]), 1e308).tolist() == [0]
+        # 10**17 dollars has more cents than 64-bit integers hold.
+        assert complete_dollars(np.array([1e17]), 0).tolist() == [1e17]
         income = np.array([np.inf, -np.inf, np.inf, np.nan, 1e300])
         threshold = np.array([np.inf, -np.inf, -np.inf, 0, 1e300])
         result = complete_dollars(income, threshold)
     assert result[:3].tolist() == [0, 0, np.inf]
     assert np.isnan(result[3]) and result[4] == 0
+
+
+def test_whole_cents_rounds_the_stored_value():
+    # 0.015 is stored just below 1.5 cents and 0.025 just above 2.5 cents,
+    # though each times 100 gives exactly a half in 64 bits.
+    assert whole_cents(np.array([0.015, 0.025])).tolist() == [1, 3]
+
+
+def test_a_zero_rate_abates_nothing_at_any_income():
+    with np.errstate(all="raise"):
+        assert abated(np.array([np.inf, 5.0]), 0).tolist() == [0, 0]
 
 
 def test_a_complete_dollar_over_each_whole_cent_counts():
@@ -1479,9 +1494,11 @@ def test_a_reformed_first_year_exemption_is_read_at_the_birth_date(start, amount
         ("best_start.rates.annual_rate", -1),
         ("best_start.income_test.threshold", float("inf")),
         ("best_start.income_test.abatement_rate", 1e308),
+        ("best_start.income_test.abatement_rate", 1.01),
         ("family_scheme_income.child_passive_income_exemption", 500.99609375),
         ("best_start.eligibility.max_age_months", 36.5),
         ("best_start.eligibility.max_age_months", -1),
+        ("best_start.eligibility.max_age_months", 1_201),
     ],
 )
 def test_a_reform_outside_the_ranges_raises(path, value):
@@ -1627,6 +1644,17 @@ def test_a_childs_passive_income_lowers_the_family_tax_credit(system):
     worker = {"age": 35, "employment_income": 44_900}
     amounts = _amounts(system, [worker], [child], names=[FTC])
     assert amounts == _close(7_921 - 600 * 0.275)
+
+
+def test_a_whole_cent_exemption_counts_to_the_cent():
+    path = "family_scheme_income.child_passive_income_exemption"
+    system = _reformed(path, "2026-04-01", 500.13)
+    child = {**CHILD, "investment_income": 501.12}
+    worker = {"age": 35, "employment_income": 44_900}
+    # The child's 99 cents over $500.13 leave family income short of a
+    # complete dollar over $44,900.
+    amounts = _amounts(system, [worker], [child], names=[FTC])
+    assert amounts == _close(7_921)
 
 
 @pytest.mark.parametrize(
