@@ -8,71 +8,73 @@ from policyengine_nz.variables.gov.ird.working_for_families.best_start import (
 from policyengine_nz.working_for_families import (
     changes,
     child_counts,
-    daily_abatement,
-    daily_family_tax_credit,
+    credit_sums,
     daily_rates,
     daily_values,
     entitlement_periods,
     first_days,
-    net_credits,
+    stored,
     supplement_children,
     tax_year_days,
-    weekly_amounts,
 )
 
 ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 
 
-def daily_credits(family, period, parameters):
-    """Return each day's two credits, their abatement and the children they count."""
-    days = tax_year_days(period)
-    day = np.arange(len(days))
-    p = parameters.gov.ird.working_for_families
-    rates = p.family_tax_credit_rates.rates
-    thresholds = p.family_tax_credit_income_test.thresholds
-    in_work = p.in_work_tax_credit.rates
-    members = family.members
-
+def credit_children(family, period, n_days):
+    """Return each day's children for the Family Tax Credit and In-Work Tax Credit."""
+    day = np.arange(n_days)
     qualifies = day >= family("wff_caregiver_first_day", period)[:, None]
     works = family("in_work_tax_credit_eligible", period)[:, None] & (
         (day >= family("in_work_tax_credit_start_day", period)[:, None])
         & (day < family("in_work_tax_credit_end_day", period)[:, None])
     )
     # Children with a care payment count for the In-Work Tax Credit only.
-    children = child_counts(family, period, len(days))
+    children = child_counts(family, period, n_days)
     dependent = child_counts(
-        family, period, len(days), exclude=members("wff_care_payment_child", period)
+        family, period, n_days, exclude=family.members("wff_care_payment_child", period)
     )
-    ftc_children = where(qualifies, dependent, 0)
-    iwtc_children = where(qualifies & works, children, 0)
+    return where(qualifies, dependent, 0), where(qualifies & works, children, 0)
 
-    ftc = daily_family_tax_credit(
+
+def credits(family, period, parameters, by_period=True):
+    """Return each family's credits and abatement, exactly (see credit_sums).
+
+    The amounts before abatement and the abatement do not depend on the
+    entitlement periods, so by_period=False leaves each family one period.
+    """
+    days = tax_year_days(period)
+    p = parameters.gov.ird.working_for_families
+    rates = p.family_tax_credit_rates.rates
+    thresholds = p.family_tax_credit_income_test.thresholds
+    in_work = p.in_work_tax_credit.rates
+    ftc_children, iwtc_children = credit_children(family, period, len(days))
+    additional = daily_values(in_work.additional_child_rate, days)
+    if by_period:
+        starts = period_starts(
+            family, period, parameters, ftc_children, iwtc_children, additional
+        )
+    else:
+        starts = np.zeros(ftc_children.shape, dtype=bool)
+        starts[:, 0] = True
+    return credit_sums(
+        starts,
         ftc_children,
+        iwtc_children,
+        family("family_income", period),
         daily_values(rates.eldest_child, days),
         daily_values(rates.subsequent_child, days),
-    )
-    iwtc = weekly_amounts(
-        iwtc_children,
         daily_values(in_work.base_rate, days),
-        daily_values(in_work.additional_child_rate, days),
-    )
-    abatement = daily_abatement(
-        (ftc_children >= 1) | (iwtc_children >= 1),
-        family("family_income", period),
+        additional,
         daily_values(thresholds.full_payment_threshold, days),
         daily_rates(thresholds.abatement_rate, days),
     )
-    return ftc, iwtc, abatement, ftc_children, iwtc_children
 
 
-def credits_after_abatement(family, period, parameters):
-    """Return the year's two credits net of the abatement in each period."""
-    ftc, iwtc, abatement, ftc_children, iwtc_children = daily_credits(
-        family, period, parameters
-    )
+def period_starts(family, period, parameters, ftc_children, iwtc_children, additional):
+    """Mark the first day of each entitlement period (see entitlement_periods)."""
     days = tax_year_days(period)
     p = parameters.gov.ird.working_for_families
-    additional = daily_values(p.in_work_tax_credit.rates.additional_child_rate, days)
     best_start_rate = daily_values(p.best_start.rates.annual_rate, days)
     best_start = sum(best_start_children(family, period, parameters))
 
@@ -88,7 +90,7 @@ def credits_after_abatement(family, period, parameters):
 
     # Each change of amount is a change in the number of children paid for at
     # a rate that is not zero that day.
-    starts = entitlement_periods(
+    return entitlement_periods(
         starting(start, where(care_payment, start, end)),
         changes(ftc_children, lambda count: count),
         changes(iwtc_children, lambda count: count >= 1),
@@ -96,7 +98,6 @@ def credits_after_abatement(family, period, parameters):
         changes(best_start, lambda count: count >= 1),
         changes(best_start, lambda count: count) & (best_start_rate != 0),
     )
-    return net_credits(starts, ftc, iwtc, abatement)
 
 
 class family_tax_credit_before_abatement(Variable):
@@ -117,7 +118,8 @@ class family_tax_credit_before_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        return daily_credits(family, period, parameters)[0].sum(axis=1)
+        totals = credits(family, period, parameters, by_period=False)
+        return stored(totals.ftc, totals.denominator)
 
 
 class family_credit_abatement(Variable):
@@ -159,7 +161,8 @@ class family_credit_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        return daily_credits(family, period, parameters)[2].sum(axis=1)
+        totals = credits(family, period, parameters, by_period=False)
+        return stored(totals.abatement, totals.denominator)
 
 
 class family_tax_credit(Variable):
@@ -180,4 +183,5 @@ class family_tax_credit(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        return credits_after_abatement(family, period, parameters)[0]
+        totals = credits(family, period, parameters)
+        return stored(totals.net_ftc, totals.denominator)

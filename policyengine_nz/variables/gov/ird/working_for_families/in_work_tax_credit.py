@@ -3,8 +3,7 @@
 from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.working_for_families.family_tax_credit import (
-    credits_after_abatement,
-    daily_credits,
+    credits,
 )
 from policyengine_nz.working_for_families import (
     caregivers,
@@ -12,6 +11,7 @@ from policyengine_nz.working_for_families import (
     iso_dates,
     offsets,
     require_order,
+    stored,
     tax_year,
 )
 
@@ -112,9 +112,12 @@ class in_work_tax_credit_first_day(Variable):
         "in_work_tax_credit_last_day or both when the family meets sections "
         "MD 8 and MD 9 for part of the tax year: when work starts or stops, "
         "when a main benefit starts or stops, or when the 14-day concession in "
-        "section MD 9(6) applies. The dates then take the place of the annual "
-        "earner and benefit tests. One unbroken range of days can be given. A "
-        "last day before the first day raises an error."
+        "section MD 9(6) applies. On the days the dates cover, the family meets "
+        "the earner, benefit and student grant tests in place of the annual "
+        "tests, and a veterans' payment still bars the credit for the whole "
+        "year. Give the first day alone when the tests start to be met during "
+        "the year, the last day alone when they stop, or both for one unbroken "
+        "range. A last day before the first day raises an error."
     )
     reference = (ACT + "DLM1518530.html", ACT + "DLM1518532.html")
 
@@ -185,7 +188,8 @@ class in_work_tax_credit_eligible(Variable):
         "benefit, the student grants, or a veterans' payment. A family that "
         "gives in_work_tax_credit_first_day or in_work_tax_credit_last_day "
         "meets the earner, benefit and student grant tests on the days they "
-        "cover. Days with a child and a qualifying caregiver (sections MD 5 "
+        "cover. A veterans' payment bars the credit for the whole year, with "
+        "or without dates. Days with a child and a qualifying caregiver (sections MD 5 "
         "and MD 6) are counted separately."
     )
     reference = (
@@ -242,7 +246,8 @@ class in_work_tax_credit_before_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        return daily_credits(family, period, parameters)[1].sum(axis=1)
+        totals = credits(family, period, parameters, by_period=False)
+        return stored(totals.iwtc, totals.denominator)
 
 
 class in_work_tax_credit(Variable):
@@ -263,4 +268,5 @@ class in_work_tax_credit(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        return credits_after_abatement(family, period, parameters)[1]
+        totals = credits(family, period, parameters)
+        return stored(totals.net_iwtc, totals.denominator)

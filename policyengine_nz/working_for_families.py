@@ -1,4 +1,4 @@
-"""Tax-year dates, dated parameter reads and day counts for Working for Families.
+"""Tax-year dates, dated parameter reads and exact sums for Working for Families.
 
 Period N is the tax year from 1 April N - 1 to 31 March N, so period 2025
 covers 1 April 2024 to 31 March 2025. Only a bare year names a tax year.
@@ -12,11 +12,13 @@ on 1 April, and the Best Start birth-date rules at each child's birth date.
 
 Every amount, threshold and exemption must be a whole number of cents from 0 to
 $10**15, every rate must be from 0 to 1, and Best Start's age limit must be a
-whole number of months up to 1,200. A reform outside these ranges raises an
-error that names the parameter. Within them, the formulas add incomes in whole
-cents, so a total does not depend on the order of the members, and count the
-complete dollars of an income over a threshold after rounding both to the
-nearest cent.
+whole number of months up to 1,200. A reform value outside these ranges raises
+an error that names the parameter if it applies on a day the formulas read.
+
+The formulas round each income and threshold to the nearest cent, add incomes
+in whole cents, and count, prorate, abate and floor in exact integers and
+fractions. They round each result once, to the nearest 32-bit value, which
+Core stores unchanged.
 
 This module needs only numpy, so its functions take arrays and populations
 rather than model variables.
@@ -24,6 +26,7 @@ rather than model variables.
 
 import math
 import re
+from collections import namedtuple
 from datetime import date
 from fractions import Fraction
 
@@ -35,6 +38,8 @@ MINIMUM_CAREGIVER_AGE = 16
 DAYS_DIVISOR = 365
 # Section MD 10 prorates by weekly periods ÷ 52.
 WEEKS_DIVISOR = 52
+# A dollar in these parts holds a cent ÷ 365 and a cent ÷ 52 exactly.
+YEAR_PARTS = 100 * DAYS_DIVISOR * WEEKS_DIVISOR
 # Section MD 10(3)(c): children is at least 3.
 IWTC_MINIMUM_CHILDREN = 3
 # Section MC 9(3) and YA 1 "child": 16th and 18th birthdays, in months.
@@ -51,6 +56,13 @@ CENT = Fraction(1, 100)
 # Below 2**40 dollars, an amount times 100 in 64 bits is within a hundredth of a
 # cent of its exact value, so rounding it finds the nearest whole cent.
 CENT_LIMIT = 2.0**40
+# Core stores model values in 32 bits. An exact value this large or larger
+# rounds to infinity, and one from the largest 32-bit value up to it rounds to
+# that value.
+FLOAT32_TOP = 2**128 - 2**103
+FLOAT32_MAX = 2**128 - 2**104
+
+Credits = namedtuple("Credits", "ftc iwtc abatement net_ftc net_iwtc denominator")
 
 
 def tax_year(period):
@@ -81,26 +93,41 @@ def _rows(parameter):
 def daily_values(parameter, days, maximum=MAX_AMOUNT, step=CENT):
     """Return the value a dated parameter has on each day.
 
-    Raise an error for a day before the parameter's first value, for a day on
-    which a reform has removed the value, and for a value below 0, above the
-    maximum or, unless step is None, other than the stored value nearest to a
-    whole number of steps (cents by default).
+    Check each value that applies on one of the days before using it. Raise an
+    error for a day before the parameter's first value, for a day on which a
+    reform has removed the value, and for a value that is not a number, is
+    below 0 or above the maximum or, unless step is None, is other than the
+    stored value nearest to a whole number of steps (cents by default). A value
+    that applies on none of the days is not read.
     """
     values = np.full(len(days), np.nan)
-    for row in _rows(parameter):
-        value = np.nan if row.value is None else row.value
-        values[days >= np.datetime64(row.instant_str, "D")] = value
+    rows = _rows(parameter)
+    for row, after in zip(rows, rows[1:] + [None]):
+        applies = days >= np.datetime64(row.instant_str, "D")
+        if after is not None:
+            applies &= days < np.datetime64(after.instant_str, "D")
+        if applies.any() and row.value is not None:
+            values[applies] = _checked(parameter.name, row.value, maximum, step)
     if np.isnan(values).any():
         missing = days[np.isnan(values)][0]
         raise ValueError(f"{parameter.name} has no value on {missing}")
-    for value in np.unique(values):
-        if not 0 <= value <= maximum or (step is not None and not whole(value, step)):
-            steps = "" if step is None else f" in steps of {float(step):g}"
-            raise ValueError(
-                f"{parameter.name} must be from 0 to {maximum:,}{steps}; "
-                f"got {float(value)!r}"
-            )
     return values
+
+
+def _checked(name, value, maximum, step):
+    """Return a parameter's value as a float, or raise an error that names it."""
+    number = isinstance(value, (int, float, np.integer, np.floating))
+    if (
+        not number
+        or isinstance(value, (bool, np.bool_))
+        or not 0 <= value <= maximum
+        or (step is not None and not whole(value, step))
+    ):
+        steps = "" if step is None else f" in steps of {float(step):g}"
+        raise ValueError(
+            f"{name} must be a number from 0 to {maximum:,}{steps}; got {value!r}"
+        )
+    return float(value)
 
 
 def daily_rates(parameter, days):
@@ -302,60 +329,122 @@ def positive(cents):
 
 
 def cents_by_family(family, cents):
-    """Sum each family's whole cents, with 0 for a family that has no members."""
-    total = np.zeros(family.count, dtype=cents.dtype)
-    np.add.at(total, family.members_entity_id, cents)
+    """Sum each family's whole cents, with 0 for a family that has no members.
+
+    The sums are Python integers in an object array, with infinities and NaN
+    where an amount is not finite, so no sum wraps however many members add.
+    """
+    cents = np.asarray(cents)
+    if cents.dtype != object and np.abs(cents).sum(dtype=float) < 2.0**62:
+        # Every partial sum is then below 2**63 in size, which 64 bits hold.
+        total = np.zeros(family.count, dtype=np.int64)
+        np.add.at(total, family.members_entity_id, cents)
+        return total.astype(object)
+    total = np.zeros(family.count, dtype=object)
+    np.add.at(total, family.members_entity_id, cents.astype(object))
     return total
 
 
-def dollars(cents):
-    """Return whole cents as dollars in 64 bits, each rounded once."""
-    if cents.dtype != object:
-        return cents / 100
-    values = [_dollars(value) for value in cents.ravel()]
-    return np.array(values, dtype=float).reshape(cents.shape)
+def stored(numerators, denominator=1):
+    """Return each numerator ÷ denominator as the nearest 32-bit float, ties to even.
+
+    Core stores each model value in 32 bits. Rounding the exact value once,
+    rather than first to 64 bits, gives each value the same result whatever
+    else is in the array. Numerators are whole numbers, and infinities and NaN
+    pass through. The result is in 64 bits, and Core stores it unchanged.
+    """
+    numerators = np.asarray(numerators)
+    values = numerators.ravel().tolist()
+    if (
+        numerators.dtype != object
+        and denominator < 2**53
+        and all(abs(value) < 2**53 for value in values)
+    ):
+        # Both are exact in 64 bits, so one division rounds once.
+        quotients = numerators.ravel() / denominator
+    else:
+        quotients = np.array([_quotient(value, denominator) for value in values])
+    quotients = quotients.astype(float)
+    with np.errstate(all="ignore"):
+        nearest = quotients.astype(np.float32)
+        toward = np.where(nearest < quotients, np.inf, -np.inf).astype(np.float32)
+        other = np.nextafter(nearest, toward).astype(float)
+        nearest = nearest.astype(float)
+        tie = (nearest != quotients) & ((nearest + other) / 2 == quotients)
+    for i in np.flatnonzero(tie):
+        # A value halfway between two 32-bit floats in 64 bits may not be
+        # halfway exactly.
+        exact = Fraction(values[i], denominator)
+        if exact > quotients[i]:
+            nearest[i] = max(nearest[i], other[i])
+        elif exact < quotients[i]:
+            nearest[i] = min(nearest[i], other[i])
+    return nearest.reshape(numerators.shape)
 
 
-def _dollars(value):
+def _quotient(value, denominator):
+    """Return value ÷ denominator rounded once to 64 bits, within the 32-bit range."""
     if isinstance(value, float):
         return value
-    try:
-        return value / 100
-    except OverflowError:
-        return math.copysign(np.inf, value)
+    if abs(value) >= FLOAT32_TOP * denominator:
+        return math.inf if value > 0 else -math.inf
+    if abs(value) > FLOAT32_MAX * denominator:
+        return float(FLOAT32_MAX if value > 0 else -FLOAT32_MAX)
+    return value / denominator
 
 
-def complete_dollars(income, threshold):
-    """Return the complete dollars of income over the threshold.
+def excess_dollars(income, threshold):
+    """Return the complete dollars of income over the threshold, exactly.
 
-    Both are rounded to the nearest cent (see whole_cents) and the count is
-    exact at any size. An income at or below the threshold counts none.
+    Both are rounded to the nearest cent (see whole_cents). An income at or
+    below the threshold counts none. The counts are Python integers in an
+    object array, with infinity for an infinite income over the threshold and
+    NaN where either is not a number.
     """
     income, threshold = np.broadcast_arrays(
         np.asarray(income, dtype=float), np.asarray(threshold, dtype=float)
     )
     income, threshold = whole_cents(income), whole_cents(threshold)
     if income.dtype != object and threshold.dtype != object:
-        return np.maximum((income - threshold) // 100, 0).astype(float)
+        return np.maximum((income - threshold) // 100, 0).astype(object)
     pairs = zip(income.astype(object).ravel(), threshold.astype(object).ravel())
     counts = [_dollars_over(*pair) for pair in pairs]
-    return np.array(counts, dtype=float).reshape(income.shape)
+    return np.array(counts, dtype=object).reshape(income.shape)
 
 
 def _dollars_over(income, threshold):
     if isinstance(income, float) or isinstance(threshold, float):
         # One is infinite or not a number, which compares unequal to itself.
         if income != income or threshold != threshold:
-            return np.nan
-        return np.inf if income > threshold else 0.0
-    return _dollars(max((income - threshold) // 100, 0) * 100)
+            return math.nan
+        return math.inf if income > threshold else 0
+    return max((income - threshold) // 100, 0)
 
 
-def abated(dollars_over, rate):
-    """Return the abatement at a rate per complete dollar, and none at a zero rate."""
-    if rate == 0:
-        return np.zeros(dollars_over.shape)
-    return dollars_over * rate
+def finite_parts(counts):
+    """Split counts into integers, with 0 where one is not finite, and masks.
+
+    Return the integers, a mask of infinite counts and a mask of NaN counts.
+    """
+    values = counts.tolist()
+    infinite = np.array([isinstance(v, float) and v > 0 for v in values], bool)
+    missing = np.array([isinstance(v, float) and v != v for v in values], bool)
+    finite = [0 if isinstance(v, float) else v for v in values]
+    return np.array(finite, dtype=object), infinite, missing
+
+
+def rate_numerators(rates):
+    """Return each rate as a whole number over one shared power of two, and the power.
+
+    Every 64-bit float is a whole number over a power of two, so this is exact.
+    """
+    pairs = [float(rate).as_integer_ratio() for rate in rates]
+    shift = max((below.bit_length() - 1 for _, below in pairs), default=0)
+    numerators = {
+        rate: above << (shift - below.bit_length() + 1)
+        for rate, (above, below) in zip(rates, pairs)
+    }
+    return numerators, shift
 
 
 def entitlement_periods(*starts):
@@ -391,11 +480,6 @@ def supplement_children(counts):
     return np.maximum(counts - IWTC_MINIMUM_CHILDREN, 0)
 
 
-def in_work_amount(counts, base, additional):
-    """Section MD 10(3): amount A plus amount B for each child over 3, by day."""
-    return np.where(counts >= 1, base + additional * supplement_children(counts), 0)
-
-
 def first_days(family_index, n_families, start, end, n_days):
     """Mark, for each family and day, a member whose [start, end) begins then."""
     first = np.zeros((n_families, n_days), dtype=bool)
@@ -404,62 +488,110 @@ def first_days(family_index, n_families, start, end, n_days):
     return first
 
 
-def weekly_amounts(counts, base, additional):
-    """Section MD 10: amount A plus amount B per child over 3, by whole week.
+def week_ends(entitled):
+    """Section MD 10(3)(d): mark the last day of each whole week of entitlement.
 
-    Section MD 10(3)(d) counts whole weeks over each unbroken run of
-    entitlement, so weeks start again after a gap. The result holds each
-    week's amount on its last day, at the amounts and the number of children
-    on that day. No source sets how a week that straddles a rate change or two
-    entitlement periods is paid, so this is a modelling choice.
+    Whole weeks are counted over each unbroken run of entitled days, so weeks
+    start again after a gap. Each week is paid at the amounts and the number
+    of children on its last day, in the entitlement period of that day. No
+    source sets how a week that straddles a rate change or two entitlement
+    periods is paid, so this is a modelling choice.
     """
-    entitled = counts >= 1
     n_days = entitled.shape[1]
     day = np.arange(n_days)
     begins = entitled.copy()
     begins[:, 1:] &= ~entitled[:, :-1]
     run_start = np.maximum.accumulate(np.where(begins, day, 0), axis=1)
-    last_day_of_week = entitled & ((day - run_start) % 7 == 6)
-    amount = in_work_amount(counts, base, additional)
-    return np.where(last_day_of_week, amount, 0) / WEEKS_DIVISOR
+    return entitled & ((day - run_start) % 7 == 6)
 
 
-def daily_family_tax_credit(counts, eldest, subsequent):
-    """Section MD 3: eldest and other dependent children, by day, ÷ 365."""
-    amount = np.where(counts >= 1, eldest, 0) + subsequent * np.maximum(counts - 1, 0)
-    return amount / DAYS_DIVISOR
+def credit_sums(
+    starts,
+    ftc_children,
+    iwtc_children,
+    income,
+    eldest,
+    subsequent,
+    base,
+    additional,
+    thresholds,
+    rates,
+):
+    """Return each family's two credits before and after abatement, exactly.
 
+    Section MD 3 pays, for each day, the eldest child's amount and the other
+    amount for each other child, ÷ 365. Section MD 10 pays amount A and amount
+    B for each child over 3 for each whole week (see week_ends), ÷ 52. Section
+    MD 13 abates, on each day a family has a child for either credit, the rate
+    per complete dollar of income over the threshold, ÷ 365. Section MD 2(2)(c)
+    applies each entitlement period's abatement to that period's Family Tax
+    Credit and then to its In-Work Tax Credit, and neither falls below zero
+    (section MA 4). Unused abatement does not carry over to another period.
 
-def daily_abatement(entitled, income, thresholds, rates):
-    """Section MD 13: rate per complete dollar over the threshold, by day, ÷ 365."""
-    full_year = np.zeros(entitled.shape)
-    for days, (threshold, rate) in segments(thresholds, rates):
-        full_year[:, days] = abated(complete_dollars(income, threshold), rate)[:, None]
-    return np.where(entitled, full_year, 0) / DAYS_DIVISOR
-
-
-def net_credits(starts, family_tax_credit, in_work_tax_credit, abatement):
-    """Return each family's two credits net of the abatement.
-
-    Section MD 2(2)(c) applies each entitlement period's abatement to that
-    period's Family Tax Credit and then to its In-Work Tax Credit, and neither
-    falls below zero (section MA 4). Unused abatement does not carry over to
-    another period.
+    The days, weeks and children are counted by period and by run of unchanged
+    parameters, and the counts weight exact amounts and rates. The result holds
+    each family's totals as Python integers over the denominator it returns.
+    An infinite abatement leaves no net credit, and NaN income in a period with
+    an abatement gives NaN.
     """
-    period = np.cumsum(starts.ravel()) - 1
-    family = np.repeat(np.arange(len(starts)), np.count_nonzero(starts, axis=1))
+    period = np.cumsum(starts.ravel()).reshape(starts.shape) - 1
+    owner = np.repeat(np.arange(len(starts)), np.count_nonzero(starts, axis=1))
+    n_periods = len(owner)
+    numerators, shift = rate_numerators(np.unique(rates).tolist())
 
-    def by_period(daily):
-        return np.bincount(period, weights=daily.ravel())
+    def by_period(values, days):
+        counts = np.bincount(
+            period[:, days].ravel(),
+            weights=values[:, days].ravel(),
+            minlength=n_periods,
+        )
+        return counts.astype(np.int64).astype(object)
 
-    def by_family(amount):
-        return np.bincount(family, weights=amount)
+    def by_family(values):
+        total = np.zeros(len(starts), dtype=object)
+        np.add.at(total, owner, values)
+        return total
 
-    gross, debit = by_period(family_tax_credit), by_period(abatement)
-    remaining = np.maximum(debit - gross, 0)
-    return (
-        by_family(np.maximum(gross - debit, 0)),
-        by_family(np.maximum(by_period(in_work_tax_credit) - remaining, 0)),
+    ftc_days = ftc_children >= 1
+    extra_children = np.maximum(ftc_children - 1, 0)
+    paid_weeks = week_ends(iwtc_children >= 1)
+    supplements = np.where(paid_weeks, supplement_children(iwtc_children), 0)
+    abated_days = ftc_days | (iwtc_children >= 1)
+    # Cent-days of the Family Tax Credit, cent-weeks of the In-Work Tax Credit,
+    # and rate numerators times complete dollars times days of abatement.
+    ftc, iwtc, debit = (np.zeros(n_periods, dtype=object) for _ in range(3))
+    infinite = np.zeros(n_periods, dtype=bool)
+    missing = np.zeros(n_periods, dtype=bool)
+    excess = {}
+    for days, (first, other, a, b, threshold, rate) in segments(
+        eldest, subsequent, base, additional, thresholds, rates
+    ):
+        ftc += parameter_cents(first) * by_period(ftc_days, days)
+        ftc += parameter_cents(other) * by_period(extra_children, days)
+        iwtc += parameter_cents(a) * by_period(paid_weeks, days)
+        iwtc += parameter_cents(b) * by_period(supplements, days)
+        if numerators[rate] == 0:
+            continue
+        if threshold not in excess:
+            excess[threshold] = finite_parts(excess_dollars(income, threshold))
+        dollars, infinite_excess, missing_excess = excess[threshold]
+        days_abated = by_period(abated_days, days)
+        debit += numerators[rate] * dollars[owner] * days_abated
+        abated = days_abated > 0
+        infinite |= infinite_excess[owner] & abated
+        missing |= missing_excess[owner] & abated
+    ftc = ftc * (WEEKS_DIVISOR << shift)
+    iwtc = iwtc * (DAYS_DIVISOR << shift)
+    debit = debit * (100 * WEEKS_DIVISOR)
+    net_ftc = np.where(ftc > debit, ftc - debit, 0)
+    leftover = np.where(debit > ftc, debit - ftc, 0)
+    net_iwtc = np.where(iwtc > leftover, iwtc - leftover, 0)
+    debit[infinite], net_ftc[infinite], net_iwtc[infinite] = math.inf, 0, 0
+    for values in (debit, net_ftc, net_iwtc):
+        values[missing] = math.nan
+    return Credits(
+        *(by_family(values) for values in (ftc, iwtc, debit, net_ftc, net_iwtc)),
+        YEAR_PARTS << shift,
     )
 
 
@@ -481,24 +613,50 @@ def best_start_periods(
     return (start, exempt_end), (exempt_end, stop)
 
 
-def best_start_amount(exempt, abatable, income, rates, thresholds, abatement_rates):
+def best_start_sums(exempt, abatable, income, rates, thresholds, abatement_rates):
     """Sections MG 2 and MG 3, with one family abatement shared each day.
 
-    Each day, the family's exempt children receive the full amount. The
+    Each day, the family's exempt children receive the full amount ÷ 365. The
     family's full-year abatement then reduces the amount for its abatable
     children that day, but not below zero, so one abatement is shared across
-    children rather than charged once per child.
+    children rather than charged once per child. Return each family's total as
+    a Python integer over the denominator returned. An infinite abatement
+    leaves nothing for abatable children, and NaN income gives NaN for a family
+    with an abatable child.
     """
-    total = np.zeros(len(income))
+    numerators, shift = rate_numerators(np.unique(abatement_rates).tolist())
+    total = np.zeros(len(income), dtype=object)
+    missing = np.zeros(len(income), dtype=bool)
     for days, (rate, threshold, abatement_rate) in segments(
         rates, thresholds, abatement_rates
     ):
-        full_year_abatement = abated(
-            complete_dollars(income, threshold), abatement_rate
+        # A child's year in cents, times the power of two below the rates.
+        amount = parameter_cents(rate) << shift
+        total += amount * exempt[:, days].sum(axis=1).astype(object)
+        children = abatable[:, days]
+        child_days = children.sum(axis=1)
+        if numerators[abatement_rate] == 0:
+            total += amount * child_days.astype(object)
+            continue
+        dollars, infinite, missing_excess = finite_parts(
+            excess_dollars(income, threshold)
         )
-        total += exempt[:, days].sum(axis=1) * rate
-        block = abatable[:, days]
-        for children in range(1, int(block.max(initial=0)) + 1):
-            days_with = np.count_nonzero(block == children, axis=1)
-            total += days_with * np.maximum(children * rate - full_year_abatement, 0)
-    return total / DAYS_DIVISOR
+        missing |= missing_excess & (child_days > 0)
+        if amount == 0:
+            continue
+        # The full-year abatement in the same units. A day pays when its
+        # abatable children's amount is more than that.
+        cut = numerators[abatement_rate] * 100 * dollars
+        most = int(children.max(initial=0))
+        unpaid = np.array(
+            [
+                most if huge else min(value // amount, most)
+                for value, huge in zip(cut.tolist(), infinite)
+            ],
+            dtype=np.int64,
+        )
+        pays = children > unpaid[:, None]
+        paid = np.where(pays, children, 0).sum(axis=1).astype(object)
+        total += amount * paid - cut * pays.sum(axis=1).astype(object)
+    total[missing] = math.nan
+    return total, (100 * DAYS_DIVISOR) << shift

@@ -6,10 +6,10 @@ from policyengine_nz.working_for_families import (
     caregivers,
     cents_by_family,
     daily_values,
-    dollars,
     family_any,
     parameter_cents,
     positive,
+    stored,
     tax_year_days,
     whole_cents,
 )
@@ -111,7 +111,7 @@ class family_scheme_income(Variable):
         )
         investment = investment_cents(person, period)
         employment = amount("employment_income")
-        return dollars(employment + positive(business) + positive(investment))
+        return stored(employment + positive(business) + positive(investment), 100)
 
 
 class family_income(Variable):
@@ -123,10 +123,10 @@ class family_income(Variable):
         "Family scheme income of the caregivers (members in the parent role "
         "who are not counted as children), plus, for each child, the child's "
         "investment income over the section MB 11 exemption, with the losses "
-        "in investment_activity_losses added back. A child for whom "
-        "a care payment is made is not a dependent child for the Family Tax "
-        "Credit and In-Work Tax Credit (section YA 1), so their income counts "
-        "only in best_start_family_income. The model assumes each child has "
+        "in investment_activity_losses added back. Under section YA 1, a child "
+        "for whom a care payment is made is a dependent child only for Best "
+        "Start, so their income counts only in best_start_family_income. Such "
+        "a child still counts for the In-Work Tax Credit (section MD 6(2)). The model assumes each child has "
         "one principal caregiver, and a child's income does not count in a "
         "family with no caregiver. Amounts add in whole cents, so the total "
         "does not depend on the order of the members. Every input "
@@ -150,7 +150,7 @@ class family_income(Variable):
         scheme_income = whole_cents(family.members("family_scheme_income", period))
         own = cents_by_family(family, where(caregiver, scheme_income, 0))
         children = child_passive_cents(family, period, parameters, care_payment=False)
-        return dollars(own + children)
+        return stored(own + children, 100)
 
 
 class best_start_family_income(Variable):
@@ -175,4 +175,4 @@ class best_start_family_income(Variable):
     def formula(family, period, parameters):
         own = whole_cents(family("family_income", period))
         children = child_passive_cents(family, period, parameters, care_payment=True)
-        return dollars(own + children)
+        return stored(own + children, 100)

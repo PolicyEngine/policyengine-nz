@@ -4,13 +4,14 @@ from policyengine_nz.model_api import *
 
 from policyengine_nz.working_for_families import (
     MAX_MONTHS,
-    best_start_amount,
     best_start_periods,
+    best_start_sums,
     birth_dates,
     daily_counts,
     daily_rates,
     daily_values,
     iso_dates,
+    stored,
     tax_year_days,
     values_at_dates,
 )
@@ -97,7 +98,7 @@ class best_start(Variable):
         days = tax_year_days(period)
         p = parameters.gov.ird.working_for_families.best_start
         exempt, abatable = best_start_children(family, period, parameters)
-        return best_start_amount(
+        total, denominator = best_start_sums(
             exempt,
             abatable,
             family("best_start_family_income", period),
@@ -105,3 +106,4 @@ class best_start(Variable):
             daily_values(p.income_test.threshold, days),
             daily_rates(p.income_test.abatement_rate, days),
         )
+        return stored(total, denominator)
