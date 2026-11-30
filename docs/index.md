@@ -2,36 +2,32 @@
 
 PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and benefit system. It enables users to calculate the effects of taxes and benefits on households, and to simulate the impacts of policy reforms.
 
-## Features
+## Model coverage
 
-- **Comprehensive tax system modeling**: Income tax, ACC levies, GST
-- **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start
-- **Social security benefits**: Jobseeker Support, New Zealand Superannuation, Sole Parent Support, Supported Living Payment
-- **Additional support**: Accommodation Supplement, Winter Energy Payment
-- **Retirement savings**: KiwiSaver contributions and government support
+### Calculations
 
-## Key Components
+- Personal income tax before credits, using the progressive schedule for the tax year.
+- Estimated ACC Earners' Levy on liable employee earnings, using the tax year's rate and cap.
+- Working for Families credits (Family Tax Credit, In-Work Tax Credit, and Best Start).
+- Jobseeker Support payment amounts based on a supplied grant status.
+- Annualised gross New Zealand Superannuation amount for an assessed recipient.
+- Accommodation Supplement amount before income abatement and a separate cash assets test.
 
-### Tax System
-- Personal income tax with progressive brackets (10.5%, 17.5%, 30%, 33%, 39%)
-- ACC Earners' Levy on liable employee earnings, with tax-year rates and caps
-- Goods and Services Tax (GST) at 15%
+### Parameters
 
-### Benefits and Tax Credits  
-- **Working for Families**: Comprehensive family support system including Family Tax Credit, In-Work Tax Credit, and Best Start payments for young children
-- **Social Security**: Jobseeker Support, New Zealand Superannuation (universal pension), and targeted support for sole parents and people with disabilities
-- **Housing Support**: Accommodation Supplement to help with housing costs
-
-### Retirement Savings
-- **KiwiSaver**: Auto-enrolment retirement savings scheme with employer and government contributions
+- Standard Goods and Services Tax (GST) rate of 15%.
+- KiwiSaver employee and employer contribution rates and government contribution parameters.
 
 ## Getting Started
 
 ```bash
-pip install policyengine-nz
+pip install git+https://github.com/PolicyEngine/policyengine-nz.git
 ```
 
+This example calculates income tax for the tax year ending 31 March 2025.
+
 ```python
+from policyengine_core import Simulation
 from policyengine_nz import NewZealandTaxBenefitSystem
 
 # Create a tax and benefit system
@@ -48,7 +44,6 @@ situation = {
 }
 
 # Calculate income tax
-from policyengine_core import Simulation
 sim = Simulation(situation=situation, tax_benefit_system=system)
 income_tax = sim.calculate("income_tax", "2025")
 print(f"Income tax: ${income_tax[0]:,.2f}")
@@ -64,7 +59,7 @@ This model is built using official New Zealand government sources:
 
 ## Contributing
 
-We welcome contributions! Please see our [developer guide](developer-guide.md) for information on how to contribute to PolicyEngine New Zealand.
+Contributions are welcome on [GitHub](https://github.com/PolicyEngine/policyengine-nz).
 
 ## License
 
