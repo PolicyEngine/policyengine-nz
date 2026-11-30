@@ -56,7 +56,7 @@ rates:
       2025-04-01: {value: 576.80, metadata: *order_2025}
       2026-04-01: {value: 595.57, metadata: *order_2026}
   couple_combined:
-    description: Gross weekly total when both partners receive the standard rate, derived here as twice the Schedule 1 Part 1 clause 1(c) rate; it is not the Schedule 1 Part 2 saved rate for a person with a non-qualified partner
+    description: Gross weekly total when both partners receive the standard rate, stored here as twice the Schedule 1 Part 1 clause 1(c) rate (couple_each). No formula reads it, and a reform of couple_each leaves it unchanged. It is not the Schedule 1 Part 2 saved rate for a person with a non-qualified partner
     metadata:
       unit: currency-NZD
       label: Couple combined weekly rate

@@ -31,12 +31,14 @@ class nz_superannuation(Variable):
     definition_period = YEAR
     label = "New Zealand Superannuation"
     documentation = (
-        "Annualised gross standard rate for a full-year NZ Super recipient. "
-        "Bare year labels refer to the tax year ending on 31 March of that "
-        "year. The amount is 52 times the weekly rate in force on the period's "
-        "first day, so a period that spans 1 April keeps the earlier rate. The "
-        "rates start with the 2022-23 tax year (period 2023); earlier periods "
-        "raise an error."
+        "Annualised gross standard rate for a full-year NZ Super recipient: 52 "
+        "times the weekly rate in force on the period's start date. A bare year "
+        "N starts on 1 January N and stands for the tax year ending on 31 March "
+        "N. A period such as year:2025-04 starts on the date it names, so one "
+        "that spans 1 April keeps the earlier rate. Rates change on 1 April, so "
+        "2026 and year:2025-04 give the same amount, unless a reform is in "
+        "force on only one of those two dates. The rates start with the 2022-23 "
+        "tax year (period 2023); earlier periods raise an error."
     )
     reference = "https://www.legislation.govt.nz/act/public/2001/84/en/latest/sections/DLM115004/"
     unit = NZD
