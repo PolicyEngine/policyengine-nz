@@ -61,12 +61,12 @@ rates:
       2025-04-01: {value: 614.84, metadata: {reference: [*order_2025]}}
       2026-04-01: {value: 633.94, metadata: {reference: [*order_2026]}}
   couple_one_eligible:
-    description: Legacy name for the clause 1(g)(i) and 1(h)(i) rate, which applies when both partners have their own grant. Weekly rate, before Income Test 4, for a beneficiary whose partner is granted a main benefit, NZ Superannuation or a veteran's pension in their own right, with no dependent children
+    description: Legacy name for the clause 1(g)(i) rate, which applies when both partners have their own grant. Weekly rate, before Income Test 4, for a beneficiary whose partner is granted a main benefit in their own right, with no dependent children
     metadata:
       unit: currency-NZD
       label: Childless partnered beneficiary individual weekly rate
       reference:
-        - title: Social Security Act 2018, Schedule 4 Part 1 clauses 1(g)(i) and 1(h)(i)
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(g)(i)
           href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
       2022-04-01: {value: 268.00, metadata: {reference: [*order_2022]}}
@@ -75,12 +75,12 @@ rates:
       2025-04-01: {value: 307.42, metadata: {reference: [*order_2025]}}
       2026-04-01: {value: 316.97, metadata: {reference: [*order_2026]}}
   sole_parent:
-    description: Weekly rate, before Income Test 1, for a single beneficiary with one or more dependent children (clauses 1(e) and 1(f), which set the same amount)
+    description: Weekly rate, before Income Test 1, for any other single beneficiary with one or more dependent children (clause 1(f))
     metadata:
       unit: currency-NZD
       label: Single parent weekly rate
       reference:
-        - title: Social Security Act 2018, Schedule 4 Part 1 clauses 1(e) and 1(f)
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(f)
           href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
       2022-04-01: {value: 440.96, metadata: {reference: [*order_2022]}}
@@ -131,12 +131,54 @@ rates:
       2025-04-01: {value: 649.22, metadata: {reference: [*order_2025]}}
       2026-04-01: {value: 669.40, metadata: {reference: [*order_2026]}}
   partnered_with_children:
-    description: Weekly rate, before Income Test 4, for a beneficiary whose partner is granted a main benefit, NZ Superannuation or a veteran's pension in their own right, with one or more dependent children (clauses 1(g)(ii) and 1(h)(ii), which set the same amount from 1 April 2022)
+    description: Weekly rate, before Income Test 4, for a beneficiary whose partner is granted a main benefit in their own right, with one or more dependent children (clause 1(g)(ii))
     metadata:
       unit: currency-NZD
       label: Partnered parent individual weekly rate
       reference:
-        - title: Social Security Act 2018, Schedule 4 Part 1 clauses 1(g)(ii) and 1(h)(ii)
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(g)(ii)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 283.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 303.43, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 317.55, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 324.61, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 334.70, metadata: {reference: [*order_2026]}}
+  single_youngest_child_14_or_over:
+    description: Weekly rate, before Income Test 1, for any single beneficiary whose youngest dependent child is aged at least 14 (clause 1(e))
+    metadata:
+      unit: currency-NZD
+      label: Single parent of children 14 or over weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(e)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 440.96, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 472.79, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 494.80, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 505.80, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 521.52, metadata: {reference: [*order_2026]}}
+  partner_on_super:
+    description: Weekly rate, before Income Test 4, for a beneficiary whose partner is granted NZ Superannuation or a veteran's pension in their own right, with no dependent children (clause 1(h)(i))
+    metadata:
+      unit: currency-NZD
+      label: Partner on NZ Superannuation or a veteran's pension individual weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(h)(i)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 268.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 287.35, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 300.73, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 307.42, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 316.97, metadata: {reference: [*order_2026]}}
+  partner_on_super_with_children:
+    description: Weekly rate, before Income Test 4, for a beneficiary whose partner is granted NZ Superannuation or a veteran's pension in their own right, with one or more dependent children (clause 1(h)(ii))
+    metadata:
+      unit: currency-NZD
+      label: Parent with partner on NZ Superannuation or a veteran's pension individual weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 1(h)(ii)
           href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
     values:
       2022-04-01: {value: 283.00, metadata: {reference: [*order_2022]}}

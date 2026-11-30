@@ -33,18 +33,18 @@
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
       one_grant_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
       separate_grants_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
     benefit_units: {}  # each person in their own benefit unit
   output:
     people:
@@ -98,18 +98,18 @@
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
       one_grant_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
       separate_grants_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
     benefit_units: {}  # each person in their own benefit unit
   output:
     people:
@@ -163,18 +163,18 @@
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
       one_grant_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
       separate_grants_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
     benefit_units: {}  # each person in their own benefit unit
   output:
     people:
@@ -228,18 +228,18 @@
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
       one_grant_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
       separate_grants_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
     benefit_units: {}  # each person in their own benefit unit
   output:
     people:
@@ -293,18 +293,18 @@
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
       one_grant_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
       separate_grants_with_child:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_has_dependent_child: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
+        jobseeker_partner_has_main_benefit: true
     benefit_units: {}  # each person in their own benefit unit
   output:
     people:
@@ -368,7 +368,7 @@
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
       unmodelled_benefit_second:
         age: 42
         has_partner: true
@@ -466,7 +466,7 @@
       test_1_first_band:
         receiving_jobseeker_support: true
         age: 30
-        jobseeker_has_dependent_child: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
       upper_threshold:
         receiving_jobseeker_support: true
         age: 30
@@ -491,18 +491,18 @@
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
       test_4_with_child:
         receiving_jobseeker_support: true
         age: 30
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
-        jobseeker_has_dependent_child: true
+        jobseeker_partner_has_main_benefit: true
+        jobseeker_dependent_child_status: YOUNGEST_UNDER_14
       test_4_floor:
         receiving_jobseeker_support: true
         age: 40
         has_partner: true
-        jobseeker_partner_has_own_benefit: true
+        jobseeker_partner_has_main_benefit: true
     benefit_units:
       lower_threshold_unit:
         adults: [lower_threshold]
@@ -667,6 +667,6 @@
   output:
     people:
       parent:
-        jobseeker_support: 26_495.04  # 52 x max(0, 521.52 - 12), $200 a week, cl 1(e) or (f), Income Test 1; jobseeker_has_dependent_child defaults to true from the member in the child role, without is_sole_parent
+        jobseeker_support: 26_495.04  # 52 x max(0, 521.52 - 12), $200 a week, cl 1(e) or (f), Income Test 1; the member in the child role counts without is_sole_parent or jobseeker_dependent_child_status
       child:
         jobseeker_support: 0.00  # no grant

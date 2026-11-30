@@ -28,16 +28,22 @@ WEEKLY_RATES = {
     "single_18_24": ("clause 1(b)", [274.37, 294.18, 307.87, 314.72, 324.50]),
     "single_2013_transfer": ("clause 1(c)", [325.12, 348.59, 364.82, 372.93, 384.52]),
     "single_25_plus": ("clause 1(d)", [315.00, 337.74, 353.46, 361.32, 372.55]),
-    "sole_parent": (
-        "clauses 1(e) and 1(f)",
+    "single_youngest_child_14_or_over": (
+        "clause 1(e)",
         [440.96, 472.79, 494.80, 505.80, 521.52],
     ),
+    "sole_parent": ("clause 1(f)", [440.96, 472.79, 494.80, 505.80, 521.52]),
     "couple_one_eligible": (
-        "clauses 1(g)(i) and 1(h)(i)",
+        "clause 1(g)(i)",
         [268.00, 287.35, 300.73, 307.42, 316.97],
     ),
     "partnered_with_children": (
-        "clauses 1(g)(ii) and 1(h)(ii)",
+        "clause 1(g)(ii)",
+        [283.00, 303.43, 317.55, 324.61, 334.70],
+    ),
+    "partner_on_super": ("clause 1(h)(i)", [268.00, 287.35, 300.73, 307.42, 316.97]),
+    "partner_on_super_with_children": (
+        "clause 1(h)(ii)",
         [283.00, 303.43, 317.55, 324.61, 334.70],
     ),
     "couple_both_eligible": (
@@ -51,18 +57,34 @@ WEEKLY_RATES = {
 }
 
 ORDER = "Social Security (Rates of Benefits and Allowances) Order"
-ORDER_TITLES = {
-    2022: f"{ORDER} 2022, clause 8(1) and Schedule 2 Part 1 (after clause 5 and Schedule 1 Part 1)",
-    2023: f"{ORDER} 2023, clause 8(1) and Schedule 2 Part 1 (after clause 5 and Schedule 1 Part 1)",
-    2024: f"{ORDER} 2024, clause 5 and Schedule 1 Part 1",
-    2025: f"{ORDER} 2025, clause 5 and Schedule 1 Part 1",
-    2026: f"{ORDER} 2026, clause 5 and Schedule 1 Part 1",
+LEGISLATION = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted"
+TWO_STEPS = "clause 8(1) and Schedule 2 Part 1 (after clause 5 and Schedule 1 Part 1)"
+ONE_STEP = "clause 5 and Schedule 1 Part 1"
+# The Order, its clauses and its page for each year.
+ORDERS = {
+    2022: (TWO_STEPS, "2022/28/en/latest/sections/LMS645845/"),
+    2023: (TWO_STEPS, "2023/38/en/latest/sections/LMS821586/"),
+    2024: (ONE_STEP, "2024/11/en/latest/sections/LMS937569/"),
+    2025: (ONE_STEP, "2025/9/en/latest/sections/LMS1025771/"),
+    2026: (ONE_STEP, "2026/36/en/latest/sections/LMS1574007/"),
 }
 
-INCOME_TEST_ORDER = (
-    "Social Security (Definitions of Income Test 1, Income Test 2, Income Test 3, "
-    "and Income Test 4) Order 2021, clause 3"
-)
+
+def order_reference(year):
+    clauses, page = ORDERS[year]
+    return {
+        "title": f"{ORDER} {year}, {clauses}",
+        "href": f"{LEGISLATION}/{page}",
+    }
+
+
+INCOME_TEST_ORDER = {
+    "title": (
+        "Social Security (Definitions of Income Test 1, Income Test 2, Income Test "
+        "3, and Income Test 4) Order 2021, clause 3"
+    ),
+    "href": f"{LEGISLATION}/2021/16/en/latest/",
+}
 # Thresholds and reductions per dollar of weekly income, from 1 April 2021.
 INCOME_TEST_SCALES = {
     "income_test_1": ("Income Test 1", "DLM6784552", [(0, 0), (160, 0.3), (250, 0.7)]),
@@ -73,10 +95,6 @@ INCOME_TEST_SCALES = {
 
 def first_instant(parameter):
     return min(value.instant_str for value in parameter.values_list)
-
-
-def titles(metadata):
-    return [reference["title"] for reference in metadata["reference"]]
 
 
 @pytest.mark.parametrize("name", sorted(WEEKLY_RATES))
@@ -105,7 +123,8 @@ def test_each_rate_cites_its_order(name):
     values = {value.instant_str: value for value in getattr(RATES, name).values_list}
     assert sorted(values) == [f"{year}-04-01" for year in YEARS]
     for year in YEARS:
-        assert titles(values[f"{year}-04-01"].metadata) == [ORDER_TITLES[year]]
+        references = values[f"{year}-04-01"].metadata["reference"]
+        assert references == [order_reference(year)]
 
 
 @pytest.mark.parametrize("name", sorted(INCOME_TEST_SCALES))
@@ -127,7 +146,7 @@ def test_income_test_scale(name):
             assert bracket.rate(instant) == pytest.approx(rate)
         if threshold:
             (value,) = bracket.threshold.values_list
-            assert titles(value.metadata) == [INCOME_TEST_ORDER]
+            assert value.metadata["reference"] == [INCOME_TEST_ORDER]
 
 
 def test_clause_1_formula_starts_1_april_2022():

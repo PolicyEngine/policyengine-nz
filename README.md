@@ -59,7 +59,7 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 - **Best Start**: $73 per week for children under 3 (income-tested after first year)
 
 ### Social Security Benefits (Work and Income)
-- **Jobseeker Support**: $372.55 a week from 1 April 2026 for a single person aged 25 or over without dependent children, before the income test (period `2027` reads the rates for April 2026 to March 2027)
+- **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
 - **New Zealand Superannuation**: Universal pension from age 65
 - **Sole Parent Support**: Support for single parents
 - **Supported Living Payment**: For people with disabilities

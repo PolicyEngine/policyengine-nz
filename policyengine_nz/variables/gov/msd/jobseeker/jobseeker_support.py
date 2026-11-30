@@ -1,6 +1,12 @@
 """Jobseeker Support payment calculation."""
 
+from policyengine_core.variables import QuantityType
+
 from policyengine_nz.model_api import *
+
+# The youngest age in section 25(4). No formula tests entitlement, but a person
+# below this age, such as one whose age is unset and reads as 0, gets nothing.
+MINIMUM_AGE = 16
 
 
 class receiving_jobseeker_support(Variable):
@@ -11,7 +17,8 @@ class receiving_jobseeker_support(Variable):
     documentation = (
         "Whether MSD granted the person Jobseeker Support in their own right, under "
         "section 20 or on the ground of hardship under section 25. The model does "
-        "not test entitlement."
+        "not test entitlement, but pays nothing to a person aged under 16 (the "
+        "youngest age in section 25(4)). An unset age reads as 0."
     )
     reference = [
         "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6783145/",
@@ -50,14 +57,42 @@ class jobseeker_lives_with_parent(Variable):
     documentation = (
         "Whether the person lives in the same home as a parent, guardian or person "
         "acting as a parent, after the exclusions in Schedule 4 Part 1 clause 8. For "
-        "a single beneficiary under 20 without a dependent child, it selects the "
-        "clause 1(a) rate. Clause 1(a) sets no child condition, and clause 1(f) "
-        "covers only 'any other' single beneficiary with dependent children. Like "
-        "rulespec-nz, though, the formula gives a single beneficiary with a "
-        "dependent child the clause 1(e) or 1(f) rate at any age, since the model "
-        "holds no youngest-child age to separate clause 1(e) from 1(f). The model "
+        "a single beneficiary under 20, it selects the "
+        "clause 1(a) rate, with or without a dependent child under 14: clause 1(a) "
+        "sets no child condition, and clause 1(f) covers only 'any other' single "
+        "beneficiary with dependent children. Clause 1(e) covers 'any single "
+        "beneficiary' whose youngest dependent child is at least 14, so the model "
+        "applies it before clause 1(a). The model "
         "treats clause 1(a)(ii), a benefit that commenced on or after 1 July 1998, "
         "as met: anyone under 20 on or after 1 April 2022 was born after that date."
+    )
+    reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
+
+
+class JobseekerDependentChildStatus(Enum):
+    AUTOMATIC = "Set by the members in the child role of the benefit unit"
+    NONE = "No dependent child"
+    YOUNGEST_UNDER_14 = "Youngest dependent child aged under 14"
+    YOUNGEST_14_OR_OVER = "Youngest dependent child aged 14 or over"
+
+
+class jobseeker_dependent_child_status(Variable):
+    value_type = Enum
+    possible_values = JobseekerDependentChildStatus
+    default_value = JobseekerDependentChildStatus.AUTOMATIC
+    entity = Person
+    definition_period = YEAR
+    label = "Dependent child status for Jobseeker Support"
+    documentation = (
+        "Whether the beneficiary or their partner has a dependent child, as "
+        "Schedule 2 defines it and Schedule 4 Part 1 clause 7 narrows it, and "
+        "whether the youngest is at least 14 (clause 1(e)). AUTOMATIC, the default, "
+        "counts the members in the child role of an adult's benefit unit aged under "
+        "18, where an unset age reads as 0. Set another value where the definition "
+        "differs, for example for a child who attracts an orphan's benefit or an "
+        "unsupported child's benefit, or a financially independent 16 or 17 year "
+        "old. A value set for one person changes no one else's. For a couple, a "
+        "dependent child of either partner counts."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 
@@ -67,37 +102,66 @@ class jobseeker_has_dependent_child(Variable):
     entity = Person
     definition_period = YEAR
     label = "Beneficiary or partner has a dependent child for Jobseeker Support"
-    documentation = (
-        "Whether the beneficiary or their partner has a dependent child, as "
-        "Schedule 2 defines it and Schedule 4 Part 1 clause 7 narrows it. By "
-        "default, whether the person is an adult in a benefit unit with a member "
-        "in the child role aged under 18. Set it where the definition differs, for "
-        "example for a child who attracts an orphan's benefit or an unsupported "
-        "child's benefit, or a financially independent 16 or 17 year old. If you "
-        "set it for anyone, set it for every adult: policyengine-core takes it as "
-        "false for each person left unset."
-    )
+    documentation = "Set jobseeker_dependent_child_status to change this result."
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 
     def formula(person, period, parameters):
         children = person.benefit_unit.sum(
             person("is_child", period), role=BenefitUnit.CHILD
         )
-        return person.has_role(BenefitUnit.ADULT) & (children > 0)
+        status = person("jobseeker_dependent_child_status", period)
+        return where(
+            status == JobseekerDependentChildStatus.AUTOMATIC,
+            person.has_role(BenefitUnit.ADULT) & (children > 0),
+            status != JobseekerDependentChildStatus.NONE,
+        )
 
 
-class jobseeker_partner_has_own_benefit(Variable):
+class jobseeker_youngest_child_14_or_over(Variable):
     value_type = bool
     entity = Person
     definition_period = YEAR
-    label = "Partner has a benefit in their own right"
+    label = "Youngest dependent child is at least 14 for Jobseeker Support"
+    documentation = "Set jobseeker_dependent_child_status to change this result."
+    reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
+
+    def formula(person, period, parameters):
+        under_14 = person.benefit_unit.sum(
+            person("age", period) < 14, role=BenefitUnit.CHILD
+        )
+        status = person("jobseeker_dependent_child_status", period)
+        return where(
+            status == JobseekerDependentChildStatus.AUTOMATIC,
+            person("jobseeker_has_dependent_child", period) & (under_14 == 0),
+            status == JobseekerDependentChildStatus.YOUNGEST_14_OR_OVER,
+        )
+
+
+class jobseeker_partner_has_main_benefit(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Partner has a main benefit in their own right"
     documentation = (
-        "Whether the person's partner has, in their own right, a main "
-        "benefit, NZ Superannuation or a veteran's pension (Schedule 4 Part 1 "
-        "clauses 1(g) and 1(h)). Set it for a partner outside the benefit unit or on "
-        "a benefit the model does not compute. A partner in the same two-adult "
-        "benefit unit who receives Jobseeker Support or NZ Superannuation counts "
-        "without it."
+        "Whether the person's partner has a main benefit in their own right "
+        "(Schedule 4 Part 1 clause 1(g)). Set it for a partner outside the benefit "
+        "unit or on a benefit the model does not compute. A partner linked in the "
+        "same benefit unit who receives Jobseeker Support counts without it."
+    )
+    reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
+
+
+class jobseeker_partner_has_super_or_veterans_pension(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Partner has NZ Superannuation or a veteran's pension in their own right"
+    documentation = (
+        "Whether the person's partner has NZ Superannuation or a veteran's pension "
+        "in their own right (Schedule 4 Part 1 clause 1(h)). Set it for a partner "
+        "outside the benefit unit or on a veteran's pension. A partner linked in "
+        "the same benefit unit who receives NZ Superannuation (receiving_nz_super "
+        "at or above its age threshold) counts without it, whatever the amount."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 
@@ -119,13 +183,17 @@ class jobseeker_weekly_assessable_income(Variable):
     value_type = float
     entity = BenefitUnit
     definition_period = YEAR
+    quantity_type = QuantityType.STOCK
     label = "Weekly income for the Jobseeker Support income tests"
     documentation = (
         "A weekly amount, although the period is a year: the total weekly income of "
         "the beneficiary and any partner, as Income Tests 1, 3 and 4 in Schedule 2 "
-        "count it, after any clause 5 childcare disregard. The model does not "
+        "count it, after any clause 5 childcare disregard. It is a stock, so a "
+        "month reads the same weekly amount. The formula drops cents before the "
+        "income test, as Work and Income's worked example does. The model does not "
         "compute it, and it defaults to 0, so the formula deducts nothing under the "
-        "income tests unless a caller sets it."
+        "income tests unless a caller sets it. A missing (NaN) amount gives no "
+        "payment."
     )
     unit = NZD
     reference = [
@@ -142,12 +210,16 @@ class jobseeker_support(Variable):
     label = "Jobseeker Support"
     documentation = (
         "52 times the weekly Jobseeker Support MSD pays the person, at the rates in "
-        "force on the first day of the period: for a calendar year Y, the rates "
-        "from 1 April of Y - 1, without the increase on 1 April of Y. Under "
-        "regulation 191(2) of the Social Security Regulations 2018, MSD pays a "
+        "force on the period's start date. A bare year N starts on 1 January N and "
+        "stands for the tax year ending on 31 March N, so it reads the rates from 1 "
+        "April N - 1. The amount is net cash: MSD pays the income tax on an "
+        "instalment to Inland Revenue on top of it (section 350), and that tax "
+        "counts as the person's income (section 351). Under regulation 191(2) of "
+        "the Social Security Regulations 2018, MSD pays a "
         "clause 1(j) couple rate half to the beneficiary and half to the partner: "
-        "in a benefit unit of two partners each gets half, and a beneficiary whose "
-        "partner is not in the benefit unit gets half. The model pays a clause 1(g) "
+        "in a benefit unit of two partners in one household each gets half, and a "
+        "beneficiary whose partner is not linked gets half. Each share counts as "
+        "that person's income (regulation 191(4)). The model pays a clause 1(g) "
         "or 1(h) rate wholly to its recipient, so a partner on NZ Superannuation "
         "gets no Jobseeker Support. Not modelled: entitlement, "
         "the clause 2 housekeeper amount, the clause 3 special rate, the half rates "
@@ -193,84 +265,118 @@ class jobseeker_support(Variable):
         return where(receiving_jobseeker, annual_amount, 0)
 
     def formula_2022_04_01(person, period, parameters):
-        receiving = person("receiving_jobseeker_support", period)
         age = person("age", period)
+        receiving = person("receiving_jobseeker_support", period) & (age >= MINIMUM_AGE)
         sole_parent = person("is_sole_parent", period)
         partnered = person("has_partner", period) & ~sole_parent
 
-        # Link partners only in a benefit unit of exactly two partnered adults.
+        # Link partners only in a benefit unit of exactly two adults, both
+        # partnered and in one household. Sums over a role keep a place for a
+        # benefit unit without members.
         unit = person.benefit_unit
-        couple_unit = (unit.nb_persons(BenefitUnit.ADULT) == 2) & (
-            unit.sum(partnered, role=BenefitUnit.ADULT) == 2
+        adult = person.has_role(BenefitUnit.ADULT)
+        household = person.household.members_entity_id
+
+        def partner_sum(values):
+            return unit.sum(values, role=BenefitUnit.ADULT) - values
+
+        with_partner = (
+            adult
+            & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
+            & (unit.sum(partnered, role=BenefitUnit.ADULT) == 2)
+            & (partner_sum(household) == household)
         )
-        with_partner = person.has_role(BenefitUnit.ADULT) & couple_unit
 
         own_child = person("jobseeker_has_dependent_child", period)
-        has_child = sole_parent | where(
-            with_partner, unit.any(own_child, role=BenefitUnit.ADULT), own_child
-        )
-        own_right = receiving | (person("nz_superannuation", period) > 0)
-        partner_own_right = with_partner & (
-            unit.sum(own_right, role=BenefitUnit.ADULT) - own_right > 0
-        )
-        separate_benefits = partnered & (
-            partner_own_right | person("jobseeker_partner_has_own_benefit", period)
-        )
-        single_parent = ~partnered & has_child
-        childless_single = ~partnered & ~has_child
-        young_single = childless_single & (age < 25)
-        young_at_home = (
-            young_single & (age < 20) & person("jobseeker_lives_with_parent", period)
-        )
-        protected_rate = (
-            childless_single & (age >= 25) & person("jobseeker_2013_transfer", period)
+        has_child = (
+            sole_parent | own_child | (with_partner & (partner_sum(own_child) > 0))
         )
 
-        jobseeker = parameters(period).gov.msd.jobseeker
-        rates = jobseeker.payment_rates.rates
-        weekly_rate = select(
-            [
-                separate_benefits,
-                partnered,
-                single_parent,
-                young_at_home,
-                young_single,
-                protected_rate,
-                childless_single & (age >= 25),
-            ],
-            [
+        # A partner's own grant is a fact about the award, whatever the amount.
+        msd = parameters(period).gov.msd
+        super_age = msd.superannuation.payment_rates.eligibility.age_threshold
+        receiving_super = person("receiving_nz_super", period) & (age >= super_age)
+        partner_on_benefit = (with_partner & (partner_sum(receiving) > 0)) | person(
+            "jobseeker_partner_has_main_benefit", period
+        )
+        partner_on_super = (with_partner & (partner_sum(receiving_super) > 0)) | person(
+            "jobseeker_partner_has_super_or_veterans_pension", period
+        )
+        own_benefit_couple = partnered & (partner_on_benefit | partner_on_super)
+
+        # Each condition below applies where none above it does. Clause 1(e)
+        # covers any single beneficiary whose youngest dependent child is at
+        # least 14, clause 1(a) sets no child condition, and clause 1(f) covers
+        # any other single beneficiary with dependent children.
+        rates = msd.jobseeker.payment_rates.rates
+        tests = msd.jobseeker.income_test
+        # The income tests count whole dollars.
+        income = np.floor(unit("jobseeker_weekly_assessable_income", period))
+        test_1 = tests.income_test_1.calc(income)
+        test_3 = tests.income_test_3.calc(income)
+        test_4 = tests.income_test_4.calc(income)
+        clauses = [
+            # 1(g) and 1(h)
+            (
+                partnered & partner_on_benefit,
                 where(
                     has_child, rates.partnered_with_children, rates.couple_one_eligible
                 ),
+                test_4,
+            ),
+            (
+                partnered & partner_on_super,
+                where(
+                    has_child,
+                    rates.partner_on_super_with_children,
+                    rates.partner_on_super,
+                ),
+                test_4,
+            ),
+            # 1(j)
+            (
+                partnered,
                 where(
                     has_child, rates.couple_with_children, rates.couple_both_eligible
                 ),
-                rates.sole_parent,
+                test_3,
+            ),
+            # 1(e)
+            (
+                has_child & person("jobseeker_youngest_child_14_or_over", period),
+                rates.single_youngest_child_14_or_over,
+                test_1,
+            ),
+            # 1(a)
+            (
+                (age < 20) & person("jobseeker_lives_with_parent", period),
                 rates.single_under_20_living_with_parent,
-                rates.single_18_24,
+                test_3,
+            ),
+            # 1(f), which shares no one with 1(b) to 1(d)
+            (has_child, rates.sole_parent, test_1),
+            # 1(b)
+            (age < 25, rates.single_18_24, test_3),
+            # 1(c)
+            (
+                person("jobseeker_2013_transfer", period),
                 rates.single_2013_transfer,
-                rates.single_25_plus,
-            ],
-            default=0,
+                test_1,
+            ),
+        ]
+        conditions = [condition for condition, _, _ in clauses]
+        # The rest fall under 1(d).
+        weekly_rate = select(
+            conditions, [rate for _, rate, _ in clauses], default=rates.single_25_plus
         )
-
-        income = unit("jobseeker_weekly_assessable_income", period)
-        tests = jobseeker.income_test
-        reduction = select(
-            [single_parent | protected_rate, separate_benefits],
-            [tests.income_test_1.calc(income), tests.income_test_4.calc(income)],
-            default=tests.income_test_3.calc(income),
-        )
-        grant = where(receiving, max_(0, weekly_rate - reduction), 0)
+        reduction = select(conditions, [test for _, _, test in clauses], default=test_3)
+        # fmax pays nothing where the income is missing (NaN).
+        grant = where(receiving, np.fmax(0, weekly_rate - reduction), 0)
 
         # Under regulation 191(2), MSD pays a clause 1(j) couple rate half to the
         # beneficiary and half to the partner. The model pays a clause 1(g) or 1(h)
         # rate wholly to its recipient.
-        partner_share = where(partnered & ~separate_benefits, grant / 2, 0)
-        from_partner = where(
-            with_partner,
-            unit.sum(partner_share, role=BenefitUnit.ADULT) - partner_share,
-            0,
-        )
+        partner_share = where(partnered & ~own_benefit_couple, grant / 2, 0)
+        from_partner = where(with_partner, partner_sum(partner_share), 0)
         weekly_payment = grant - partner_share + from_partner
         return weekly_payment * WEEKS_IN_YEAR
