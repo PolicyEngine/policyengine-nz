@@ -7,13 +7,14 @@ from policyengine_nz.variables.gov.ird.working_for_families.best_start import (
     best_start_ranges,
 )
 from policyengine_nz.working_for_families import (
+    changes,
     child_counts,
     daily_abatement,
     daily_family_tax_credit,
     daily_values,
     entitlement_periods,
     first_days,
-    in_work_children,
+    in_work_amount,
     net_credits,
     tax_year_days,
     weekly_amounts,
@@ -51,7 +52,6 @@ def daily_credits(family, period, parameters):
         daily_values(rates.subsequent_child, days),
     )
     iwtc = weekly_amounts(
-        iwtc_children >= 1,
         iwtc_children,
         daily_values(in_work.base_rate, days),
         daily_values(in_work.additional_child_rate, days),
@@ -70,24 +70,32 @@ def credits_after_abatement(family, period, parameters):
     ftc, iwtc, abatement, ftc_children, iwtc_children = daily_credits(
         family, period, parameters
     )
+    days = tax_year_days(period)
+    p = parameters.gov.ird.working_for_families
+    base = daily_values(p.in_work_tax_credit.rates.base_rate, days)
+    additional = daily_values(p.in_work_tax_credit.rates.additional_child_rate, days)
+    best_start_rate = daily_values(p.best_start.rates.annual_rate, days)
+    best_start = sum(best_start_children(family, period, parameters))
+    exempt_days, abatable_days = best_start_ranges(family, period, parameters)
+
     members = family.members
     start = members("wff_child_start_day", period)
     end = members("wff_child_end_day", period)
     care_payment = members("wff_care_payment_child", period)
-    exempt_days, abatable_days = best_start_ranges(family, period, parameters)
-    child_starts = np.zeros(ftc.shape, dtype=bool)
-    for first, stop in (
-        (start, where(care_payment, start, end)),
-        (exempt_days[0], abatable_days[1]),
-    ):
-        child_starts |= first_days(
-            family.members_entity_id, family.count, first, stop, ftc.shape[1]
+
+    def starting(first, stop):
+        return first_days(
+            family.members_entity_id, family.count, first, stop, len(days)
         )
+
     starts = entitlement_periods(
-        child_starts,
-        ftc_children,
-        in_work_children(iwtc_children),
-        sum(best_start_children(family, period, parameters)),
+        starting(start, where(care_payment, start, end)),
+        starting(exempt_days[0], abatable_days[1]) & (best_start_rate != 0),
+        changes(ftc_children, lambda count: count),
+        changes(iwtc_children, lambda count: count >= 1),
+        changes(iwtc_children, lambda count: in_work_amount(count, base, additional)),
+        changes(best_start, lambda count: count >= 1),
+        changes(best_start, lambda count: count * best_start_rate),
     )
     return net_credits(starts, ftc, iwtc, abatement)
 
@@ -130,10 +138,15 @@ class family_credit_abatement(Variable):
         "starts or stops qualifying for Best Start, such as on their third "
         "birthday (sections MC 8 and MC 11; section MC 1(2) makes Best Start "
         "part of the WFF tax credit, whose composition section MC 8(1)(e) "
-        "keeps fixed in a period). Family income covers the whole year: the "
-        "model assumes one relationship status for the year, and income that "
-        "comes evenly through it, even for a family that qualifies for part of "
-        "the year. Protected months (section MD 14) are not modelled."
+        "keeps fixed in a period). A change in the In-Work Tax Credit or Best "
+        "Start children that changes neither a credit's amount nor whether the "
+        "family qualifies for it starts no period, as under a reform that sets "
+        "amount B to zero. Income over the threshold is rounded to the nearest cent "
+        "before its complete dollars are counted. Family income covers the "
+        "whole year: the model assumes one relationship status for the year, "
+        "and income that comes evenly through it, even for a family that "
+        "qualifies for part of the year. Protected months (section MD 14) are "
+        "not modelled."
     )
     reference = (
         ACT + "DLM1518553.html",

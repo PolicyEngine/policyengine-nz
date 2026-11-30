@@ -10,14 +10,16 @@ January N therefore changes the last 90 days of tax year N (91 in a leap year).
 The section MB 11 child income exemption and the Best Start age limit are read
 on 1 April, and the Best Start birth-date rules at each child's birth date.
 
+Amounts are dollars and cents. The complete dollars over a threshold are counted
+after the excess is rounded to the nearest cent, so a reform that sets a
+threshold or the exemption to a part of a cent can move the count by one dollar.
+
 This module needs only numpy, so its functions take arrays and populations
 rather than model variables.
 """
 
-import math
 import re
 from datetime import date
-from decimal import Decimal
 
 import numpy as np
 
@@ -34,6 +36,8 @@ SIXTEEN_YEARS = 16 * 12
 EIGHTEEN_YEARS = 18 * 12
 ONE_YEAR = 12
 ISO_DATE = re.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# Below 2**46 dollars, 64 bits hold every amount in cents exactly.
+CENT_LIMIT = 2.0**46
 
 
 def tax_year(period):
@@ -104,10 +108,11 @@ def iso_dates(given, name):
     the calendar does not have.
     """
     # An array of fixed-width text would drop the null characters that end a value.
-    values = [str(value) for value in np.ravel(given)]
+    given = np.asarray(given, dtype=object)
+    values = [str(value) for value in given.ravel()]
     read = {value: _iso_date(value, name) for value in dict.fromkeys(values)}
     dates = np.array([read[value] for value in values], "datetime64[D]")
-    return dates.reshape(np.shape(given))
+    return dates.reshape(given.shape)
 
 
 def _iso_date(text, name):
@@ -231,20 +236,14 @@ def segments(*daily):
 def complete_dollars(income, threshold):
     """Return the complete dollars of income over the threshold.
 
-    Income is rounded to cents first, since a stored amount such as 44,901.20
-    is not exact in binary. The threshold is never rounded down, so a threshold
-    with a part of a cent adds no dollar that the income does not complete.
+    The excess is rounded to the nearest cent first, since a stored amount such
+    as 44,901.20 is not exact in binary. An excess of 2**46 dollars or more
+    holds no cents in 64 bits, so it is not rounded.
     """
-    income_cents = np.round(np.asarray(income, dtype=float) * 100)
-    excess = np.maximum(income_cents - _whole_cents(threshold), 0)
-    return np.floor(excess / 100)
-
-
-def _whole_cents(threshold):
-    """Return a threshold in cents, with any part of a cent rounded up."""
-    if not np.isfinite(threshold):
-        return threshold
-    return float(math.ceil(Decimal(str(float(threshold))) * 100))
+    excess = np.maximum(np.asarray(income, dtype=float) - threshold, 0)
+    small = excess < CENT_LIMIT
+    rounded = np.round(np.where(small, excess, 0), 2)
+    return np.floor(np.where(small, rounded, excess))
 
 
 def cents(amount):
@@ -252,27 +251,37 @@ def cents(amount):
     return np.round(np.asarray(amount, dtype=float), 2)
 
 
-def entitlement_periods(child_starts, *children_by_credit):
+def entitlement_periods(*starts):
     """Mark each family's first day and each day on which a new period starts.
 
     Section MC 8 requires each entitlement period to have one set of dependent
     children and one composition of the WFF tax credit, which section MC 1(2)
     makes up from the Family Tax Credit, the In-Work Tax Credit and Best Start
-    among others. So a period starts when the number of children that sets any
-    of the credits changes. A child who starts as another stops can leave the
-    numbers unchanged, so the first day of each child who counts for the Family
-    Tax Credit or Best Start starts a period too.
+    among others. So a period starts when the children who count for the Family
+    Tax Credit change, when the family starts or stops qualifying for one of the
+    other two credits, and when a change of children changes the amount of one
+    of them. A child who starts as another stops can leave the numbers
+    unchanged, so the first day of each child who counts for the Family Tax
+    Credit, or for a Best Start amount above zero, starts a period too.
     """
-    starts = child_starts.copy()
-    starts[:, 0] = True
-    for counts in children_by_credit:
-        starts[:, 1:] |= counts[:, 1:] != counts[:, :-1]
-    return starts
+    marks = np.logical_or.reduce(starts)
+    marks[:, 0] = True
+    return marks
 
 
-def in_work_children(counts):
-    """Section MD 10(3)(c): the number of children, or 3 if there are fewer."""
-    return np.where(counts >= 1, np.maximum(counts, IWTC_MINIMUM_CHILDREN), 0)
+def changes(counts, amount):
+    """Mark each day whose count sets another amount than the day before's count.
+
+    Both counts take the day's own rates, so a rate that changes marks no day.
+    """
+    before = np.concatenate([counts[:, :1], counts[:, :-1]], axis=1)
+    return amount(counts) != amount(before)
+
+
+def in_work_amount(counts, base, additional):
+    """Section MD 10(3): amount A plus amount B for each child over 3, by day."""
+    extra = np.maximum(counts - IWTC_MINIMUM_CHILDREN, 0)
+    return np.where(counts >= 1, base + additional * extra, 0)
 
 
 def first_days(family_index, n_families, start, end, n_days):
@@ -283,7 +292,7 @@ def first_days(family_index, n_families, start, end, n_days):
     return first
 
 
-def weekly_amounts(entitled, counts, base, additional):
+def weekly_amounts(counts, base, additional):
     """Section MD 10: amount A plus amount B per child over 3, by whole week.
 
     Section MD 10(3)(d) counts whole weeks over each unbroken run of
@@ -292,14 +301,15 @@ def weekly_amounts(entitled, counts, base, additional):
     on that day. No source sets how a week that straddles a rate change or two
     entitlement periods is paid, so this is a modelling choice.
     """
+    entitled = counts >= 1
     n_days = entitled.shape[1]
     day = np.arange(n_days)
     begins = entitled.copy()
     begins[:, 1:] &= ~entitled[:, :-1]
     run_start = np.maximum.accumulate(np.where(begins, day, 0), axis=1)
     last_day_of_week = entitled & ((day - run_start) % 7 == 6)
-    extra = in_work_children(counts) - IWTC_MINIMUM_CHILDREN
-    return np.where(last_day_of_week, base + additional * extra, 0) / WEEKS_DIVISOR
+    amount = in_work_amount(counts, base, additional)
+    return np.where(last_day_of_week, amount, 0) / WEEKS_DIVISOR
 
 
 def daily_family_tax_credit(counts, eldest, subsequent):

@@ -12,8 +12,9 @@ from policyengine_core.simulations import Simulation
 
 from policyengine_nz import NewZealandTaxBenefitSystem
 from policyengine_nz.working_for_families import (
+    changes,
     complete_dollars,
-    in_work_children,
+    in_work_amount,
     iso_dates,
     net_credits,
     weekly_amounts,
@@ -250,9 +251,91 @@ def test_credits_before_abatement_need_no_best_start_rule():
     assert amounts == _close(7_921, 7_670, 12_402.5)
 
 
-def test_in_work_children_are_at_least_three():
+def test_a_fourth_care_payment_child_starts_no_period_without_a_supplement():
+    # With amount B at zero, a fourth child changes no credit's amount.
+    path = "in_work_tax_credit.rates.additional_child_rate"
+    system = _reformed(path, "2026-04-01", 0)
+    worker = {"age": 35, "employment_income": 90_000}
+    paid = {**CHILD, "wff_care_payment_child": True}
+    eighteen = {**paid, "age": 18, "child_birth_date": "2008-04-02"}
+    amounts = _amounts(system, [worker], [CHILD, paid, paid, eighteen])
+    assert amounts == _close(0, 7_670 - 4_481.5, 0)
+
+
+PAID = {"wff_care_payment_child": True}
+
+
+@pytest.mark.parametrize(
+    "children",
+    [
+        # A third birthday on 2 April leaves one Best Start child.
+        [{"age": 3, "child_birth_date": "2023-04-02", **PAID}, {**TODDLER, **PAID}],
+        # One stops and one is born on 2 April.
+        [
+            {**TODDLER, **PAID, "wff_child_last_day": "2026-04-01"},
+            {"age": 0, "child_birth_date": "2026-04-02", **PAID},
+        ],
+    ],
+)
+def test_best_start_children_start_no_period_at_a_zero_amount(children):
+    system = _reformed("best_start.rates.annual_rate", "2026-04-01", 0)
+    worker = {"age": 35, "employment_income": 90_000}
+    amounts = _amounts(system, [worker], [CHILD, *children])
+    assert amounts == _close(0, 7_670 - 4_481.5, 0)
+
+
+def test_best_start_stopping_starts_a_period_at_a_zero_amount():
+    # The only Best Start child turns 3 on 2 April.
+    system = _reformed("best_start.rates.annual_rate", "2026-04-01", 0)
+    worker = {"age": 35, "employment_income": 90_000}
+    three = {"age": 3, "child_birth_date": "2023-04-02", **PAID}
+    amounts = _amounts(system, [worker], [CHILD, three])
+    assert amounts == _close(0, 7_670 - 4_481.5 * 364 / 365, 0)
+
+
+def test_the_in_work_tax_credit_starting_starts_a_period_at_a_zero_amount():
+    # $90,000 abates 12,402.50 for the 183 days before 1 October and 0 after.
+    system = _reformed("in_work_tax_credit.rates.base_rate", "2026-04-01", 0)
+    credits = system.parameters.gov.ird.working_for_families
+    credits.in_work_tax_credit.rates.additional_child_rate.update(
+        start="2026-04-01", value=0
+    )
+    thresholds = credits.family_tax_credit_income_test.thresholds
+    thresholds.full_payment_threshold.update(start="2026-10-01", value=90_000)
+    worker = {"age": 35, "employment_income": 90_000}
+    dates = {"in_work_tax_credit_first_day": "2026-10-01"}
+    amounts = _amounts(system, [worker], [CHILD], dates)
+    assert amounts == _close(7_921 * 182 / 365, 0, 0)
+
+
+def test_a_dependent_child_stopping_starts_a_period_at_any_amount():
+    # Section MC 8(1)(d): with a zero amount for other children, an 18th birthday
+    # on 2 April changes no credit's amount, and still ends the first period.
+    path = "family_tax_credit_rates.rates.subsequent_child"
+    system = _reformed(path, "2026-04-01", 0)
+    worker = {"age": 35, "employment_income": 90_000}
+    eighteen = {"age": 18, "child_birth_date": "2008-04-02"}
+    amounts = _amounts(system, [worker], [CHILD, eighteen])
+    assert amounts == _close(0, 7_670 - 4_481.5 * 364 / 365, 0)
+
+
+def test_only_a_count_marks_a_change_of_amount():
+    counts = np.array([[1, 1, 4, 4, 0, 0, 1], [3, 4, 5, 2, 2, 2, 2]])
+    base, additional = np.arange(7) * 10.0, np.array([0, 1, 0, 1, 1, 1, 1])
+    marks = changes(counts, lambda count: in_work_amount(count, base, additional))
+    assert marks.tolist() == [
+        [False, False, False, False, True, False, True],
+        [False, True, False, True, False, False, False],
+    ]
+
+
+def test_the_supplement_counts_children_over_three():
     counts = np.array([0, 1, 2, 3, 4, 5])
-    assert in_work_children(counts).tolist() == [0, 3, 3, 3, 4, 5]
+    expected = [0, 7_670, 7_670, 7_670, 8_450, 9_230]
+    assert in_work_amount(counts, 7_670, 780).tolist() == expected
+    with np.errstate(all="raise"):
+        amounts = in_work_amount(np.array([0, 1, 3]), 7_670, 1e308)
+    assert amounts.tolist() == [0, 7_670, 7_670]
 
 
 def test_net_credits_floor_each_period():
@@ -317,9 +400,7 @@ def test_a_partial_week_and_each_weeks_last_day_count():
     expected = np.zeros((1, 21))
     expected[0, 6] = 6 + 10 * 2  # five children on the week's last day
     expected[0, 20] = 20 + 10 * 2
-    assert weekly_amounts(entitled, counts, base, additional).tolist() == (
-        expected.tolist()
-    )
+    assert weekly_amounts(counts, base, additional).tolist() == expected.tolist()
 
 
 def test_weeks_restart_in_each_run():
@@ -327,7 +408,7 @@ def test_weeks_restart_in_each_run():
     entitled = np.array([[True] * 13 + [False] * 2 + [True] * 6])
     counts = np.where(entitled, 1, 0)
     base, additional = np.full(21, 52.0), np.zeros(21)
-    weeks = weekly_amounts(entitled, counts, base, additional)
+    weeks = weekly_amounts(counts, base, additional)
     assert np.flatnonzero(weeks[0]).tolist() == [6]
 
 
@@ -653,7 +734,8 @@ def test_a_larger_source_can_move_one_complete_dollar(system):
 
 
 def test_larger_sources_can_move_several_complete_dollars(system):
-    # Exact income is $44,901, and 32 bits store the first source $3 too high.
+    # Exact income is $44,901, and 32 bits store the two sources $1 and $2 too
+    # high.
     parent = {
         "age": 35,
         "self_employment_income": -33_509_537,
@@ -714,6 +796,9 @@ def test_a_dollar_on_a_larger_income_can_add_two_complete_dollars(system):
         ("family_credit_abatement", "starts or stops qualifying for Best Start"),
         ("family_credit_abatement", "section MD 10(3)(c) takes at least three"),
         ("family_credit_abatement", "income that comes evenly through it"),
+        ("family_credit_abatement", "changes neither a credit's amount nor"),
+        ("family_credit_abatement", "rounded to the nearest cent before its"),
+        ("best_start", "rounded to the nearest cent before its complete dollars"),
     ],
 )
 def test_documentation_states_each_limit(system, name, phrase):
@@ -836,18 +921,17 @@ def test_best_start_adds_a_childs_income_in_cents(threshold, dollars):
     assert amounts[1] == pytest.approx(4_041 - 0.21 * dollars, abs=0.001)
 
 
-# Just over $44,900 and $79,000, by 1/256 of a dollar, and by one whole cent.
-@pytest.mark.parametrize("over", [0.00390625, 0.01])
+@pytest.mark.parametrize("over", [0.01, 0.5, 0.99])
 def test_a_threshold_with_cents_completes_dollars_above_it(over):
     path = "family_tax_credit_income_test.thresholds.full_payment_threshold"
     system = _reformed(path, "2026-04-01", 44_900 + over)
     best_start = system.parameters.gov.ird.working_for_families.best_start
     best_start.income_test.threshold.update(start="2026-04-01", value=79_000 + over)
     for income, name, expected in (
-        (44_901, "family_credit_abatement", 0),
-        (44_901.01, "family_credit_abatement", 0.275),
-        (79_001, BEST_START, 4_041),
-        (79_001.01, BEST_START, 4_040.79),
+        (44_900.99 + over, "family_credit_abatement", 0),
+        (44_901 + over, "family_credit_abatement", 0.275),
+        (79_000.99 + over, BEST_START, 4_041),
+        (79_001 + over, BEST_START, 4_040.79),
     ):
         worker = {"age": 35, "employment_income": income}
         amounts = _amounts(system, [worker], [TODDLER], names=[name])
@@ -863,12 +947,23 @@ def test_complete_dollars_are_counted_in_cents():
     # value falls short of it.
     for values in (np.array([44_901.2]), np.array([44_901.2], dtype=np.float32)):
         assert complete_dollars(values, np.float64(44_900.2)).tolist() == [1]
-    # 44,901 is short of a complete dollar over 44,900.001, and 44,901.01 is not.
+    # The excess rounds to the nearest cent: 0.996 to 1.00, and 0.994 to 0.99.
     income = np.array([44_900.99, 44_901, 44_901.01])
-    assert complete_dollars(income, 44_900.001).tolist() == [0, 0, 1]
+    assert complete_dollars(income, 44_900.004).tolist() == [0, 1, 1]
+    assert complete_dollars(income, 44_900.006).tolist() == [0, 0, 1]
     assert complete_dollars(income, np.inf).tolist() == [0, 0, 0]
-    # In 32 bits, 26,214,499 cents would round up to the next dollar.
+    # In 32 bits, an excess of 217,244.99 would round up to the next dollar.
     assert complete_dollars(np.array([262_144.99]), 44_900).tolist() == [217_244]
+    # A large excess keeps each whole dollar, and an income below counts none.
+    income = np.array([16_777_215, 16_777_216, -1e30], dtype=np.float32)
+    assert complete_dollars(income, 16_777_214).tolist() == [1, 2, 0]
+    # 10,781,377.54 - 7,471,448.54 falls just short of 3,309,929 in 64 bits.
+    income = np.array([10_781_377.54])
+    assert complete_dollars(income, 7_471_448.54).tolist() == [3_309_929]
+    # No overflow at a finite threshold however large.
+    with np.errstate(all="raise"):
+        assert complete_dollars(np.array([44_901.0]), 1e307).tolist() == [0]
+        assert complete_dollars(np.array([1.0]), -1e307).tolist() == [1e307]
 
 
 def test_a_complete_dollar_over_each_whole_cent_counts():
@@ -1030,7 +1125,15 @@ def test_iso_dates_reads_each_person_in_order():
         assert dates.astype(str).tolist() == expected
     assert iso_dates(np.array([], dtype=object), "child_birth_date").size == 0
     grid = np.array([["2026-05-01", ""], ["", "2024-02-29"]], dtype=object)
-    assert iso_dates(grid, "child_birth_date").shape == (2, 2)
+    expected = [["2026-05-01", "NaT"], ["NaT", "2024-02-29"]]
+    assert iso_dates(grid, "child_birth_date").astype(str).tolist() == expected
+
+
+@pytest.mark.parametrize("value", ["2026-05-01\0", "\0"])
+def test_iso_dates_keeps_a_null_character_at_the_end(value):
+    for given in (value, [value], ["2026-05-01", value], np.array(value, object)):
+        with pytest.raises(ValueError, match="child_birth_date must be empty or"):
+            iso_dates(given, "child_birth_date")
 
 
 @pytest.mark.parametrize("status", [{}, {"wff_veterans_payment": True}])
