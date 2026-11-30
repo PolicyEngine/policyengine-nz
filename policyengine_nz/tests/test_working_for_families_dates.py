@@ -6,6 +6,7 @@ a tax year.
 """
 
 from functools import reduce
+from pathlib import Path
 
 import pytest
 from policyengine_core.periods import period as make_period
@@ -281,6 +282,18 @@ SOURCES = {
         ("2021-04-01", in_force_2021("MB 11(2)", "DLM3661995", REMEDIAL_2011)),
     ],
 }
+
+
+PARAMETERS = Path(__file__).resolve().parents[1] / "parameters"
+
+
+@pytest.mark.parametrize(
+    "path", sorted(PARAMETERS.rglob("*.yaml")), ids=lambda path: path.name
+)
+def test_each_parameter_file_is_ascii(path):
+    # Core opens parameter files in the platform's encoding, which on Windows
+    # is not UTF-8, so other characters are written as YAML escapes.
+    path.read_bytes().decode("ascii")
 
 
 @pytest.mark.parametrize("path", SOURCES)

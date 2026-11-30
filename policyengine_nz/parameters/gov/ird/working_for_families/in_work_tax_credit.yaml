@@ -1,9 +1,9 @@
-description: Annual In-Work Tax Credit amounts under Income Tax Act 2007 section MD 10; the credit is (amount A + amount B × (children − 3)) × whole weeks ÷ 52, with children at least 3; values start with the 2021–22 tax year
+description: "Annual In-Work Tax Credit amounts under Income Tax Act 2007 section MD 10; the credit is (amount A + amount B \u00d7 (children \u2212 3)) \u00d7 whole weeks \u00f7 52, with children at least 3; values start with the 2021\u201322 tax year"
 metadata:
   label: In-Work Tax Credit amounts
 rates:
   base_rate:
-    description: Amount A, the annual amount for a family with one to three children, under section MD 10(3)(a); the return to 5,070 on 1 April 2027 applies unless an Order in Council under section 2(43) of the 2026 Act sets an earlier date, which would move that row and split 2026–27 under section MF 4L
+    description: "Amount A, the annual amount for a family with one to three children, under section MD 10(3)(a); the return to 5,070 on 1 April 2027 applies unless an Order in Council under section 2(43) of the 2026 Act sets an earlier date, which would move that row and split 2026\u201327 under section MF 4L"
     metadata:
       unit: currency-NZD
       label: In-Work Tax Credit amount A
@@ -29,13 +29,13 @@ rates:
         value: 7670
         metadata:
           reference:
-            - title: Taxation (Annual Rates for 2025–26, Compliance Simplification, and Remedial Measures) Act 2026, section 105(1)
+            - title: "Taxation (Annual Rates for 2025\u201326, Compliance Simplification, and Remedial Measures) Act 2026, section 105(1)"
               href: https://www.legislation.govt.nz/act/public/2026/8/en/latest/
       2027-04-01:
         value: 5070
         metadata:
           reference:
-            - title: Taxation (Annual Rates for 2025–26, Compliance Simplification, and Remedial Measures) Act 2026, sections 2(43)–(44) and 105(2)
+            - title: "Taxation (Annual Rates for 2025\u201326, Compliance Simplification, and Remedial Measures) Act 2026, sections 2(43)\u2013(44) and 105(2)"
               href: https://www.legislation.govt.nz/act/public/2026/8/en/latest/
   additional_child_rate:
     description: Amount B, the annual amount for each child after the third, under section MD 10(3)(b)

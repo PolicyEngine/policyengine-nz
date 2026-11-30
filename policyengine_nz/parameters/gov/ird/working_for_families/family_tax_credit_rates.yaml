@@ -1,9 +1,9 @@
-description: Annual Family Tax Credit amounts by dependent-child rank under Income Tax Act 2007 section MD 3(4); values start with the 2021–22 tax year, and earlier years are not modelled
+description: "Annual Family Tax Credit amounts by dependent-child rank under Income Tax Act 2007 section MD 3(4); values start with the 2021\u201322 tax year, and earlier years are not modelled"
 metadata:
   label: Family Tax Credit amounts
 rates:
   eldest_child:
-    description: Annual amount for the eldest dependent child for whom the person is a principal caregiver, under section MD 3(4)(a); the credit is this amount × days ÷ 365
+    description: "Annual amount for the eldest dependent child for whom the person is a principal caregiver, under section MD 3(4)(a); the credit is this amount \u00d7 days \u00f7 365"
     metadata:
       unit: currency-NZD
       label: Family Tax Credit eldest dependent child amount
@@ -15,7 +15,7 @@ rates:
         value: 5878
         metadata:
           reference:
-            - title: Income Tax Act 2007, section MD 3(4)(a), as replaced from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 234(1), and in force on 1 April 2021
+            - title: "Income Tax Act 2007, section MD 3(4)(a), as replaced from 1 July 2018 by the Taxation (Annual Rates for 2018\u201319, Modernising Tax Administration, and Remedial Matters) Act 2019, section 234(1), and in force on 1 April 2021"
               href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518515/
       2022-04-01:
         value: 6642
@@ -42,7 +42,7 @@ rates:
             - title: Income Tax (Tax Credit) Order 2025 (SL 2025/260), clause 4
               href: https://www.legislation.govt.nz/regulation/public/2025/0260/latest/whole.html
   subsequent_child:
-    description: Annual amount for each other dependent child for whom the person is a principal caregiver, under section MD 3(4)(b); the credit is this amount × days ÷ 365
+    description: "Annual amount for each other dependent child for whom the person is a principal caregiver, under section MD 3(4)(b); the credit is this amount \u00d7 days \u00f7 365"
     metadata:
       unit: currency-NZD
       label: Family Tax Credit subsequent dependent child amount
@@ -54,7 +54,7 @@ rates:
         value: 4745
         metadata:
           reference:
-            - title: Income Tax Act 2007, section MD 3(4)(b), as replaced from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 234(1), and in force on 1 April 2021
+            - title: "Income Tax Act 2007, section MD 3(4)(b), as replaced from 1 July 2018 by the Taxation (Annual Rates for 2018\u201319, Modernising Tax Administration, and Remedial Matters) Act 2019, section 234(1), and in force on 1 April 2021"
               href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518515/
       2022-04-01:
         value: 5412

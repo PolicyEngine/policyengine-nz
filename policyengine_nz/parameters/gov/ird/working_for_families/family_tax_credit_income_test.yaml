@@ -1,4 +1,4 @@
-description: Income test for the abating Working for Families tax credit under Income Tax Act 2007 section MD 13(3)(a); the abatement reduces the Family Tax Credit first and the In-Work Tax Credit second (section MD 2(2)(c)); values start with the 2021–22 tax year
+description: "Income test for the abating Working for Families tax credit under Income Tax Act 2007 section MD 13(3)(a); the abatement reduces the Family Tax Credit first and the In-Work Tax Credit second (section MD 2(2)(c)); values start with the 2021\u201322 tax year"
 metadata:
   label: Family Tax Credit and In-Work Tax Credit income test
 thresholds:
@@ -15,7 +15,7 @@ thresholds:
         value: 42700
         metadata:
           reference:
-            - title: Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021
+            - title: "Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018\u201319, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021"
               href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518553/
       2026-04-01:
         value: 44900
@@ -36,7 +36,7 @@ thresholds:
         value: 0.25
         metadata:
           reference:
-            - title: Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018–19, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021
+            - title: "Income Tax Act 2007, section MD 13(3)(a), as amended from 1 July 2018 by the Taxation (Annual Rates for 2018\u201319, Modernising Tax Administration, and Remedial Matters) Act 2019, section 238, and in force on 1 April 2021"
               href: https://www.legislation.govt.nz/act/public/2007/97/en/2021-04-01/sections/DLM1518553/
       2022-04-01:
         value: 0.27

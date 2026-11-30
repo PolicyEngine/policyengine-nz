@@ -1,9 +1,9 @@
-description: Best Start Tax Credit under Income Tax Act 2007 sections MG 1 to MG 3; values start with the 2021–22 tax year
+description: "Best Start Tax Credit under Income Tax Act 2007 sections MG 1 to MG 3; values start with the 2021\u201322 tax year"
 metadata:
   label: Best Start Tax Credit
 rates:
   annual_rate:
-    description: Annual amount for each eligible child under section MG 2; the credit is this amount × days ÷ 365
+    description: "Annual amount for each eligible child under section MG 2; the credit is this amount \u00d7 days \u00f7 365"
     metadata:
       unit: currency-NZD
       label: Best Start annual amount
