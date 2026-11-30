@@ -482,6 +482,37 @@ def test_partners_are_linked_only_in_one_household(system, households, expected)
     assert result == pytest.approx(expected, abs=0.001)
 
 
+# An adult in another household is not linked, so an award to that adult leaves
+# clause 1(j) in place: half of 633.94, where clause 1(g) pays 401 and 1(h) 501.
+@pytest.mark.parametrize("second", [PARTNERED, SUPER, {**PARTNERED, **SUPER}])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_an_unlinked_adults_award_does_not_decide_the_clause(second, reverse):
+    system = _reformed(couple_one_eligible=401, partner_on_super=501)
+    people = {"first": PARTNERED, "second": second}
+    adults = ["second", "first"] if reverse else ["first", "second"]
+    households = {"home": ["first"], "other_home": ["second"]}
+    units = {"unit": {"adults": adults}}
+    result = _weekly(_simulation(system, people, units, households))
+    assert result[0] == pytest.approx(316.97, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    "name, phrase",
+    [
+        (
+            "jobseeker_partner_has_main_benefit",
+            "A linked partner set to receive both counts under clause 1(g).",
+        ),
+        (
+            "jobseeker_partner_has_super_or_veterans_pension",
+            "even if receiving_nz_super is also set.",
+        ),
+    ],
+)
+def test_documentation_names_the_clause_for_two_linked_awards(system, name, phrase):
+    assert phrase in system.variables[name].documentation
+
+
 # Partners in separate units are not linked: the model leaves out the partner's
 # half of a clause 1(j) rate, as the description of the variable says.
 def test_partners_in_separate_units_are_not_linked(system):

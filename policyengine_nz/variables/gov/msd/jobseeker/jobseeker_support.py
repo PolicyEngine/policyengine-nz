@@ -159,6 +159,7 @@ class jobseeker_partner_has_main_benefit(Variable):
         "same benefit unit who receives Jobseeker Support counts without it, and a "
         "linked partner who receives NZ Superannuation counts under clause 1(h) "
         "whatever this input says, since section 18 bars both in their own right. "
+        "A linked partner set to receive both counts under clause 1(g). "
         "Where no linked partner's award decides, this input takes precedence over "
         "jobseeker_partner_has_super_or_veterans_pension."
     )
@@ -176,8 +177,8 @@ class jobseeker_partner_has_super_or_veterans_pension(Variable):
         "outside the benefit unit or on a veteran's pension. A partner linked in "
         "the same benefit unit who receives NZ Superannuation (receiving_nz_super "
         "at or above its age threshold) counts without it, whatever the amount. A "
-        "linked partner who receives Jobseeker Support counts under clause 1(g) "
-        "whatever this input says."
+        "linked partner who receives Jobseeker Support counts under clause 1(g), "
+        "whatever this input says and even if receiving_nz_super is also set."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 
