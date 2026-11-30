@@ -139,8 +139,10 @@ def test_income_test_scale(name):
     ]
     assert len(scale.brackets) == len(brackets)
     for bracket, (threshold, rate) in zip(scale.brackets, brackets):
-        assert first_instant(bracket.threshold) == "2021-04-01"
-        assert first_instant(bracket.rate) == "2021-04-01"
+        # Each threshold and rate has one row, so no date in between changes it.
+        for parameter in (bracket.threshold, bracket.rate):
+            rows = [value.instant_str for value in parameter.values_list]
+            assert rows == ["2021-04-01"]
         for instant in ["2021-04-01", "2027-03-31"]:
             assert bracket.threshold(instant) == threshold
             assert bracket.rate(instant) == pytest.approx(rate)

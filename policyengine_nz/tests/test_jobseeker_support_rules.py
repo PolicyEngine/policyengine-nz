@@ -159,6 +159,58 @@ def test_a_child_role_member_without_an_age_counts_as_under_14(system):
     assert result == pytest.approx([276.46, 0], abs=0.001)
 
 
+# Clause 6 treats a beneficiary with a partner as single for clauses 1(e) and
+# 1(f), and clause 1(a) covers only an actual single beneficiary. At $300 a week
+# Income Test 1 deducts 62. The reform gives clause 1(e) its own rate.
+@pytest.mark.parametrize("age", [17, 19, 20, 40])
+@pytest.mark.parametrize(
+    ("inputs", "children", "weekly"),
+    [
+        ({}, [8], 459.52),
+        ({}, [14], 539.52),
+        ({}, [13, 15], 459.52),
+        (UNDER_14, [], 459.52),
+        (OVER_14, [], 539.52),
+        ({}, [], 459.52),
+    ],
+)
+def test_clause_6_treats_a_partnered_person_as_single_for_1e_and_1f(
+    age, inputs, children, weekly
+):
+    system = _reformed(single_youngest_child_14_or_over=601.52)
+    person = {**PARTNERED, "age": age, **AT_HOME, "is_sole_parent": True, **inputs}
+    result = _single(system, person, children, income=300)
+    assert result == pytest.approx(weekly, abs=0.001)
+
+
+# The dependent child proxy reads ages alone, for the count and the youngest
+# child, so is_child does not move either.
+@pytest.mark.parametrize(
+    ("ages", "is_child", "weekly"),
+    [
+        # An 18-year-old is no dependent child: clause 1(d).
+        ([18], [True], 372.55),
+        ([18], [False], 372.55),
+        # Clause 1(f), or clause 1(e) at the reformed rate.
+        ([8], [False], 521.52),
+        ([17], [False], 601.52),
+        ([8, 15], [False, True], 521.52),
+        ([15, 8], [True, False], 521.52),
+        ([15, 18], [True, True], 601.52),
+        ([13, 15], [True, False], 521.52),
+    ],
+)
+def test_dependent_children_are_counted_by_age(ages, is_child, weekly):
+    system = _reformed(single_youngest_child_14_or_over=601.52)
+    people = {"adult": GRANT} | {
+        f"child_{i}": {"age": age, "is_child": flag}
+        for i, (age, flag) in enumerate(zip(ages, is_child))
+    }
+    unit = {"adults": ["adult"], "children": list(people)[1:]}
+    result = _weekly(_simulation(system, people, {"unit": unit}))
+    assert result[0] == pytest.approx(weekly, abs=0.001)
+
+
 # A 17-year-old grantee in the child role has no dependent child: clause 1(b).
 def test_a_grantee_in_the_child_role_has_no_dependent_child(system):
     people = {"adult": GRANT, "teen": {**GRANT, "age": 17}, "child": {"age": 8}}
@@ -288,6 +340,66 @@ def test_super_counts_from_its_age_threshold(system, age, expected):
     assert result == pytest.approx(expected, abs=0.001)
 
 
+# The threshold is the parameter: at a threshold of 66, a partner aged 65 gets no
+# NZ Superannuation, so clause 1(j)(i) applies.
+@pytest.mark.parametrize(("age", "expected"), [(65, [316.97] * 2), (66, [316.97, 0])])
+def test_super_counts_from_a_reformed_age_threshold(age, expected):
+    system = NewZealandTaxBenefitSystem()
+    eligibility = system.parameters.gov.msd.superannuation.payment_rates.eligibility
+    eligibility.age_threshold.update(start=instant("2025-04-01"), value=66)
+    system._parameters_at_instant_cache = {}
+    result = _couple(system, PARTNERED, {**SUPER, "age": age})
+    assert result == pytest.approx(expected, abs=0.001)
+
+
+# A linked partner's award decides before either input. Where none decides, the
+# main benefit input takes precedence. Clause 1(g) pays 401 and clause 1(h) 501.
+MAIN_BENEFIT = {"jobseeker_partner_has_main_benefit": True}
+SUPER_OR_PENSION = {"jobseeker_partner_has_super_or_veterans_pension": True}
+
+
+@pytest.mark.parametrize(
+    ("flags", "partner", "expected"),
+    [
+        ({}, SUPER, [501, 0]),
+        (MAIN_BENEFIT, SUPER, [501, 0]),
+        (SUPER_OR_PENSION, SUPER, [501, 0]),
+        ({**MAIN_BENEFIT, **SUPER_OR_PENSION}, SUPER, [501, 0]),
+        ({}, PARTNERED, [401, 401]),
+        (MAIN_BENEFIT, PARTNERED, [401, 401]),
+        (SUPER_OR_PENSION, PARTNERED, [401, 401]),
+        ({**MAIN_BENEFIT, **SUPER_OR_PENSION}, PARTNERED, [401, 401]),
+        (MAIN_BENEFIT, PARTNER, [401, 0]),
+        (SUPER_OR_PENSION, PARTNER, [501, 0]),
+        ({**MAIN_BENEFIT, **SUPER_OR_PENSION}, PARTNER, [401, 0]),
+        ({}, PARTNER, [316.97, 316.97]),
+        # A grant to a partner under 16, or Superannuation below its age threshold,
+        # is no award, so the input decides.
+        (MAIN_BENEFIT, {**SUPER, "age": 64}, [401, 0]),
+        (SUPER_OR_PENSION, {**PARTNERED, "age": 15}, [501, 0]),
+        # A partner with both, which section 18 bars, counts under clause 1(g).
+        ({}, {**PARTNERED, **SUPER}, [401, 401]),
+    ],
+)
+def test_a_linked_partners_award_decides_the_clause(flags, partner, expected):
+    system = _reformed(couple_one_eligible=401, partner_on_super=501)
+    result = _couple(system, {**PARTNERED, **flags}, partner)
+    assert result == pytest.approx(expected, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    ("flags", "weekly"),
+    [
+        (MAIN_BENEFIT, 401),
+        (SUPER_OR_PENSION, 501),
+        ({**MAIN_BENEFIT, **SUPER_OR_PENSION}, 401),
+    ],
+)
+def test_inputs_decide_for_a_partner_outside_the_unit(flags, weekly):
+    system = _reformed(couple_one_eligible=401, partner_on_super=501)
+    assert _single(system, {**PARTNERED, **flags}) == pytest.approx(weekly, abs=0.001)
+
+
 # Both partners' own grants, clause 1(g)(i): no half passes between them.
 @pytest.mark.parametrize("age", [16, 40])
 def test_both_partners_grants(system, age):
@@ -312,6 +424,39 @@ def test_an_empty_benefit_unit_changes_nothing(system, position):
     units.insert(position, ("empty", {"adults": []}))
     result = _weekly(_simulation(system, people, dict(units)))
     assert result == pytest.approx([316.97, 316.97, 372.55], abs=0.001)
+
+
+# Without benefit_units, everyone is an adult in one unit, whatever household
+# they live in, so a third person keeps two partners from being linked.
+@pytest.mark.parametrize(
+    ("households", "expected"),
+    [
+        ({"home": ["first", "second"]}, [316.97, 316.97]),
+        ({"home": ["first", "second", "third"]}, [316.97, 0, 0]),
+        ({"home": ["first", "second"], "other_home": ["third"]}, [316.97, 0, 0]),
+    ],
+)
+def test_omitted_benefit_units_put_everyone_in_one_unit(system, households, expected):
+    inputs = {"first": PARTNERED, "second": PARTNER, "third": {"age": 30}}
+    people = {
+        name: {key: {PERIOD: value} for key, value in inputs[name].items()}
+        for members in households.values()
+        for name in members
+    }
+    situation = {
+        "people": people,
+        "households": {name: {"members": m} for name, m in households.items()},
+    }
+    result = _weekly(Simulation(tax_benefit_system=system, situation=situation))
+    assert result == pytest.approx(expected, abs=0.001)
+
+
+# The minimum age applies to a person's own grant. A partner without an age, or
+# under 16, still gets the partner's half of a clause 1(j) rate.
+@pytest.mark.parametrize("partner", [{}, {"age": 15}, {**GRANT, "age": 15}])
+def test_a_partners_share_does_not_depend_on_the_partners_age(system, partner):
+    result = _couple(system, PARTNERED, {"has_partner": True, **partner})
+    assert result == pytest.approx([316.97, 316.97], abs=0.001)
 
 
 def test_members_order_changes_nothing(system):
@@ -364,6 +509,29 @@ def test_partners_in_separate_units_are_not_linked(system):
 def test_income_counts_in_whole_dollars(system, income, weekly):
     result = _couple(system, income=income)
     assert result == pytest.approx([weekly, weekly], abs=0.001)
+
+
+# Income Test 1, clause 1(f): 521.52 less 30c per dollar from 160 to 250 and 70c
+# above. Income Test 4, clause 1(g)(i): 316.97 less 35c per dollar above 160.
+@pytest.mark.parametrize(
+    ("income", "test_1", "test_4"),
+    [
+        (159.99, 521.52, 316.97),
+        (160, 521.52, 316.97),
+        (160.99, 521.52, 316.97),
+        (161, 521.22, 316.62),
+        (249.99, 494.82, 285.82),
+        (250, 494.52, 285.47),
+        (250.99, 494.52, 285.47),
+        (251, 493.82, 285.12),
+        (300.5, 459.52, 267.97),
+    ],
+)
+def test_income_tests_1_and_4_count_whole_dollars(system, income, test_1, test_4):
+    sole = _single(system, {**GRANT, **UNDER_14}, income=income)
+    assert sole == pytest.approx(test_1, abs=0.001)
+    both = _single(system, {**PARTNERED, **MAIN_BENEFIT}, income=income)
+    assert both == pytest.approx(test_4, abs=0.001)
 
 
 @pytest.mark.parametrize(
