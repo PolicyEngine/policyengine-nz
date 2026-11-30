@@ -63,6 +63,17 @@ CENT_LIMIT = 2.0**40
 FLOAT32_TOP = 2**128 - 2**103
 FLOAT32_MAX = 2**128 - 2**104
 
+# An error prints a rejected value of one of these exact types; it describes
+# any other value in fixed words.
+PRINTED_TYPES = (
+    bool,
+    float,
+    str,
+    np.bool_,
+    *{np.dtype(code).type for code in "bBhHiIlLqQefdg"},
+)
+CONTAINER_DESCRIPTIONS = ((list, "a list"), (tuple, "a tuple"), (dict, "a mapping"))
+
 Credits = namedtuple("Credits", "ftc iwtc abatement net_ftc net_iwtc denominator")
 
 
@@ -132,14 +143,26 @@ def _checked(name, value, maximum, step):
 
 
 def _shown(value):
-    """Return a rejected value as text of at most 80 characters."""
-    if isinstance(value, int) and value.bit_length() > 256:
-        return f"an integer of {value.bit_length()} bits"
-    try:
-        text = repr(value)
-    except ValueError:
-        # Python will not print an integer of more than 4,300 digits.
-        return f"a {type(value).__name__} too large to print"
+    """Return a rejected value as text of at most 80 characters.
+
+    A value whose type is exactly int, float, bool, str or a NumPy number prints
+    itself, cut at 80 characters, and an integer of more than 256 bits gives its
+    size instead. Any other value, a subclass or container included, gets a
+    fixed description, so this runs none of the value's own methods.
+    """
+    kind = type(value)
+    if kind is int:
+        bits = int.bit_length(value)
+        if bits > 256:
+            return f"an integer of {bits} bits"
+        text = int.__repr__(value)
+    elif any(kind is printed for printed in PRINTED_TYPES):
+        text = kind.__repr__(value)
+    else:
+        for container, description in CONTAINER_DESCRIPTIONS:
+            if kind is container:
+                return description
+        return "a value of another type"
     return text if len(text) <= 80 else f"{text[:77]}..."
 
 

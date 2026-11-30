@@ -1700,6 +1700,46 @@ def test_a_reform_outside_the_ranges_raises(path, value):
     assert len(str(error.value)) < 250
 
 
+class _IntWithoutBitLength(int):
+    bit_length = None
+
+
+class _Unprintable:
+    def __repr__(self):
+        raise RuntimeError("this object has no text")
+
+
+def _nested(depth):
+    value = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+# Values of any type that a reform can hold, each rejected by the range check.
+STRANGE_VALUES = [
+    pytest.param(10**5000, id="10**5000"),
+    pytest.param(_IntWithoutBitLength(-1), id="int subclass"),
+    pytest.param([_Unprintable()], id="unprintable item"),
+    pytest.param(type("L" * 300, (list,), {})([10**5000]), id="long-named list"),
+    pytest.param(_nested(5_000), id="5,000 levels"),
+]
+
+
+@pytest.mark.parametrize("value", STRANGE_VALUES)
+def test_a_strange_value_raises_an_error_that_names_the_parameter(value):
+    system = _reformed(f"{FTC_RATES}.eldest_child", "2026-04-01", value)
+    with pytest.raises(ValueError, match="eldest_child") as error:
+        _amounts(system, [WORKER], [CHILD])
+    assert len(str(error.value).split("; got ", 1)[1]) <= 80
+
+
+@pytest.mark.parametrize("value", STRANGE_VALUES)
+def test_a_strange_value_from_after_the_tax_year_is_not_read(system, value):
+    reformed = _reformed(f"{FTC_RATES}.eldest_child", "2027-04-01", value)
+    assert _amounts(reformed, [WORKER], [CHILD]) == _amounts(system, [WORKER], [CHILD])
+
+
 @pytest.mark.parametrize(
     "path, value, income, expected",
     [
