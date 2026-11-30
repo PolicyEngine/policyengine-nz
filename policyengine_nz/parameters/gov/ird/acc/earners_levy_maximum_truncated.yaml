@@ -1,0 +1,21 @@
+description: Inland Revenue drops the fraction of a cent from its published maximum annual ACC Earners' Levy, the rate times the earnings cap, if this is true, and rounds that product to the nearest cent otherwise.
+reference:
+  - &ird_rates
+    title: Inland Revenue, ACC earners' levy rates
+    href: https://www.ird.govt.nz/income-tax/income-tax-for-individuals/acc-clients-and-carers/acc-earners-levy-rates
+metadata:
+  unit: bool
+  label: ACC Earners' Levy maximum drops the fraction of a cent
+values:
+  2021-04-01:
+    value: false  # $1,819.6629 published as $1,819.66
+    metadata:
+      reference: [*ird_rates]
+  2023-04-01:
+    value: true  # $2,132.5752 published as $2,132.57, and $2,276.5280 as $2,276.52 in 2024/25
+    metadata:
+      reference: [*ird_rates]
+  2025-04-01:
+    value: false  # $2,741.2175 published as $2,741.22 in 2026/27
+    metadata:
+      reference: [*ird_rates]

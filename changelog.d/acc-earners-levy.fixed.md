@@ -1,1 +1,1 @@
-Correct ACC Earners' Levy rates and caps for 2021/22 to 2027/28 using Inland Revenue's GST-inclusive rates and published annual maxima. Apply the zero floor and earnings cap to supplied ACC-liable earnings as well.
+Correct ACC Earners' Levy rates and caps for 2021/22 to 2027/28 using Inland Revenue's GST-inclusive rates. The levy at the earnings cap equals Inland Revenue's published annual maximum, and follows any reform to the rate or the cap. Apply the zero floor and earnings cap to supplied ACC-liable earnings as well.

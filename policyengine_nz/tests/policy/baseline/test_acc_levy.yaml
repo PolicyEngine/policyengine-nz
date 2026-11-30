@@ -1,5 +1,5 @@
 # Bare annual periods start in January and select the ACC tax year ending that March.
-# At and above the earnings cap, the levy is Inland Revenue's published annual maximum.
+# At and above the earnings cap, the levy equals Inland Revenue's published annual maximum.
 - name: ACC employee earnings above the 2021/22 cap
   period: 2022
   absolute_error_margin: 0.001
@@ -64,6 +64,16 @@
     employment_income: 200_000
   output:
     acc_liable_income: 142_283
+    acc_earners_levy: 2_276.52
+
+# 142,282.75 x 1.6% = 2,276.524, above the published maximum.
+- name: ACC levy just below the 2024/25 cap stays at the published maximum
+  period: 2025
+  absolute_error_margin: 0.001
+  input:
+    employment_income: 142_282.75
+  output:
+    acc_liable_income: 142_282.75
     acc_earners_levy: 2_276.52
 
 - name: ACC employee earnings above the 2025/26 cap
