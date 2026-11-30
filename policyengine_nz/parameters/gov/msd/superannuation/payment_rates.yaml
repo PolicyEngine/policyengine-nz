@@ -98,7 +98,7 @@ eligibility:
       2025-04-01: {value: 65}
       2026-04-01: {value: 65}
   residency_years:
-    description: Years since age 20 that must be spent resident and present in New Zealand itself, as part of a total time requirement of 10 to 20 years that depends on date of birth; the rest of the total may be spent in the Cook Islands, Niue or Tokelau, and this parameter is not the total
+    description: Years since age 20 that must be spent resident and present in New Zealand itself, as part of a total time requirement of 10 to 20 years that depends on date of birth; the rest of the total may be spent in any one or more of New Zealand, the Cook Islands, Niue and Tokelau, and this parameter is not the total
     metadata:
       unit: years
       reference:

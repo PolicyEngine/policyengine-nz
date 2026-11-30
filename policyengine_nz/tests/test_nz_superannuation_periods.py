@@ -65,6 +65,24 @@ CASES = [
         [30094.82, 27690.04, 22872.15],
         id="ends_1_april_2024",
     ),
+    # A period starting 31 March takes that day at the old rate and switches
+    # on 1 April, so a 2025 rate dated a day early would change it.
+    # 31 March 2025 to 30 March 2026 (365 days): 1 day at the 2024 rates and
+    # 364 days at the 2025 rates, e.g. 52 * (606.67 + 627.14 * 364) / 365.
+    pytest.param(
+        "year:2025-03-31",
+        [32608.36, 29990.97, 24774.29],
+        id="starts_31_march_2025",
+    ),
+]
+
+# Weekly rates (living alone, not living alone, partnered) on the last day
+# before each 1 April adjustment and on 1 April itself.
+RATE_DATES = [
+    pytest.param("2025-03-31", [606.67, 558.31, 461.41], id="31_march_2025"),
+    pytest.param("2025-04-01", [627.14, 576.80, 476.47], id="1_april_2025"),
+    pytest.param("2026-03-31", [627.14, 576.80, 476.47], id="31_march_2026"),
+    pytest.param("2026-04-01", [647.37, 595.57, 492.14], id="1_april_2026"),
 ]
 
 
@@ -90,3 +108,10 @@ def _nz_superannuation(system, period):
 def test_nz_superannuation_over_non_calendar_year(system, period, expected):
     result = _nz_superannuation(system, period)
     assert result.tolist() == pytest.approx(expected, abs=0.01)
+
+
+@pytest.mark.parametrize("instant, expected", RATE_DATES)
+def test_rates_change_on_1_april(system, instant, expected):
+    rates = system.parameters(instant).gov.msd.superannuation.payment_rates.rates
+    result = [rates.single_living_alone, rates.single_sharing, rates.couple_each]
+    assert result == pytest.approx(expected, abs=0.001)
