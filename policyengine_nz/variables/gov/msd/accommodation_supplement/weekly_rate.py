@@ -14,8 +14,11 @@ from policyengine_nz.model_api import (
 )
 
 # Period N is the tax year ending 31 March N, and the formulas read parameters
-# on 1 January N. Each input holds for the whole tax year. The inputs and the
-# cash assets test are stocks, so a request for a month returns the year's value.
+# on 1 January N. Each input states the applicant's circumstances on that date.
+# policyengine-core answers a request for a month from the period with the
+# month's calendar year, so April to December 2026 read period 2026, the tax
+# year that ended on 31 March 2026. The inputs and the cash assets test are
+# stocks, so that answer is the year's value, and for the amount it is a twelfth.
 
 
 class accommodation_supplement_area(Variable):
@@ -121,16 +124,17 @@ class accommodation_supplement_weekly_costs(Variable):
     unit = NZD
     label = "Applicant's assessed weekly costs counted for the Accommodation Supplement"
     documentation = (
-        "Weekly amount for the tax year, assessed outside the model. For tax "
-        "years to 2025-26, supply weekly accommodation costs, with "
+        "Weekly amount on 1 January of the period, assessed outside the model. "
+        "For tax years to 2025-26, supply weekly accommodation costs, with "
         "accommodation costs as defined in section 65(2) before its repeal on "
         "2 March 2026. From 2026-27, supply weekly qualifying accommodation "
         "costs under Schedule 4, Part 7, clause 7, as substituted by the Social "
         "Assistance Legislation (Accommodation Supplement and Income-related "
-        "Rent) Amendment Act 2025. The model takes one figure a year, so it "
-        "leaves out that change for the weeks from 2 to 31 March 2026. Schedule "
-        "1, clauses 104 and 105 cover applications and grants that straddle "
-        "2 March 2026."
+        "Rent) Amendment Act 2025. For joint tenants in a relationship, supply "
+        "the total of both members' costs, since section 68(1) treats a couple "
+        "as one joint tenant; from 2 March 2026 that is the total of the "
+        "qualifying costs assessed for each member. A missing (NaN) amount "
+        "counts as no costs."
     )
 
 
@@ -143,8 +147,8 @@ class accommodation_supplement_weekly_base_rate(Variable):
     unit = NZD
     label = "Applicant's assessed weekly base rate under regulation 17"
     documentation = (
-        "Weekly amount for the tax year. The default of -1 means not assessed "
-        "and gives a supplement of 0."
+        "Weekly amount on 1 January of the period. The default of -1 means not "
+        "assessed and gives a supplement of 0, as does a missing (NaN) amount."
     )
 
 
@@ -189,7 +193,8 @@ def _annual_amount_before_abatement(person, period, parameters, homeowner_share)
     )
     base_rate = person("accommodation_supplement_weekly_base_rate", period)
     costs = person("accommodation_supplement_weekly_costs", period)
-    gross = thresholds.subsidy_rate * max_(0, costs - share * base_rate)
+    # fmax takes 0 where the costs are missing (NaN).
+    gross = thresholds.subsidy_rate * np.fmax(0, costs - share * base_rate)
     weekly_rate = where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
     return weekly_rate * WEEKS_IN_YEAR
 
@@ -199,10 +204,14 @@ class accommodation_supplement_before_abatement(Variable):
     entity = Person
     definition_period = YEAR
     unit = NZD
-    label = "Accommodation Supplement for the year before income abatement and rounding"
+    label = "Annualised Accommodation Supplement before income abatement and rounding"
     documentation = (
-        "52 times the weekly rate before abatement under regulation 18 and "
-        "rounding under regulation 19. It is 0 for an area outside 1 to 4 or an "
+        "52 times the weekly rate on 1 January of the period, before abatement "
+        "under regulation 18 and rounding under regulation 19. A rate that "
+        "changes within the tax year does not change this amount: from 2 March "
+        "2026, Schedule 1, clauses 104 and 105 apply the new cost rules to some "
+        "grants, and the weeks from 2 to 31 March 2026 at the new rate are "
+        "outside period 2026. It is 0 for an area outside 1 to 4 or an "
         "unassessed (-1) base rate. The formula starts with the 2023-24 tax "
         "year. The 2027 homeowner thresholds hold for every supplement from "
         "2027-28 (Schedule 1, clause 132)."
@@ -244,7 +253,8 @@ class accommodation_supplement_cash_assets(Variable):
     unit = NZD
     label = "Applicant's assessed cash assets after applicable exemptions and partner aggregation"
     documentation = (
-        "The default of -1 means not assessed and fails the cash assets test."
+        "The default of -1 means not assessed and fails the cash assets test, as "
+        "does a missing (NaN) amount."
     )
 
 

@@ -1,5 +1,5 @@
 # Period N is the tax year ending 31 March N. Each expected amount is 52 times
-# the weekly rate. Rates in the comments are weekly.
+# the weekly rate on 1 January N. Rates in the comments are weekly.
 # Social Security Act 2018, Schedule 4, Part 7, clauses 1 to 6.
 - name: Accommodation Supplement caps by area and applicant category in 2023-24
   period: 2024
@@ -144,7 +144,7 @@
 # The Social Assistance Legislation (Accommodation Supplement and
 # Income-related Rent) Amendment Act 2025 changed which costs count from
 # 2 March 2026 but kept the caps, shares and cash asset limits. Costs are an
-# assessed input, so the same inputs give the same results in 2025-26 and
+# assessed input, so equal assessed costs give equal results in 2025-26 and
 # 2026-27. Weekly rates: 70, 56 and 305.
 - name: Accommodation Supplement in 2025-26
   period: 2026
@@ -233,6 +233,34 @@
   period: 2028
   input: *asset_inputs
   output: *asset_outputs
+
+# Each limit, one cent below and above it, and no assets.
+- name: Accommodation Supplement cash assets limits to the cent
+  period: 2027
+  input:
+    accommodation_supplement_is_partnered: [false, false, false, false, true, true, true, true]
+    accommodation_supplement_cash_assets: [0, 8099.99, 8100, 8100.01, 0, 16199.99, 16200, 16200.01]
+  output:
+    accommodation_supplement_meets_cash_assets_test: [true, true, true, false, true, true, true, false]
+
+# Section 68(1): a couple who are joint tenants count as one joint tenant, and
+# both members' costs are totalled. Costs of $120 each give
+# 0.7 x (240 - 100) = 98; one member's $120 alone would give 14.
+- name: Accommodation Supplement for a couple of joint tenants takes both members' costs
+  period: 2027
+  input:
+    accommodation_supplement_area: [1, 1]
+    accommodation_supplement_is_partnered: [true, true]
+    accommodation_supplement_weekly_costs: [240, 120]
+    accommodation_supplement_weekly_base_rate: [400, 400]
+  output:
+    accommodation_supplement_before_abatement: [5096, 728]
+
+# Every cap binds after 1 April 2027 too: costs of $1,000 and a $400 base rate.
+- name: Accommodation Supplement caps in 2027-28
+  period: 2028
+  input: *cap_inputs
+  output: *cap_outputs
 
 - name: Accommodation Supplement needs assessed base rate and cash assets
   period: 2027
