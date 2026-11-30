@@ -3,7 +3,8 @@
 from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.working_for_families.family_tax_credit import (
-    abating_credits,
+    credits_after_abatement,
+    daily_credits,
 )
 from policyengine_nz.working_for_families import (
     caregivers,
@@ -241,8 +242,7 @@ class in_work_tax_credit_before_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        credits = abating_credits(family, period, parameters)
-        return credits["in_work_tax_credit_before_abatement"]
+        return daily_credits(family, period, parameters)[1].sum(axis=1)
 
 
 class in_work_tax_credit(Variable):
@@ -263,5 +263,4 @@ class in_work_tax_credit(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        credits = abating_credits(family, period, parameters)
-        return credits["in_work_tax_credit"]
+        return credits_after_abatement(family, period, parameters)[1]

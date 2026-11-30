@@ -14,8 +14,10 @@ This module needs only numpy, so its functions take arrays and populations
 rather than model variables.
 """
 
+import math
 import re
 from datetime import date
+from decimal import Decimal
 
 import numpy as np
 
@@ -101,10 +103,11 @@ def iso_dates(given, name):
     Raise an error for anything else: a part of a date, a time, or a day that
     the calendar does not have.
     """
-    text = np.asarray(given).astype(str)
-    values, index = np.unique(text, return_inverse=True)
-    dates = np.array([_iso_date(value, name) for value in values], "datetime64[D]")
-    return dates[index.reshape(text.shape)]
+    # An array of fixed-width text would drop the null characters that end a value.
+    values = [str(value) for value in np.ravel(given)]
+    read = {value: _iso_date(value, name) for value in dict.fromkeys(values)}
+    dates = np.array([read[value] for value in values], "datetime64[D]")
+    return dates.reshape(np.shape(given))
 
 
 def _iso_date(text, name):
@@ -116,7 +119,7 @@ def _iso_date(text, name):
     except ValueError:
         pass
     raise ValueError(
-        f"{name} must be empty or an ISO date such as 2023-04-01; got {text}"
+        f"{name} must be empty or an ISO date such as 2023-04-01; got {text!r}"
     )
 
 
@@ -228,10 +231,20 @@ def segments(*daily):
 def complete_dollars(income, threshold):
     """Return the complete dollars of income over the threshold.
 
-    The excess is rounded to cents first, since a stored amount such as
-    44,901.20 is not exact in binary.
+    Income is rounded to cents first, since a stored amount such as 44,901.20
+    is not exact in binary. The threshold is never rounded down, so a threshold
+    with a part of a cent adds no dollar that the income does not complete.
     """
-    return np.floor(cents(np.maximum(income - threshold, 0)))
+    income_cents = np.round(np.asarray(income, dtype=float) * 100)
+    excess = np.maximum(income_cents - _whole_cents(threshold), 0)
+    return np.floor(excess / 100)
+
+
+def _whole_cents(threshold):
+    """Return a threshold in cents, with any part of a cent rounded up."""
+    if not np.isfinite(threshold):
+        return threshold
+    return float(math.ceil(Decimal(str(float(threshold))) * 100))
 
 
 def cents(amount):
@@ -245,15 +258,21 @@ def entitlement_periods(child_starts, *children_by_credit):
     Section MC 8 requires each entitlement period to have one set of dependent
     children and one composition of the WFF tax credit, which section MC 1(2)
     makes up from the Family Tax Credit, the In-Work Tax Credit and Best Start
-    among others. So a period starts when the number of children for any of
-    the credits changes. A child who starts as another stops can leave the
-    numbers unchanged, so each child's first day starts a period too.
+    among others. So a period starts when the number of children that sets any
+    of the credits changes. A child who starts as another stops can leave the
+    numbers unchanged, so the first day of each child who counts for the Family
+    Tax Credit or Best Start starts a period too.
     """
     starts = child_starts.copy()
     starts[:, 0] = True
     for counts in children_by_credit:
         starts[:, 1:] |= counts[:, 1:] != counts[:, :-1]
     return starts
+
+
+def in_work_children(counts):
+    """Section MD 10(3)(c): the number of children, or 3 if there are fewer."""
+    return np.where(counts >= 1, np.maximum(counts, IWTC_MINIMUM_CHILDREN), 0)
 
 
 def first_days(family_index, n_families, start, end, n_days):
@@ -279,7 +298,7 @@ def weekly_amounts(entitled, counts, base, additional):
     begins[:, 1:] &= ~entitled[:, :-1]
     run_start = np.maximum.accumulate(np.where(begins, day, 0), axis=1)
     last_day_of_week = entitled & ((day - run_start) % 7 == 6)
-    extra = np.maximum(counts - IWTC_MINIMUM_CHILDREN, 0)
+    extra = in_work_children(counts) - IWTC_MINIMUM_CHILDREN
     return np.where(last_day_of_week, base + additional * extra, 0) / WEEKS_DIVISOR
 
 

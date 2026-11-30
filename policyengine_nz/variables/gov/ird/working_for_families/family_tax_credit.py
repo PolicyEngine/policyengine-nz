@@ -4,6 +4,7 @@ from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.working_for_families.best_start import (
     best_start_children,
+    best_start_ranges,
 )
 from policyengine_nz.working_for_families import (
     child_counts,
@@ -12,6 +13,7 @@ from policyengine_nz.working_for_families import (
     daily_values,
     entitlement_periods,
     first_days,
+    in_work_children,
     net_credits,
     tax_year_days,
     weekly_amounts,
@@ -20,8 +22,8 @@ from policyengine_nz.working_for_families import (
 ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 
 
-def abating_credits(family, period, parameters):
-    """Return the year's two credits and their abatement, by day and net by period."""
+def daily_credits(family, period, parameters):
+    """Return each day's two credits, their abatement and the children they count."""
     days = tax_year_days(period)
     day = np.arange(len(days))
     p = parameters.gov.ird.working_for_families
@@ -60,27 +62,34 @@ def abating_credits(family, period, parameters):
         daily_values(thresholds.full_payment_threshold, days),
         daily_values(thresholds.abatement_rate, days),
     )
-    exempt, abatable = best_start_children(family, period, parameters)
-    starts = entitlement_periods(
-        first_days(
-            family.members_entity_id,
-            family.count,
-            members("wff_child_start_day", period),
-            members("wff_child_end_day", period),
-            len(days),
-        ),
-        ftc_children,
-        iwtc_children,
-        exempt + abatable,
+    return ftc, iwtc, abatement, ftc_children, iwtc_children
+
+
+def credits_after_abatement(family, period, parameters):
+    """Return the year's two credits net of the abatement in each period."""
+    ftc, iwtc, abatement, ftc_children, iwtc_children = daily_credits(
+        family, period, parameters
     )
-    net_ftc, net_iwtc = net_credits(starts, ftc, iwtc, abatement)
-    return {
-        "family_tax_credit_before_abatement": ftc.sum(axis=1),
-        "in_work_tax_credit_before_abatement": iwtc.sum(axis=1),
-        "family_credit_abatement": abatement.sum(axis=1),
-        "family_tax_credit": net_ftc,
-        "in_work_tax_credit": net_iwtc,
-    }
+    members = family.members
+    start = members("wff_child_start_day", period)
+    end = members("wff_child_end_day", period)
+    care_payment = members("wff_care_payment_child", period)
+    exempt_days, abatable_days = best_start_ranges(family, period, parameters)
+    child_starts = np.zeros(ftc.shape, dtype=bool)
+    for first, stop in (
+        (start, where(care_payment, start, end)),
+        (exempt_days[0], abatable_days[1]),
+    ):
+        child_starts |= first_days(
+            family.members_entity_id, family.count, first, stop, ftc.shape[1]
+        )
+    starts = entitlement_periods(
+        child_starts,
+        ftc_children,
+        in_work_children(iwtc_children),
+        sum(best_start_children(family, period, parameters)),
+    )
+    return net_credits(starts, ftc, iwtc, abatement)
 
 
 class family_tax_credit_before_abatement(Variable):
@@ -101,8 +110,7 @@ class family_tax_credit_before_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        credits = abating_credits(family, period, parameters)
-        return credits["family_tax_credit_before_abatement"]
+        return daily_credits(family, period, parameters)[0].sum(axis=1)
 
 
 class family_credit_abatement(Variable):
@@ -115,14 +123,17 @@ class family_credit_abatement(Variable):
         "family income over the threshold, times the days in each entitlement "
         "period divided by 365, summed over the year's entitlement periods "
         "before any limit to the credits. A new entitlement period starts when "
-        "a child starts or stops being a child, when the family starts or "
-        "stops qualifying for the Family Tax Credit or the In-Work Tax Credit, "
-        "and when a child starts or stops qualifying for Best Start, such as "
-        "on their third birthday (sections MC 8 and MC 11; section MC 1(2) "
-        "makes Best Start part of the WFF tax credit, whose composition "
-        "section MC 8(1)(e) keeps fixed in a period). Family income covers the "
-        "whole year, since the model assumes one relationship status for the "
-        "year. Protected months (section MD 14) are not modelled."
+        "a child starts or stops counting for the Family Tax Credit, when the "
+        "family starts or stops qualifying for it or for the In-Work Tax "
+        "Credit, when the number of children that sets the In-Work Tax Credit "
+        "changes (section MD 10(3)(c) takes at least three), and when a child "
+        "starts or stops qualifying for Best Start, such as on their third "
+        "birthday (sections MC 8 and MC 11; section MC 1(2) makes Best Start "
+        "part of the WFF tax credit, whose composition section MC 8(1)(e) "
+        "keeps fixed in a period). Family income covers the whole year: the "
+        "model assumes one relationship status for the year, and income that "
+        "comes evenly through it, even for a family that qualifies for part of "
+        "the year. Protected months (section MD 14) are not modelled."
     )
     reference = (
         ACT + "DLM1518553.html",
@@ -133,8 +144,7 @@ class family_credit_abatement(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        credits = abating_credits(family, period, parameters)
-        return credits["family_credit_abatement"]
+        return daily_credits(family, period, parameters)[2].sum(axis=1)
 
 
 class family_tax_credit(Variable):
@@ -155,5 +165,4 @@ class family_tax_credit(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        credits = abating_credits(family, period, parameters)
-        return credits["family_tax_credit"]
+        return credits_after_abatement(family, period, parameters)[0]

@@ -20,8 +20,8 @@ class wff_care_payment_child(Variable):
         "places in the charge of a parent. Section MD 6(2) treats the child as "
         "financially dependent for the In-Work Tax Credit, and the YA 1 "
         "definition includes them for Best Start, so both credits count them. "
-        "The child's own income over the section MB 11 exemption counts toward "
-        "the Best Start abatement only (best_start_family_income)."
+        "The child's investment income over the section MB 11 exemption counts "
+        "toward the Best Start abatement only (best_start_family_income)."
     )
     reference = (
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1520575.html",

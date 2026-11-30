@@ -116,12 +116,14 @@ class family_income(Variable):
         "Credit and In-Work Tax Credit (section YA 1), so their income counts "
         "only in best_start_family_income. The model assumes each child has "
         "one principal caregiver, and a child's income does not count in a "
-        "family with no caregiver. Amounts add in cents. Every input and "
-        "total is stored in 32 bits, which keeps the cents of an amount "
-        "between -$131,072 and $131,072. A larger input or total can be out by "
-        "a cent or more, even where larger inputs cancel to a small total. The "
-        "abatement can then count a complete dollar too many or too few, and a "
-        "$1 rise can change it by none or two."
+        "family with no caregiver. Amounts add in cents. Every input "
+        "and every person's or family's total is stored in 32 bits, which keeps "
+        "a whole number of cents between -$131,072 and $131,072. A larger input "
+        "or total can be out by a cent or more, and the error grows with the "
+        "amount, to $2 or more above $33,554,432, even where larger inputs "
+        "cancel to a small total. The abatement can then count one or more "
+        "complete dollars too many or too few, and a $1 rise can change it by "
+        "none or by several."
     )
     reference = (
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518553.html",

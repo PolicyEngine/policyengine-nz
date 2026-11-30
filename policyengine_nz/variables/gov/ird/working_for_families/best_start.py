@@ -16,8 +16,8 @@ from policyengine_nz.working_for_families import (
 ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 
 
-def best_start_children(family, period, parameters):
-    """Count each family's exempt and abatable Best Start children on each day."""
+def best_start_ranges(family, period, parameters):
+    """Return each member's exempt and abatable Best Start days, as [start, end)."""
     days = tax_year_days(period)
     year_start = days[0]
     n_days = len(days)
@@ -29,7 +29,7 @@ def best_start_children(family, period, parameters):
     due = iso_dates(members("child_due_date", period), "child_due_date")
     cohort = p.eligibility.eligible_by_birth_date
     max_months = int(daily_values(p.eligibility.max_age_months, days[:1])[0])
-    ranges = best_start_periods(
+    return best_start_periods(
         birth,
         year_start,
         n_days,
@@ -39,6 +39,11 @@ def best_start_children(family, period, parameters):
         values_at_dates(cohort, birth) | values_at_dates(cohort, due),
         values_at_dates(p.income_test.first_year_exempt_by_birth_date, birth),
     )
+
+
+def best_start_children(family, period, parameters):
+    """Count each family's exempt and abatable Best Start children on each day."""
+    n_days = len(tax_year_days(period))
     first_day = family("wff_caregiver_first_day", period)[:, None]
     qualifies = np.arange(n_days) >= first_day
     return [
@@ -47,7 +52,7 @@ def best_start_children(family, period, parameters):
             daily_counts(family.members_entity_id, family.count, *days_paid, n_days),
             0,
         )
-        for days_paid in ranges
+        for days_paid in best_start_ranges(family, period, parameters)
     ]
 
 
