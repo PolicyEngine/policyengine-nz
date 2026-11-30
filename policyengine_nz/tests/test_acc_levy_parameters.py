@@ -64,6 +64,52 @@ def test_acc_levy_stays_within_a_cent_of_the_maximum_and_never_falls(
     )
 
 
+# Small and fractional earnings, on both paths. Earnings and levy are stored at
+# float32 precision, and the levy is the product without rounding, so it is
+# within one float32 step of it.
+@pytest.mark.parametrize("variable", ["employment_income", "acc_liable_income"])
+@pytest.mark.parametrize("year", ACC_LEVY_BY_START_YEAR)
+def test_small_and_fractional_earnings_are_not_rounded(system, year, variable):
+    rate, _, _ = ACC_LEVY_BY_START_YEAR[year]
+    earnings = [0.001, 0.005, 0.0099, 0.5, 0.99, 1.005, 10.125, 60, 99.99, 100.125]
+    earnings += [999.375, 1_234.565, 47_999.63, 100_000.05]
+    stored = np.array(earnings, dtype=np.float32)
+    simulation = SimulationBuilder().build_default_simulation(
+        system, count=len(earnings)
+    )
+    simulation.set_input(variable, str(year + 1), np.array(earnings))
+    liable = simulation.calculate("acc_liable_income", str(year + 1))
+    assert liable.tolist() == stored.tolist()
+    levy = simulation.calculate("acc_earners_levy", str(year + 1))
+    expected = (stored.astype(float) * rate).astype(np.float32)
+    assert (np.abs(levy - expected) <= np.spacing(expected)).all()
+
+
+# Schedule 4 clause 16 charges the prescribed rate, $1.52 per $100 in 2026/27
+# before 15% GST. The model uses the 1.75% that Inland Revenue publishes.
+@pytest.mark.parametrize("variable", ["employment_income", "acc_liable_income"])
+def test_the_levy_uses_inland_revenues_rate(system, variable):
+    levy = _levy(system, "2027", [100_000], variable)
+    assert levy.tolist() == pytest.approx([1_750], abs=0.001)
+    assert 100_000 / 100 * 1.52 * 1.15 == pytest.approx(1_748)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Annual estimate",
+        "rate Inland Revenue publishes for the tax year",
+        "without rounding",
+        "Schedule 4 clause 16 charges the prescribed rate",
+        "this estimate is $1,750 and the prescribed rate plus GST gives $1,748",
+        "Under clause 19, a qualifying individual's levy equals the PAYE deductions",
+        "which this variable does not compute",
+    ],
+)
+def test_documentation_states_what_the_estimate_is(system, phrase):
+    assert phrase in system.variables["acc_earners_levy"].documentation
+
+
 # Period 2026 at $0, $30,000, $100,000 and $200,000 of earnings. The 2025/26
 # rate is 1.67% and the cap $152,790.
 REFORMS = [

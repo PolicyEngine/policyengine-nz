@@ -9,10 +9,18 @@ class acc_earners_levy(Variable):
     definition_period = YEAR
     label = "ACC Earner's Levy"
     documentation = (
-        "Annual employee ACC Earners' Levy including GST, at Inland Revenue's "
-        "published rate for the tax year times liable earnings up to the cap. "
-        "The levy is not rounded, so at the cap it can differ by less than one "
-        "cent from the annual maximum that Inland Revenue publishes."
+        "Annual estimate of the employee ACC Earners' Levy including GST: the "
+        "rate Inland Revenue publishes for the tax year times liable earnings "
+        "between zero and the cap, without rounding. The Accident Compensation "
+        "Act 2001 sets what a person owes in one of two ways. Schedule 4 clause "
+        "16 charges the prescribed rate on the year's earnings up to the "
+        "maximum. Inland Revenue's rate is that rate plus 15% GST, rounded to "
+        "two decimal places of a percent, so the two can differ: on $100,000 in "
+        "2026/27 this estimate is $1,750 and the prescribed rate plus GST gives "
+        "$1,748. Under clause 19, a qualifying individual's levy equals the "
+        "PAYE deductions the employer must make, which this variable does not "
+        "compute. At the cap, the estimate differs by less than one cent from "
+        "the annual maximum that Inland Revenue publishes."
     )
     reference = [
         "https://www.legislation.govt.nz/act/public/2001/49/en/latest/sections/DLM105479/",
