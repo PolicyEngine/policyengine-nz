@@ -288,7 +288,7 @@ def test_negative_missing_and_unbounded_earnings(system, variable):
     levy = _levy(system, "2026", earnings, variable)
     # 1.67% of the 152,790 cap.
     assert levy.tolist() == pytest.approx([0, 0, 0, 2_551.593], abs=0.001)
-    # Core refuses NaN as an input, and NaN from a calculation gives NaN.
+    # Core refuses NaN in a numeric input, and NaN from a calculation gives NaN.
     with pytest.raises(ValueError, match="contains NaN"):
         _levy(system, "2026", [np.nan], variable)
     simulation = SimulationBuilder().build_default_simulation(system, count=1)

@@ -209,8 +209,9 @@ class jobseeker_weekly_assessable_income(Variable):
         "month reads the same weekly amount. The formula drops cents before the "
         "income test, as Work and Income's worked example does. The model does not "
         "compute it, and it defaults to 0, so the formula deducts nothing under the "
-        "income tests unless a caller sets it. A NaN amount, which can come only "
-        "from a calculation since Core refuses NaN as an input, gives no payment."
+        "income tests unless a caller sets it. A NaN amount, which only a "
+        "calculation can supply since Core refuses NaN in a numeric input, gives "
+        "no payment."
     )
     unit = NZD
     reference = [

@@ -295,7 +295,7 @@ def test_missing_and_unbounded_inputs_give_finite_results(
     system, variable, value, weekly_rate, meets_test
 ):
     if np.isnan(value):
-        # Core refuses NaN as an input, so NaN comes from a calculation.
+        # Core refuses NaN in a numeric input, so NaN comes from a calculation.
         with pytest.raises(ValueError, match="contains NaN"):
             _simulation(system, {"2026": {variable: value}})
         simulation = _simulation(system, {"2026": {}})

@@ -2595,7 +2595,7 @@ def test_business_income_that_is_not_a_number_shows_no_earnings(business, status
     system = _reformed(f"{FTC_TEST}.abatement_rate", APRIL, 0)
     caregiver = {"age": 35, "in_work_tax_credit_earner_status": status}
     if math.isnan(business):
-        # Core refuses NaN as an input, so NaN comes from a calculation. It
+        # Core refuses NaN in a numeric input, so NaN comes from a calculation. It
         # replaces business income of $100, which would show earnings.
         earner = {**caregiver, "self_employment_income": 100}
         simulation = _simulation(system, [([earner], [CHILD, TODDLER], {})])
@@ -2713,7 +2713,7 @@ def test_a_signalling_nan_income_gives_nan_to_its_own_family(system, name, first
         values = np.zeros(2, dtype=np.float32)
         values[theirs] = alone[name]
         values[mine] = SIGNALLING_NAN
-    # Core refuses NaN as an input, so NaN comes from a calculation.
+    # Core refuses NaN in a numeric input, so NaN comes from a calculation.
     store_as_calculated(simulation, name, "2027", values)
     with np.errstate(all="raise"):
         results = {n: simulation.calculate(n, "2027") for n in NINE_OUTPUTS}
@@ -2851,7 +2851,7 @@ def test_nan_income_gives_nan_best_start_at_a_zero_amount():
     ]
     for order in (families, families[::-1]):
         simulation = _simulation(system, order)
-        # Core refuses NaN as an input, so NaN comes from a calculation. Each
+        # Core refuses NaN in a numeric input, so NaN comes from a calculation. Each
         # family is a parent and then a child.
         incomes = [
             value

@@ -159,9 +159,9 @@ class accommodation_supplement_weekly_costs(Variable):
         "Rent) Amendment Act 2025. For joint tenants in a relationship, supply "
         "the total of both members' costs, since section 68(1) treats a couple "
         "as one joint tenant; from 2 March 2026 that is the total of the "
-        "qualifying costs assessed for each member. A NaN amount, which can come "
-        "only from a calculation since Core refuses NaN as an input, counts as no "
-        "costs."
+        "qualifying costs assessed for each member. A NaN amount, which only a "
+        "calculation can supply since Core refuses NaN in a numeric input, "
+        "counts as no costs."
     )
 
 
@@ -175,8 +175,8 @@ class accommodation_supplement_weekly_base_rate(Variable):
     label = "Applicant's assessed weekly base rate under regulation 17"
     documentation = (
         "Weekly amount on 1 January of the period. The default of -1 means not "
-        "assessed and gives a supplement of 0, as does a NaN amount, which can "
-        "come only from a calculation since Core refuses NaN as an input."
+        "assessed and gives a supplement of 0, as does a NaN amount, which only a "
+        "calculation can supply since Core refuses NaN in a numeric input."
     )
 
 
@@ -315,8 +315,8 @@ class accommodation_supplement_cash_assets(Variable):
     label = "Applicant's assessed cash assets after applicable exemptions and partner aggregation"
     documentation = (
         "The default of -1 means not assessed and fails the cash assets test, as "
-        "does a NaN amount, which can come only from a calculation since Core "
-        "refuses NaN as an input. Before 26 November 2022, and afterwards "
+        "does a NaN amount, which only a calculation can supply since Core "
+        "refuses NaN in a numeric input. Before 26 November 2022, and afterwards "
         "for a person outside Schedule 1, clause 94's groups, former section "
         "69(2) leaves out the assets of a spouse or partner in the "
         "circumstances of section 67(c)."

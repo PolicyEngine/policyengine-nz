@@ -122,6 +122,13 @@ def test_periods_before_the_first_rate_raise(system, period):
         _nz_superannuation(system, period)
 
 
+def test_no_rate_is_in_force_on_31_march_2022(system):
+    # Core refuses a year that starts mid-month, so the parameter shows it.
+    rates = system.parameters("2022-03-31").gov.msd.superannuation.payment_rates.rates
+    with pytest.raises(ParameterNotFoundError):
+        rates.single_living_alone
+
+
 def _series(system, group, name):
     rates = system.parameters.gov.msd.superannuation.payment_rates
     return getattr(rates, group).children[name]
