@@ -8,7 +8,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 - **Tax**: income tax and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start
-- **Benefits**: Jobseeker Support for a supplied grant, net of tax, after the income tests on a supplied weekly income; gross NZ Superannuation for a supplied recipient; and the Accommodation Supplement before income abatement, with its cash assets test
+- **Benefits**: annualised Jobseeker Support net of tax, from a supplied grant and supplied weekly assessable income, including a linked partner's share of a couple rate; annualised gross NZ Superannuation for a supplied recipient; the annualised Accommodation Supplement before income abatement and rounding; and a separate Accommodation Supplement cash assets test
 - **Parameters that no formula uses yet**: the GST rate, the KiwiSaver contribution rates and the government contribution's settings
 
 ## Quick Start
@@ -77,7 +77,7 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 - **Accommodation Supplement**: the annualised amount for the area before income abatement and rounding, and a separate cash assets test
 
 ### Retirement Savings
-- **KiwiSaver**: the model stores the standard default employee and employer contribution rates (3.5% from 1 April 2026 and 4% from 1 April 2028), the elective and reduced rates, and the government contribution's maximum, match rate and income threshold as parameters, and calculates no contributions.
+- **KiwiSaver**: the model stores the standard default employee and employer contribution rates (3.5% from 1 April 2026 and 4% from 1 April 2028), separate employee election rates of 4%, 6%, 8% and 10%, the reduced employee and employer rates, and the government contribution's maximum, match rate and income threshold as parameters, and calculates no contributions.
 
 ## Data Sources
 
