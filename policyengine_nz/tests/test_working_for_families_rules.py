@@ -2010,6 +2010,17 @@ def test_a_small_positive_rate_abates():
     assert amounts == _close(0.05, 7_921 - 0.05)
 
 
+NEIGHBOUR_OUTPUTS = [
+    "family_income",
+    "best_start_family_income",
+    "family_tax_credit_before_abatement",
+    "in_work_tax_credit_before_abatement",
+    "family_credit_abatement",
+    FTC,
+    IWTC,
+    BEST_START,
+]
+
 INVESTOR_CHILD = {
     **CHILD,
     "investment_income": 2**40 - 2**16,
@@ -2035,20 +2046,37 @@ INVESTOR_CHILD = {
             [{**CHILD, "investment_income": 500.05}],
             2**49 + 2**25 + Fraction(5, 100),
         ),
+        # A cent below halfway between two 32-bit floats, so the income
+        # rounds down although its nearest 64-bit value is halfway.
+        (
+            [
+                {"age": 35, "employment_income": 2**49 + 2**26},
+                {"age": 35, "employment_income": -0.01},
+            ],
+            [{**CHILD, "investment_income": 2**25 + 500}],
+            2**49 + 2**26 + 2**25 - Fraction(1, 100),
+        ),
     ],
 )
+@pytest.mark.parametrize("threshold", [None, 2**49], ids=["law", "2**49"])
 def test_a_neighbour_changes_no_familys_income_or_credit(
-    system, parents, children, exact
+    system, parents, children, exact, threshold
 ):
+    # At a $2**49 threshold, the abatement is a few million dollars.
+    if threshold is not None:
+        system = _reformed(f"{FTC_TEST}.full_payment_threshold", APRIL, threshold)
     neighbours = [
         ([{"age": 35}], [{**CHILD, "investment_income": 2**40}], {}),
         ([{"age": 35, "employment_income": 2**40}], [CHILD], {}),
     ]
-    alone = _simulation(system, [(parents, children, {})])
-    together = _simulation(system, [(parents, children, {}), *neighbours])
-    for name in ("family_income", "best_start_family_income", FTC, IWTC):
+    family = (parents, children, {})
+    alone = _simulation(system, [family])
+    first = _simulation(system, [family, *neighbours])
+    last = _simulation(system, [*neighbours, family])
+    for name in NEIGHBOUR_OUTPUTS:
         value = alone.calculate(name, "2027")[0]
-        assert together.calculate(name, "2027")[0] == value, name
+        assert first.calculate(name, "2027")[0] == value, name
+        assert last.calculate(name, "2027")[-1] == value, name
     income = alone.calculate("family_income", "2027")[0]
     assert income == _nearest_32_bit(Fraction(exact))
 
@@ -2748,3 +2776,18 @@ def test_add_cents_and_cents_by_family_never_wrap():
             np.array([1, -math.inf], dtype=object),
         ).tolist()
     assert mixed[0] == 6 and math.isnan(mixed[1])
+
+
+def test_nan_income_gives_nan_best_start_at_a_zero_amount():
+    # NaN income gives NaN Best Start to a family with an abatable child,
+    # including when a reform sets the amount to zero.
+    system = _reformed("best_start.rates.annual_rate", APRIL, 0)
+    worker = {"age": 35, "employment_income": math.nan}
+    assert math.isnan(_amounts(system, [worker], [TODDLER], names=[BEST_START])[0])
+
+
+def test_excess_dollars_of_extreme_amounts_is_infinite():
+    with np.errstate(all="raise"):
+        huge = excess_dollars(np.array([1.7e308]), np.array([-math.inf]))
+        over = excess_dollars(np.array([math.inf]), np.array([1.7e308]))
+    assert huge.tolist() == [math.inf] and over.tolist() == [math.inf]

@@ -387,3 +387,34 @@ def test_reform_dated_1_january_changes_the_last_90_days():
     # 1 January to 31 March 2025 are the last 90 days of tax year 2024-25.
     ftc = simulation.calculate("family_tax_credit", "2025")[0]
     assert ftc == pytest.approx(7_524 + 6_130 + 1_000 * 90 / 365, abs=0.001)
+
+
+CREDITS = ["family_tax_credit", "in_work_tax_credit", "best_start"]
+
+
+def test_a_year_from_1_january_gives_the_bare_years_credits():
+    simulation = Simulation(
+        tax_benefit_system=NewZealandTaxBenefitSystem(), situation=_two_children("2027")
+    )
+    for name in CREDITS:
+        bare = simulation.calculate(name, "2027")[0]
+        assert simulation.calculate(name, "year:2027-01-01")[0] == bare, name
+
+
+def test_a_month_gives_a_twelfth_of_its_years_credits():
+    simulation = Simulation(
+        tax_benefit_system=NewZealandTaxBenefitSystem(), situation=_two_children("2027")
+    )
+    # The family gets $14,375 Family Tax Credit and $7,670 In-Work Tax Credit.
+    for name, year in [(CREDITS[0], 14_375), (CREDITS[1], 7_670), (CREDITS[2], 0)]:
+        month = simulation.calculate(name, "2027-05")[0]
+        assert month == pytest.approx(year / 12, abs=0.001), name
+
+
+def test_a_year_from_another_month_raises_for_each_credit():
+    simulation = Simulation(
+        tax_benefit_system=NewZealandTaxBenefitSystem(), situation=_two_children("2027")
+    )
+    for name in CREDITS:
+        with pytest.raises(ValueError):
+            simulation.calculate(name, "year:2026-04")
