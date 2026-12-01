@@ -3,7 +3,9 @@ Validation tests for PolicyEngine NZ.
 
 The income tax cases are hand-computed from Income Tax Act 2007 sch 1 pt A
 table 1, as replaced by the Taxation (Income Tax Rate and Other Amendments)
-Act 2020 s 16, for the year ending 31 March 2024 (period 2024).
+Act 2020 s 16, for the year ending 31 March 2024 (period 2024). The Family
+Tax Credit and Best Start cases are hand-computed from Income Tax Act 2007
+ss MD 3 and MG 2 for the same year.
 
 Some other scenarios were modeled on the examples in Treasury's public
 Income Explorer (https://github.com/Treasury-Analytics-and-Insights). They
@@ -31,7 +33,9 @@ def _make_single_person_situation(income, period="2024"):
 
 
 class TestTreasuryValidation:
-    """Hand-computed income tax cases for the year ending 31 March 2024.
+    """Hand-computed income tax, Family Tax Credit and Best Start cases.
+
+    Each covers the year ending 31 March 2024.
 
     Some other scenarios here were modeled on Income Explorer examples and
     are loose smoke checks.
@@ -106,10 +110,8 @@ class TestTreasuryValidation:
         )
         ftc = simulation.calculate("family_tax_credit", "2024")[0]
 
-        # Treasury tool shows approximately these values
-        assert ftc > 10_000, (
-            "Family Tax Credit should be substantial for low-income family"
-        )
+        # Income Tax Act 2007 s MD 3(4), 2023-24 amounts, for 366 days ÷ 365
+        assert ftc == pytest.approx((7_121 + 5_802) * 366 / 365, abs=0.001)
 
     def test_marginal_income_tax_rate_at_50000(self):
         """Check the 30% marginal income tax rate at $50,000 for 2023-24."""
@@ -155,8 +157,8 @@ class TestTreasuryValidation:
     def test_best_start_tax_credit(self):
         """
         Test Best Start Tax Credit calculations.
-        $68/week (2023-04-01 rate at 2024-01-01) for children under 3,
-        income-tested after year 1.
+        Hand-computed from Income Tax Act 2007 s MG 2 and SL 2022/296 cl 6:
+        a baby aged 0 at 31 March 2024 is taken as born on 1 October 2023.
         """
         # Family with baby, income below threshold
         situation = {
@@ -192,11 +194,9 @@ class TestTreasuryValidation:
             tax_benefit_system=self.system,
             situation=situation,
         )
-        # Expected: $68 * 52 = $3,536 per year (2023-04-01 rate at 2024-01-01)
         best_start = simulation.calculate("best_start", "2024")[0]
-        assert abs(best_start - 3_536) < 100, (
-            f"Best Start should be ~$3,536 for baby, got ${best_start}"
-        )
+        # $3,632 for the 183 days from 1 October 2023 to 31 March 2024
+        assert best_start == pytest.approx(3_632 * 183 / 365, abs=0.001)
 
 
 class TestIRDNumberValidation:

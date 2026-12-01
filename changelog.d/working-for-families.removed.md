@@ -1,0 +1,1 @@
+Removed the Working for Families parameters family_tax_credit_rates.rates.child_0_15 and child_16_18, in_work_tax_credit.work_hours, and best_start.rates.weekly_rate, income_test.year_1_threshold and income_test.years_2_3_threshold, and the child_age_months variable.
