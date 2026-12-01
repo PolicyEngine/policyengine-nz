@@ -6,6 +6,7 @@ Today's formulas pass the helpers none of these inputs, except a 16- or
 
 import math
 import struct
+from collections import UserList
 from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
@@ -186,17 +187,17 @@ def _nearest_float32(exact):
 
     The number must lie below the 32-bit overflow midpoint, 2**128 - 2**103.
     """
-    with np.errstate(over="ignore"):
+    with np.errstate(all="ignore"):
         guess = np.float32(float(exact))
-    candidates = [
-        value
-        for value in (
-            guess,
-            np.nextafter(guess, np.float32(np.inf)),
-            np.nextafter(guess, np.float32(0)),
-        )
-        if np.isfinite(value)
-    ]
+        candidates = [
+            value
+            for value in (
+                guess,
+                np.nextafter(guess, np.float32(np.inf)),
+                np.nextafter(guess, np.float32(0)),
+            )
+            if np.isfinite(value)
+        ]
     return float(
         min(
             candidates,
@@ -206,6 +207,13 @@ def _nearest_float32(exact):
             ),
         )
     )
+
+
+def test_the_reference_rounding_raises_no_floating_point_error():
+    smallest = float(np.nextafter(np.float32(0), np.float32(1)))
+    with np.errstate(all="raise"):
+        assert _nearest_float32(Fraction(LARGEST_FLOAT32)) == LARGEST_FLOAT32
+        assert _nearest_float32(Fraction(smallest)) == smallest
 
 
 def test_stored_keeps_mains_results_for_other_denominators():
@@ -247,11 +255,50 @@ def test_zeros_and_infinities_take_the_sign_of_the_quotient(denominator):
 
 @pytest.mark.parametrize("denominator", [Fraction(100, 3), Fraction(-100, 3)])
 def test_the_exact_quotient_keeps_a_nans_bits(denominator):
-    # A negative NaN with a payload; the 32-bit result keeps neither.
+    # A negative NaN with a payload in its lowest bit. _quotient keeps every
+    # bit; stored's 32-bit result keeps the sign and drops that bit.
     bits = 0xFFF8000000000001
     nan = struct.unpack("<d", struct.pack("<Q", bits))[0]
     quotient = _quotient(nan, denominator)
     assert struct.unpack("<Q", struct.pack("<d", quotient))[0] == bits
+
+
+def _bits(value):
+    return struct.unpack("<Q", struct.pack("<d", value))[0]
+
+
+def _nan(bits):
+    return struct.unpack("<d", struct.pack("<Q", bits))[0]
+
+
+@pytest.mark.parametrize("path", ["64-bit", "exact"])
+@pytest.mark.parametrize("denominator", [100, -100])
+@pytest.mark.parametrize(
+    "given, kept",
+    [
+        # The lowest payload bit does not fit in 32 bits; the 30th does.
+        (0x7FF8000000000001, 0x7FF8000000000000),
+        (0xFFF8000000000001, 0xFFF8000000000000),
+        (0x7FF8000020000000, 0x7FF8000020000000),
+        (0xFFF8000020000000, 0xFFF8000020000000),
+    ],
+)
+def test_a_stored_nan_keeps_its_sign_and_the_payload_bits_32_bits_hold(
+    given, kept, denominator, path
+):
+    numerators = [_nan(given)] + ([Fraction(1, 3)] if path == "exact" else [])
+    assert _bits(stored(numerators, denominator)[0]) == kept
+
+
+@pytest.mark.parametrize("path", ["64-bit", "exact"])
+@pytest.mark.parametrize("denominator", [100, -100])
+@pytest.mark.parametrize("text", ["NaN", "-NaN", "sNaN", "-sNaN7", "NaN12"])
+def test_a_decimal_nan_keeps_its_sign(text, denominator, path):
+    value = Decimal(text)
+    numerators = [value] + ([Fraction(1, 3)] if path == "exact" else [])
+    result = stored(numerators, denominator)[0]
+    assert math.isnan(result)
+    assert math.copysign(1, result) == (-1 if value.is_signed() else 1)
 
 
 @pytest.mark.parametrize("denominator", [0, 0.0, math.inf, math.nan, "100"])
@@ -476,11 +523,24 @@ def test_dates_and_durations_inside_a_sequence_are_not_numbers(kind):
     # NumPy would turn these dates and durations into integers.
     row = np.array([1], dtype=kind)
     held = np.array([Decimal(2)], dtype=object)
+
+    class ArrayLike:
+        def __array__(self, dtype=None, copy=None):
+            return row
+
     calls = {
         "stored": (lambda: stored([row]), [[1.0]]),
+        "stored UserList": (lambda: stored(UserList([row])), [[1.0]]),
+        "stored array-like": (lambda: stored([ArrayLike()]), [[1.0]]),
         "add_cents": (lambda: add_cents([row], [[1]]), [[2]]),
+        "add_cents array-like": (lambda: add_cents([ArrayLike()], [[1]]), [[2]]),
         "finite_parts": (lambda: finite_parts([row])[0], [[1]]),
+        "finite_parts UserList": (lambda: finite_parts(UserList([row]))[0], [[1]]),
         "exact_counts rows": (lambda: exact_counts([row, held])[0], [[1], [2]]),
+        "exact_counts UserList": (
+            lambda: exact_counts(UserList([row, held]))[0],
+            [[1], [2]],
+        ),
         "exact_counts nested": (lambda: exact_counts(([row],))[0], [[[1]]]),
         "exact_counts values": (lambda: exact_counts([[row[0]]])[0], [[1]]),
     }
@@ -507,6 +567,104 @@ def test_a_number_subclass_divides_as_the_number_it_holds(value):
     # NumPy converts a subclass with its own __float__.
     assert stored([value]).tolist() == [1.0]
     assert stored([value, Fraction(1, 3)]).tolist()[0] == 1.0
+
+
+class _FloatOverrides(float):
+    def __float__(self):
+        return 2.0
+
+    def __truediv__(self, other):
+        return 2.0
+
+    def as_integer_ratio(self):
+        return (2, 1)
+
+
+class _IntOverrides(int):
+    def __float__(self):
+        return 2.0
+
+    def __truediv__(self, other):
+        return 2.0
+
+    def as_integer_ratio(self):
+        return (2, 1)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        _FloatOverrides(1.0),
+        _FloatOverrides(-0.0),
+        _FloatOverrides(math.inf),
+        _FloatOverrides(-math.inf),
+        _FloatOverrides(math.nan),
+        _FloatOverrides(-math.nan),
+        _IntOverrides(1),
+        _IntOverrides(-3),
+    ],
+    ids=["1.0", "-0.0", "inf", "-inf", "nan", "-nan", "int 1", "int -3"],
+)
+@pytest.mark.parametrize("denominator", [1, -100, Fraction(100, 3)])
+def test_a_subclass_with_its_own_arithmetic_divides_as_the_number_it_holds(
+    value, denominator
+):
+    plain = float.__float__(value) if isinstance(value, float) else int.__int__(value)
+    expected = stored([plain], denominator).tobytes()
+    assert stored([value], denominator).tobytes() == expected
+    assert stored(np.array([value], dtype=object), denominator).tobytes() == expected
+    beside = stored([value, Fraction(1, 3)], denominator)[:1]
+    assert beside.tobytes() == expected
+
+
+class _ClaimsDates(np.ndarray):
+    @property
+    def dtype(self):
+        return np.dtype("datetime64[ns]")
+
+
+class _ClaimsIntegers(np.ndarray):
+    @property
+    def dtype(self):
+        return np.dtype("int64")
+
+
+def test_an_array_subclass_is_checked_as_the_array_it_holds():
+    numbers = np.array([1]).view(_ClaimsDates)
+    dates = np.array([1], dtype="datetime64[ns]").view(_ClaimsIntegers)
+    for given in (numbers, [numbers], UserList([numbers])):
+        assert stored(given).tolist() in ([1.0], [[1.0]])
+    for given in (dates, [dates], UserList([dates])):
+        with pytest.raises(ValueError, match="numbers"):
+            stored(given)
+        with pytest.raises(ValueError, match="numbers"):
+            exact_counts(given)
+
+
+@pytest.mark.parametrize("kind", ["datetime64[ns]", "timedelta64[ns]", "int64"])
+@pytest.mark.parametrize("beside", [[], [1]], ids=["alone", "beside a number"])
+def test_an_array_held_in_one_slot_is_not_a_number(kind, beside):
+    # np.array would read the items of an array held alone, as integers for
+    # dates.
+    cents = np.empty(1 + len(beside), dtype=object)
+    cents[0] = np.array([1], dtype=kind)
+    cents[1:] = beside
+    ones = [1] * len(cents)
+    family = SimpleNamespace(count=1, members_entity_id=np.zeros(len(cents), int))
+    for given in (cents, [cents]):
+        with pytest.raises(ValueError, match="numbers"):
+            stored(given)
+        with pytest.raises(ValueError, match="numbers"):
+            finite_parts(given)
+        with pytest.raises(ValueError, match="whole numbers"):
+            exact_counts(given)
+    with pytest.raises(ValueError, match="whole numbers"):
+        add_cents(cents, ones)
+    with pytest.raises(ValueError, match="whole numbers"):
+        cents_by_family(family, cents)
+    cents[0] = 2
+    assert add_cents(cents, ones).tolist() == [3] + [2] * len(beside)
+    assert cents_by_family(family, cents).tolist() == [2 + len(beside)]
 
 
 def test_a_zero_dimensional_sum_is_an_array():
@@ -634,6 +792,16 @@ def test_counts_keep_their_shape_and_need_a_day_axis():
 def test_counts_must_be_whole_numbers(count):
     with pytest.raises(ValueError, match="whole numbers"):
         exact_counts(np.array([[count, 0]], dtype=object))
+
+
+@pytest.mark.parametrize(
+    "rows", [[["1", "2"]], [[b"1", b"2"]], [[1, "2"]]], ids=["text", "bytes", "mixed"]
+)
+def test_rows_of_text_are_not_counts(rows):
+    # NumPy reads these rows as an array of text, which exact_counts rejects
+    # before it reads any count.
+    with pytest.raises(ValueError, match="must be numbers; got an array of"):
+        exact_counts(rows)
 
 
 def test_core_counts_stay_as_they_are_and_others_become_64_bit():

@@ -44,6 +44,7 @@ import math
 import numbers
 import re
 from collections import namedtuple
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -573,7 +574,19 @@ def _python_cents(cents):
     if cents.dtype != object:
         return cents
     values = [_python_number(value) for value in cents.ravel().tolist()]
-    return np.array(values, dtype=object).reshape(cents.shape)
+    return _held(values, cents.shape)
+
+
+def _held(values, shape):
+    """Return the values in an object array of the shape, each held as it is.
+
+    np.array would read the items of an array held in a slot, and turn its
+    dates or durations into integers, so each value goes into its own slot.
+    """
+    held = np.empty(len(values), dtype=object)
+    for i, value in enumerate(values):
+        held[i] = value
+    return held.reshape(shape)
 
 
 def _object_unless_array(values):
@@ -582,7 +595,8 @@ def _object_unless_array(values):
     A subclass such as np.matrix changes what ravel and tolist give. NumPy
     would turn the integers of a sequence into 64-bit floats beside a float.
     An array of dates, durations, text or another kind that is not a number
-    raises an error (see _number_array), inside a sequence too.
+    raises an error (see _number_array), inside a sequence too (see
+    _nested_numbers).
     """
     if isinstance(values, np.ndarray):
         return _number_array(np.asarray(values))
@@ -593,13 +607,26 @@ def _object_unless_array(values):
 def _nested_numbers(values):
     """Raise an error for an array of dates, durations or text inside a sequence.
 
-    NumPy turns the dates or durations of an array inside a list or tuple into
-    integers when it builds an array around them, so each such array's kind is
-    checked first, at any depth.
+    When NumPy builds an array around a sequence, it reads the items of each
+    sequence and array-like value inside it, and turns their dates or
+    durations into integers. So this checks first, at any depth, the kind of
+    each array (a subclass as the plain array it holds), of each value NumPy
+    reads through __array__ or the array interfaces, and the items of each
+    other value with a length and items, as NumPy reads them. Text, bytes and
+    mappings are single values to NumPy, and NumPy keeps an array held in an
+    object array's slot as one value, which each helper rejects as not a
+    number.
     """
     if isinstance(values, np.ndarray):
-        _number_array(values)
-    elif isinstance(values, (list, tuple)):
+        _number_array(np.asarray(values))
+    elif isinstance(values, (str, bytes, bytearray, memoryview, Mapping)):
+        return
+    elif any(
+        hasattr(values, name)
+        for name in ("__array__", "__array_interface__", "__array_struct__")
+    ):
+        _nested_numbers(np.asarray(values))
+    elif hasattr(type(values), "__getitem__") and hasattr(type(values), "__len__"):
         for value in values:
             _nested_numbers(value)
 
@@ -713,8 +740,9 @@ def stored(numerators, denominator=1):
     that is not an array keeps its integers, which NumPy would otherwise turn
     into 64-bit floats beside a float. The denominator is a finite number
     other than zero, which stored also holds exactly. Infinities and zeros take the sign
-    that dividing by the denominator gives them, and NaN stays NaN. The result
-    is in 64 bits, and Core stores it unchanged.
+    that dividing by the denominator gives them, and NaN stays NaN with its
+    sign; like any conversion to 32 bits, the result can drop the low bits of
+    a NaN's payload. The result is in 64 bits, and Core stores it unchanged.
     """
     denominator = _divisor(denominator)
     numerators = _object_unless_array(numerators)
@@ -730,6 +758,8 @@ def stored(numerators, denominator=1):
         # rounds once. It may underflow or overflow, which rounds correctly.
         # Only a built-in float or int takes this path: NumPy converts a
         # subclass with its own __float__, which may give another value.
+        # _python_number has already turned a subclass into the number it
+        # holds, so this check is a second guard.
         with np.errstate(all="ignore"):
             quotients = np.array(values, dtype=float) / divisor
     else:
@@ -825,10 +855,14 @@ def _python_number(value):
     becomes the float it holds, or, if it is wider than 64 bits and no float
     holds it, the int or Fraction equal to it. A finite Decimal becomes the
     int or Fraction equal to it, or the float zero of its sign; an infinite
-    Decimal or NaN becomes that float. NumPy makes a duration a kind of
-    integer, but a duration is not a number, so this raises an error for one.
-    Any other value is returned unchanged.
+    Decimal becomes that float, and a Decimal NaN becomes a float NaN of its
+    sign. A subclass of float or int becomes the built-in float or int it
+    holds, since its own conversions and arithmetic may give another value.
+    NumPy makes a duration a kind of integer, but a duration is not a number,
+    so this raises an error for one. Any other value is returned unchanged.
     """
+    if type(value) is float or type(value) is int:
+        return value
     if isinstance(value, np.bool_):
         return bool(value)
     if isinstance(value, np.integer):
@@ -845,10 +879,15 @@ def _python_number(value):
         # A signalling NaN raises on comparison or conversion, so it is
         # tested first.
         if value.is_nan():
-            return math.nan
+            return -math.nan if value.is_signed() else math.nan
         if value.is_infinite() or value.is_zero():
             return float(value)
         return _exact(value)
+    if isinstance(value, float) and type(value) is not float:
+        # float.__float__ reads the value the subclass holds.
+        return float.__float__(value)
+    if isinstance(value, int) and type(value) not in (int, bool):
+        return int.__int__(value)
     return value
 
 
