@@ -392,29 +392,34 @@ def test_reform_dated_1_january_changes_the_last_90_days():
 CREDITS = ["family_tax_credit", "in_work_tax_credit", "best_start"]
 
 
-def test_a_year_from_1_january_gives_the_bare_years_credits():
-    simulation = Simulation(
-        tax_benefit_system=NewZealandTaxBenefitSystem(), situation=_two_children("2027")
+def _with_toddler(period):
+    """Return the two-child family with the younger child aged 2."""
+    situation = _two_children(period)
+    situation["people"]["child2"] = {"age": {period: 2}}
+    return Simulation(
+        tax_benefit_system=NewZealandTaxBenefitSystem(), situation=situation
     )
+
+
+def test_a_year_from_1_january_gives_the_bare_years_credits():
+    simulation = _with_toddler("2027")
     for name in CREDITS:
         bare = simulation.calculate(name, "2027")[0]
         assert simulation.calculate(name, "year:2027-01-01")[0] == bare, name
 
 
 def test_a_month_gives_a_twelfth_of_its_years_credits():
-    simulation = Simulation(
-        tax_benefit_system=NewZealandTaxBenefitSystem(), situation=_two_children("2027")
-    )
-    # The family gets $14,375 Family Tax Credit and $7,670 In-Work Tax Credit.
-    for name, year in [(CREDITS[0], 14_375), (CREDITS[1], 7_670), (CREDITS[2], 0)]:
+    simulation = _with_toddler("2027")
+    # The family gets $14,375 Family Tax Credit, $7,670 In-Work Tax Credit and
+    # $4,041 Best Start, which is $336.75 a month.
+    for name, year in zip(CREDITS, [14_375, 7_670, 4_041]):
         month = simulation.calculate(name, "2027-05")[0]
         assert month == pytest.approx(year / 12, abs=0.001), name
 
 
-def test_a_year_from_another_month_raises_for_each_credit():
-    simulation = Simulation(
-        tax_benefit_system=NewZealandTaxBenefitSystem(), situation=_two_children("2027")
-    )
+@pytest.mark.parametrize("period", ["year:2026-04", "year:2027-01-02"])
+def test_a_year_from_another_day_raises_for_each_credit(period):
+    simulation = _with_toddler("2027")
     for name in CREDITS:
-        with pytest.raises(ValueError):
-            simulation.calculate(name, "year:2026-04")
+        with pytest.raises(ValueError, match="years that start on 1 January"):
+            simulation.calculate(name, period)

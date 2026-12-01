@@ -2010,6 +2010,19 @@ def test_a_small_positive_rate_abates():
     assert amounts == _close(0.05, 7_921 - 0.05)
 
 
+def test_a_rate_of_a_tenth_abates_exactly():
+    # $100,000 at 10% over a zero threshold abates $10,000 of a $10,000.01
+    # Family Tax Credit, which leaves one cent. The 32-bit float nearest 0.1 is
+    # 0.10000000149, which would leave $0.0098510.
+    system = _reforms(
+        (f"{FTC_RATES}.eldest_child", APRIL, 10_000.01), *_abated_at(0, 0.1)
+    )
+    worker = {"age": 35, "employment_income": 100_000}
+    with np.errstate(all="raise"):
+        ftc = _amounts(system, [worker], [CHILD], names=[FTC])
+    assert ftc == [float(np.float32(0.01))]
+
+
 NEIGHBOUR_OUTPUTS = [
     "family_income",
     "best_start_family_income",
@@ -2062,23 +2075,56 @@ INVESTOR_CHILD = {
 def test_a_neighbour_changes_no_familys_income_or_credit(
     system, parents, children, exact, threshold
 ):
-    # At a $2**49 threshold, the abatement is a few million dollars.
     if threshold is not None:
         system = _reformed(f"{FTC_TEST}.full_payment_threshold", APRIL, threshold)
     neighbours = [
         ([{"age": 35}], [{**CHILD, "investment_income": 2**40}], {}),
         ([{"age": 35, "employment_income": 2**40}], [CHILD], {}),
     ]
-    family = (parents, children, {})
-    alone = _simulation(system, [family])
-    first = _simulation(system, [family, *neighbours])
-    last = _simulation(system, [*neighbours, family])
-    for name in NEIGHBOUR_OUTPUTS:
-        value = alone.calculate(name, "2027")[0]
-        assert first.calculate(name, "2027")[0] == value, name
-        assert last.calculate(name, "2027")[-1] == value, name
-    income = alone.calculate("family_income", "2027")[0]
-    assert income == _nearest_32_bit(Fraction(exact))
+    alone = _side_by_side(system, [(parents, children, {}), *neighbours])
+    income = _nearest_32_bit(Fraction(exact))
+    assert alone[0]["family_income"] == income
+    # The family abates 27.5% of its stored income's complete dollars over the
+    # threshold. Under $2**49, both families near a midpoint store $2**49 +
+    # $2**26, which abates $18,454,938.
+    over = int(income) - (44_900 if threshold is None else threshold)
+    abatement = _nearest_32_bit(Fraction(0.275) * over)
+    assert alone[0]["family_credit_abatement"] == abatement
+
+
+def _side_by_side(system, families):
+    """Assert that each family's outputs are its own in either order.
+
+    Return each family's outputs on its own.
+    """
+    alone = [
+        {
+            name: _simulation(system, [family]).calculate(name, "2027")[0]
+            for name in NEIGHBOUR_OUTPUTS
+        }
+        for family in families
+    ]
+    for order in (range(len(families)), reversed(range(len(families)))):
+        order = list(order)
+        together = _simulation(system, [families[i] for i in order])
+        for name in NEIGHBOUR_OUTPUTS:
+            values = together.calculate(name, "2027")
+            for position, i in enumerate(order):
+                assert values[position] == alone[i][name], (name, i)
+    return alone
+
+
+def test_ordinary_families_side_by_side_keep_their_own_results(system):
+    # Incomes below 2**40 dollars sum in 64-bit integers. The two toddlers'
+    # families get different positive Best Start amounts: $4,041, and $4,041
+    # less 21% of the $11,000 over $79,000.
+    families = [
+        ([WORKER], [TODDLER], {}),
+        ([{"age": 35, "employment_income": 90_000}], [TODDLER], {}),
+        ([{"age": 35, "employment_income": 60_000}], [CHILD, CHILD], {}),
+    ]
+    alone = _side_by_side(system, families)
+    assert [values[BEST_START] for values in alone] == [4_041, 1_731, 0]
 
 
 def _nearest_32_bit(exact):
@@ -2780,10 +2826,13 @@ def test_add_cents_and_cents_by_family_never_wrap():
 
 def test_nan_income_gives_nan_best_start_at_a_zero_amount():
     # NaN income gives NaN Best Start to a family with an abatable child,
-    # including when a reform sets the amount to zero.
+    # including when a reform sets the amount to zero. A family with only a
+    # school-age child gets $0.
     system = _reformed("best_start.rates.annual_rate", APRIL, 0)
     worker = {"age": 35, "employment_income": math.nan}
-    assert math.isnan(_amounts(system, [worker], [TODDLER], names=[BEST_START])[0])
+    families = [([worker], [TODDLER], {}), ([worker], [CHILD], {})]
+    best_start = _simulation(system, families).calculate(BEST_START, "2027")
+    assert _or_none(best_start.tolist()) == [None, 0]
 
 
 def test_excess_dollars_of_extreme_amounts_is_infinite():
