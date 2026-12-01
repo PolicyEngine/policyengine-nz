@@ -16,6 +16,7 @@ import pytest
 from policyengine_core.simulations import Simulation
 
 from policyengine_nz import NewZealandTaxBenefitSystem
+from policyengine_nz.tests.calculated import store_as_calculated
 from policyengine_nz.working_for_families import (
     _checked,
     _shown,
@@ -2592,12 +2593,21 @@ def test_an_input_with_two_values_for_each_family_raises(system):
 )
 def test_business_income_that_is_not_a_number_shows_no_earnings(business, status, iwtc):
     system = _reformed(f"{FTC_TEST}.abatement_rate", APRIL, 0)
-    caregiver = {
-        "age": 35,
-        "self_employment_income": business,
-        "in_work_tax_credit_earner_status": status,
-    }
-    amounts = _amounts(system, [caregiver], [CHILD, TODDLER], names=[IWTC])
+    caregiver = {"age": 35, "in_work_tax_credit_earner_status": status}
+    if math.isnan(business):
+        # Core refuses NaN as an input, so NaN comes from a calculation. It
+        # replaces business income of $100, which would show earnings.
+        earner = {**caregiver, "self_employment_income": 100}
+        simulation = _simulation(system, [([earner], [CHILD, TODDLER], {})])
+        store_as_calculated(
+            simulation, "self_employment_income", "2027", [business, 0, 0]
+        )
+        income = simulation.calculate("self_employment_income", "2027")
+        assert np.isnan(income[0])
+        amounts = [float(simulation.calculate(IWTC, "2027")[0])]
+    else:
+        caregiver["self_employment_income"] = business
+        amounts = _amounts(system, [caregiver], [CHILD, TODDLER], names=[IWTC])
     assert amounts == _close(iwtc)
 
 
@@ -2703,7 +2713,8 @@ def test_a_signalling_nan_income_gives_nan_to_its_own_family(system, name, first
         values = np.zeros(2, dtype=np.float32)
         values[theirs] = alone[name]
         values[mine] = SIGNALLING_NAN
-    simulation.set_input(name, "2027", values)
+    # Core refuses NaN as an input, so NaN comes from a calculation.
+    store_as_calculated(simulation, name, "2027", values)
     with np.errstate(all="raise"):
         results = {n: simulation.calculate(n, "2027") for n in NINE_OUTPUTS}
     for output in NINE_OUTPUTS:
@@ -2736,8 +2747,11 @@ def test_entity_values_returns_a_quiet_nan_for_a_signalling_one(shape):
 
 def test_signalling_nan_business_income_at_a_zero_rate_shows_no_earnings():
     system = _reformed(f"{FTC_TEST}.abatement_rate", APRIL, 0)
-    simulation = _simulation(system, [([{"age": 35}], [CHILD, TODDLER], {})])
-    simulation.set_input(
+    # The NaN replaces business income of $100, which would show earnings.
+    earner = {"age": 35, "self_employment_income": 100}
+    simulation = _simulation(system, [([earner], [CHILD, TODDLER], {})])
+    store_as_calculated(
+        simulation,
         "self_employment_income",
         "2027",
         np.array([SIGNALLING_NAN, 0, 0], dtype=np.float32),
@@ -2829,14 +2843,26 @@ def test_nan_income_gives_nan_best_start_at_a_zero_amount():
     # including when a reform sets the amount to zero. A family with only a
     # school-age child, and a toddler's family with income, get $0.
     system = _reformed("best_start.rates.annual_rate", APRIL, 0)
-    unknown = {"age": 35, "employment_income": math.nan}
+    unknown = {"age": 35}
     families = [
         ([unknown], [TODDLER], {}),
         ([unknown], [CHILD], {}),
         ([WORKER], [TODDLER], {}),
     ]
     for order in (families, families[::-1]):
-        best_start = _simulation(system, order).calculate(BEST_START, "2027")
+        simulation = _simulation(system, order)
+        # Core refuses NaN as an input, so NaN comes from a calculation. Each
+        # family is a parent and then a child.
+        incomes = [
+            value
+            for parents, _, _ in order
+            for value in (
+                math.nan if parents[0] is unknown else WORKER["employment_income"],
+                0,
+            )
+        ]
+        store_as_calculated(simulation, "employment_income", "2027", incomes)
+        best_start = simulation.calculate(BEST_START, "2027")
         expected = [None, 0, 0] if order is families else [0, 0, None]
         assert _or_none(best_start.tolist()) == expected
 

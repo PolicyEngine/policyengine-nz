@@ -10,6 +10,7 @@ from policyengine_core.simulations import SimulationBuilder
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz import NewZealandTaxBenefitSystem
+from policyengine_nz.tests.calculated import store_as_calculated
 
 AMOUNT = "accommodation_supplement_before_abatement"
 ASSETS_TEST = "accommodation_supplement_meets_cash_assets_test"
@@ -293,7 +294,14 @@ def test_day_raises(system, variable):
 def test_missing_and_unbounded_inputs_give_finite_results(
     system, variable, value, weekly_rate, meets_test
 ):
-    simulation = _simulation(system, {"2026": {variable: value}})
+    if np.isnan(value):
+        # Core refuses NaN as an input, so NaN comes from a calculation.
+        with pytest.raises(ValueError, match="contains NaN"):
+            _simulation(system, {"2026": {variable: value}})
+        simulation = _simulation(system, {"2026": {}})
+        store_as_calculated(simulation, variable, "2026", [value])
+    else:
+        simulation = _simulation(system, {"2026": {variable: value}})
     assert simulation.calculate(AMOUNT, "2026")[0] == pytest.approx(52 * weekly_rate)
     assert simulation.calculate(ASSETS_TEST, "2026").tolist() == [meets_test]
 

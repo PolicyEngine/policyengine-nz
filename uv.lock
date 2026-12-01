@@ -1166,7 +1166,7 @@ wheels = [
 
 [[package]]
 name = "policyengine-core"
-version = "3.20.0"
+version = "3.38.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dpath" },
@@ -1186,9 +1186,9 @@ dependencies = [
     { name = "standard-imghdr" },
     { name = "wheel" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d3/d7/cd4ae165221b3d5630a5c95e6df0a10be06d461b6545552a5f4a11c40907/policyengine_core-3.20.0.tar.gz", hash = "sha256:10c428467c8629861986f356f7f13ff8bf23ec907961779cf9f6add63f147fdf", size = 159655, upload-time = "2025-08-12T15:54:35.437Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d5/ba/c193d460a5dda9f23bb3263c2e0fdd1cb52b9d1e2c73891a1b7c5c362ced/policyengine_core-3.38.0.tar.gz", hash = "sha256:a499fb1dbc41478be78a241c66a4cff171db8675ca8b67f1b40c8a43b1f06726", size = 874191, upload-time = "2026-11-27T14:59:11.371Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/01/47/9cd4a2cfd675c5267dc905b2f23313b37df734f94f65490ca083422db39f/policyengine_core-3.20.0-py3-none-any.whl", hash = "sha256:c802edf10059242f7c03b54f7e8c78703ae053defcfe4ec75c677ed0714c07a6", size = 220871, upload-time = "2025-08-12T15:54:33.799Z" },
+    { url = "https://files.pythonhosted.org/packages/17/cf/b2710cba05175c745dd7053b044f0250524f678d28952543206e9b97218b/policyengine_core-3.38.0-py3-none-any.whl", hash = "sha256:b434fb38e3f6092c5dd59e95faee42de5216146380de81b7dd3d990b0179e345", size = 336364, upload-time = "2026-11-27T14:59:09.404Z" },
 ]
 
 [[package]]
@@ -1248,7 +1248,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.24.2" },
     { name = "pandas", specifier = ">=2.2.3" },
     { name = "plotly", marker = "extra == 'dev'", specifier = ">=5.19.0" },
-    { name = "policyengine-core", specifier = ">=3.19.0" },
+    { name = "policyengine-core", specifier = ">=3.38.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.4" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=6.0.0" },
     { name = "pyyaml", specifier = ">=6.0" },

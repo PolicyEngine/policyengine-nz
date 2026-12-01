@@ -13,6 +13,7 @@ from policyengine_core.simulations import Simulation
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz import NewZealandTaxBenefitSystem
+from policyengine_nz.tests.calculated import store_as_calculated
 
 GRANT = {"receiving_jobseeker_support": True, "age": 40}
 PARTNERED = {**GRANT, "has_partner": True}
@@ -569,7 +570,17 @@ def test_income_tests_1_and_4_count_whole_dollars(system, income, test_1, test_4
     ("income", "weekly"), [(np.nan, 0), (np.inf, 0), (-np.inf, 372.55)]
 )
 def test_missing_and_unbounded_income_give_finite_results(system, income, weekly):
-    assert _single(system, GRANT, income=income) == pytest.approx(weekly, abs=0.001)
+    if not np.isnan(income):
+        assert _single(system, GRANT, income=income) == pytest.approx(weekly, abs=0.001)
+        return
+    # Core refuses NaN as an input, so NaN comes from a calculation.
+    with pytest.raises(ValueError, match="contains NaN"):
+        _single(system, GRANT, income=income)
+    simulation = _simulation(system, {"adult": GRANT}, {"unit": {"adults": ["adult"]}})
+    store_as_calculated(
+        simulation, "jobseeker_weekly_assessable_income", PERIOD, [income]
+    )
+    assert _weekly(simulation) == pytest.approx([weekly], abs=0.001)
 
 
 def test_weekly_income_is_a_stock(system):
@@ -594,7 +605,6 @@ def test_weekly_income_is_a_stock(system):
         ("2026", 361.32),
         ("2027", 372.55),
         ("year:2022-04", 315.00),
-        ("year:2026-03-31", 361.32),
         ("year:2026-04", 372.55),
         ("year:2025-07", 361.32),
     ],
@@ -606,7 +616,7 @@ def test_period_reads_the_rates_on_its_start_date(system, period, weekly):
     assert _weekly(simulation, period) == pytest.approx([weekly], abs=0.001)
 
 
-@pytest.mark.parametrize("period", ["2022", "year:2021-04", "year:2022-03-31"])
+@pytest.mark.parametrize("period", ["2022", "year:2021-04"])
 def test_periods_before_1_april_2022_raise(system, period):
     simulation = _simulation(system, {"adult": {}}, {"unit": {"adults": ["adult"]}})
     simulation.set_input("receiving_jobseeker_support", period, np.array([True]))

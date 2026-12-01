@@ -4,6 +4,7 @@ from policyengine_core.periods import instant
 from policyengine_core.simulations import SimulationBuilder
 
 from policyengine_nz import NewZealandTaxBenefitSystem
+from policyengine_nz.tests.calculated import store_as_calculated
 
 
 # By April start year: the GST-inclusive rate, the earnings cap and the maximum
@@ -283,8 +284,13 @@ def test_a_reform_applies_to_periods_that_start_in_it(
 
 @pytest.mark.parametrize("variable", ["employment_income", "acc_liable_income"])
 def test_negative_missing_and_unbounded_earnings(system, variable):
-    earnings = [-np.inf, -500, -0.01, np.nan, np.inf]
+    earnings = [-np.inf, -500, -0.01, np.inf]
     levy = _levy(system, "2026", earnings, variable)
     # 1.67% of the 152,790 cap.
-    expected = [0, 0, 0, np.nan, 2_551.593]
-    assert levy.tolist() == pytest.approx(expected, abs=0.001, nan_ok=True)
+    assert levy.tolist() == pytest.approx([0, 0, 0, 2_551.593], abs=0.001)
+    # Core refuses NaN as an input, and NaN from a calculation gives NaN.
+    with pytest.raises(ValueError, match="contains NaN"):
+        _levy(system, "2026", [np.nan], variable)
+    simulation = SimulationBuilder().build_default_simulation(system, count=1)
+    store_as_calculated(simulation, variable, "2026", [np.nan])
+    assert np.isnan(simulation.calculate("acc_earners_levy", "2026")).tolist() == [True]
