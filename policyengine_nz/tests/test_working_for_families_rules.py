@@ -1764,6 +1764,55 @@ def test_a_strange_value_from_after_the_tax_year_is_not_read(system, value):
     assert _amounts(reformed, [WORKER], [CHILD]) == _amounts(system, [WORKER], [CHILD])
 
 
+# A class's metaclass can define its own hash and comparison, which a test of
+# membership in a set of types would run. The checks compare types by
+# identity, so a reform value of such a class is rejected before any of its
+# methods or its metaclass's run.
+
+METHODS_RUN = []
+
+
+class _HashThatRaises(type):
+    def __hash__(cls):
+        METHODS_RUN.append("hash")
+        raise RuntimeError("metaclass hash ran")
+
+
+class _PosesAsInt64(type):
+    def __hash__(cls):
+        METHODS_RUN.append("hash")
+        return hash(np.int64)
+
+    def __eq__(cls, other):
+        METHODS_RUN.append("eq")
+        return other is np.int64 or other is cls
+
+
+class _FloatWithMetaclassHash(float, metaclass=_HashThatRaises):
+    pass
+
+
+class _IntPosingAsInt64(int, metaclass=_PosesAsInt64):
+    def __int__(self):
+        METHODS_RUN.append("int")
+        return 0
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(_FloatWithMetaclassHash(0.25), id="metaclass hash raises"),
+        pytest.param(_IntPosingAsInt64(7_921), id="metaclass poses as int64"),
+    ],
+)
+def test_a_value_whose_metaclass_poses_as_a_numpy_type_is_rejected(value):
+    system = _reformed(f"{FTC_RATES}.eldest_child", "2026-04-01", value)
+    METHODS_RUN.clear()
+    with pytest.raises(ValueError, match="eldest_child"):
+        _amounts(system, [WORKER], [CHILD])
+    assert METHODS_RUN == []
+
+
 @pytest.mark.parametrize(
     "path, value, income, expected",
     [

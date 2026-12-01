@@ -79,9 +79,11 @@ FLOAT32_TOP = 2**128 - 2**103
 FLOAT32_MAX = 2**128 - 2**104
 
 # A reform's rate, amount or threshold must have one of these exact types.
-# The checks convert a NumPy value to a Python int or float, exactly, first.
-NUMPY_INTEGERS = frozenset(np.dtype(code).type for code in "bBhHiIlLqQ")
-NUMPY_FLOATS = frozenset(np.dtype(code).type for code in "efdg")
+# The checks compare a value's type with each by identity, so no method of
+# the value's class or metaclass runs, and convert a NumPy value to a
+# Python int or float, exactly, first.
+NUMPY_INTEGERS = tuple(np.dtype(code).type for code in "bBhHiIlLqQ")
+NUMPY_FLOATS = tuple(np.dtype(code).type for code in "efdg")
 REAL_TYPES = (int, float, *NUMPY_INTEGERS, *NUMPY_FLOATS)
 # Ages are clipped to this many years either side of zero before a birth date
 # is imputed, which keeps the date arithmetic in 64 bits. Any age beyond it
@@ -207,14 +209,15 @@ def _number(value):
     A NumPy integer becomes the int it holds. A NumPy floating-point number
     becomes the float it holds, or None if a float cannot hold it exactly (a
     NaN included), so no comparison runs in the value's own precision. Any
-    other value gives None.
+    other value gives None. The type checks use identity alone, since a
+    membership test could run a metaclass's own hash or comparison.
     """
     kind = type(value)
     if kind is int or kind is float:
         return value
-    if kind in NUMPY_INTEGERS:
+    if any(kind is integer for integer in NUMPY_INTEGERS):
         return int(value)
-    if kind in NUMPY_FLOATS:
+    if any(kind is real for real in NUMPY_FLOATS):
         with np.errstate(all="ignore"):
             number = float(value)
             exact = bool(kind(number) == value)
