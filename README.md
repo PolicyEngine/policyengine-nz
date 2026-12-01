@@ -8,8 +8,8 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 - **Tax**: income tax and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start
-- **Benefits**: Jobseeker Support, NZ Superannuation, Accommodation Supplement
-- **Parameters that no formula uses yet**: the GST rate, and KiwiSaver contribution rates and government contribution amounts
+- **Benefits**: Jobseeker Support for a supplied grant, net of tax, after the income tests on a supplied weekly income; gross NZ Superannuation for a supplied recipient; and the Accommodation Supplement before income abatement, with its cash assets test
+- **Parameters that no formula uses yet**: the GST rate, the KiwiSaver contribution rates and the government contribution's settings
 
 ## Quick Start
 
@@ -73,11 +73,11 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 
 ### Social Security Benefits (Work and Income)
 - **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
-- **New Zealand Superannuation**: Universal pension from age 65
-- **Accommodation Supplement**: Housing cost assistance (regional variations)
+- **New Zealand Superannuation**: the annualised gross standard rate, from age 65, for a person that `receiving_nz_super` marks as a recipient
+- **Accommodation Supplement**: the annualised amount for the area before income abatement and rounding, and a separate cash assets test
 
 ### Retirement Savings
-- **KiwiSaver**: the model stores the default contribution rate (3.5% from 1 April 2026, 4% from 1 April 2028), the employer rate and the government contribution as parameters, and does not calculate contributions.
+- **KiwiSaver**: the model stores the standard default employee and employer contribution rates (3.5% from 1 April 2026 and 4% from 1 April 2028), the elective and reduced rates, and the government contribution's maximum, match rate and income threshold as parameters, and calculates no contributions.
 
 ## Data Sources
 
