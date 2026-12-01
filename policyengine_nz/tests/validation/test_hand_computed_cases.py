@@ -32,7 +32,7 @@ def _make_single_person_situation(income, period="2024"):
     }
 
 
-class TestTreasuryValidation:
+class TestHandComputedCases:
     """Hand-computed income tax, Family Tax Credit and Best Start cases.
 
     Each covers the year ending 31 March 2024.
