@@ -5,6 +5,7 @@ Today's formulas pass the helpers none of these inputs, except a 16- or
 """
 
 import math
+import struct
 from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from policyengine_core.simulations import Simulation
 from policyengine_nz import NewZealandTaxBenefitSystem
 from policyengine_nz.working_for_families import (
     _checked,
+    _quotient,
     add_cents,
     best_start_sums,
     cents_by_family,
@@ -149,6 +151,11 @@ def test_counts_must_sum_below_2_to_the_53():
         exact_counts(np.array([-(2**53)]))
     with pytest.raises(ValueError, match=r"2\*\*53"):
         exact_counts(np.array([[-(2**53), 0]]))
+    # Python cannot print an integer this large in full.
+    with pytest.raises(
+        ValueError, match=r"at least 2\*\*16609 in a row, which reaches 2\*\*53"
+    ):
+        exact_counts([[Decimal("1e5000")]])
 
 
 def _credit_sums(ftc_children, iwtc_children):
@@ -179,12 +186,17 @@ def _nearest_float32(exact):
 
     The number must lie below the 32-bit overflow midpoint, 2**128 - 2**103.
     """
-    guess = np.float32(float(exact))
-    candidates = (
-        guess,
-        np.nextafter(guess, np.float32(np.inf)),
-        np.nextafter(guess, np.float32(0)),
-    )
+    with np.errstate(over="ignore"):
+        guess = np.float32(float(exact))
+    candidates = [
+        value
+        for value in (
+            guess,
+            np.nextafter(guess, np.float32(np.inf)),
+            np.nextafter(guess, np.float32(0)),
+        )
+        if np.isfinite(value)
+    ]
     return float(
         min(
             candidates,
@@ -228,9 +240,18 @@ def test_zeros_and_infinities_take_the_sign_of_the_quotient(denominator):
     values = stored([0, -0.0, math.inf, math.nan], denominator).tolist()
     assert [math.copysign(1, value) for value in values[:3]] == [-1, 1, -1]
     assert values[2] == -math.inf and math.isnan(values[3])
-    # NaN keeps its bits whichever path divides it.
+    # Both paths give the same stored bits for NaN.
     beside_a_fraction = stored([math.nan, Fraction(1, 3)], -100)[:1]
     assert beside_a_fraction.tobytes() == stored([math.nan], -100).tobytes()
+
+
+@pytest.mark.parametrize("denominator", [Fraction(100, 3), Fraction(-100, 3)])
+def test_the_exact_quotient_keeps_a_nans_bits(denominator):
+    # A negative NaN with a payload; the 32-bit result keeps neither.
+    bits = 0xFFF8000000000001
+    nan = struct.unpack("<d", struct.pack("<Q", bits))[0]
+    quotient = _quotient(nan, denominator)
+    assert struct.unpack("<Q", struct.pack("<d", quotient))[0] == bits
 
 
 @pytest.mark.parametrize("denominator", [0, 0.0, math.inf, math.nan, "100"])
@@ -364,6 +385,26 @@ def test_a_quotient_just_below_the_32_bit_overflow_midpoint_stays_finite(
     assert values[1:] == [sign * math.inf] * (len(values) - 1)
 
 
+MIDPOINT = 2**128 - 2**103
+
+
+@pytest.mark.parametrize(
+    ("numerators", "denominator"),
+    [([NEAR_TOP, Fraction(1, 3)], TOP_DIVISOR), ([3 * MIDPOINT - 1], 3)],
+    ids=["fraction", "integer"],
+)
+@pytest.mark.parametrize("sign", [1, -1])
+def test_the_exact_paths_keep_a_quotient_below_the_midpoint_finite(
+    numerators, denominator, sign
+):
+    # Neither list takes the 64-bit path: one holds a Fraction, the other an
+    # integer above 2**53. Each first quotient lies just below the midpoint.
+    assert Fraction(numerators[0]) / Fraction(denominator) < MIDPOINT
+    with np.errstate(all="raise"):
+        values = stored(numerators, sign * denominator).tolist()
+    assert values[0] == sign * LARGEST_FLOAT32
+
+
 def test_a_quotient_that_underflows_or_overflows_raises_no_floating_point_error():
     with np.errstate(all="raise"):
         assert stored(np.array([2.0**-1022]), 2**53).tolist() == [0.0]
@@ -430,6 +471,44 @@ def test_dates_and_durations_are_not_numbers(values):
             helper(values)
 
 
+@pytest.mark.parametrize("kind", ["datetime64[ns]", "timedelta64[ns]", "int64"])
+def test_dates_and_durations_inside_a_sequence_are_not_numbers(kind):
+    # NumPy would turn these dates and durations into integers.
+    row = np.array([1], dtype=kind)
+    held = np.array([Decimal(2)], dtype=object)
+    calls = {
+        "stored": (lambda: stored([row]), [[1.0]]),
+        "add_cents": (lambda: add_cents([row], [[1]]), [[2]]),
+        "finite_parts": (lambda: finite_parts([row])[0], [[1]]),
+        "exact_counts rows": (lambda: exact_counts([row, held])[0], [[1], [2]]),
+        "exact_counts nested": (lambda: exact_counts(([row],))[0], [[[1]]]),
+        "exact_counts values": (lambda: exact_counts([[row[0]]])[0], [[1]]),
+    }
+    for name, (call, expected) in calls.items():
+        if kind == "int64":
+            assert call().tolist() == expected, name
+        else:
+            with pytest.raises(ValueError, match="numbers"):
+                call()
+
+
+class _FloatTwo(float):
+    def __float__(self):
+        return 2.0
+
+
+class _IntTwo(int):
+    def __float__(self):
+        return 2.0
+
+
+@pytest.mark.parametrize("value", [_FloatTwo(1.0), _IntTwo(1)], ids=["float", "int"])
+def test_a_number_subclass_divides_as_the_number_it_holds(value):
+    # NumPy converts a subclass with its own __float__.
+    assert stored([value]).tolist() == [1.0]
+    assert stored([value, Fraction(1, 3)]).tolist()[0] == 1.0
+
+
 def test_a_zero_dimensional_sum_is_an_array():
     for first, second in [(np.array(1), np.array(2)), (np.array(1.0), np.array(2.0))]:
         total = add_cents(first, second)
@@ -457,6 +536,9 @@ def test_an_integer_is_whole_exactly():
     # Rounding 2**53 + 1 to a 64-bit float gives 2**53.
     assert whole(2**53 + 1, 1, int)
     assert whole(2**53 + 1, CENT, int)
+    # A step of 1 as a float is held exactly too.
+    assert whole(2**53 + 1, 1.0, int)
+    assert whole(2**53 + 1, np.float32(1), int)
 
 
 def test_unsigned_and_float_cents_sum_exactly_beside_an_empty_family():

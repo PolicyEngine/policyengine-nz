@@ -269,9 +269,9 @@ def whole(value, step, kind=float):
     _number). whole compares an integer exactly. For a float, the nearest
     whole number of steps is rounded to a 64-bit float and then to a NumPy
     floating-point kind, so the 32-bit float nearest a cent passes, and the
-    two are compared as Python numbers. The step must be CENT, exactly a
-    hundredth, or 1, the steps the formulas use; the float 0.01 is not a
-    cent. For those, rounding twice gives the nearest 16- or 32-bit value: a
+    two are compared as Python numbers. whole holds the step exactly, and it
+    must be CENT, exactly a hundredth, or 1 (as an int, a float or another
+    number), the steps the formulas use; the float 0.01 is not a cent. For those, rounding twice gives the nearest 16- or 32-bit value: a
     value of either kind from 2**21 up is a whole number of quarters, so its
     nearest whole number of cents is the value itself, and below that a whole
     number of cents or steps never lies within a 64-bit rounding of a point
@@ -279,6 +279,8 @@ def whole(value, step, kind=float):
     steps, rounding twice gives the farther of the two values nearest a whole
     number of steps.
     """
+    if not isinstance(step, (int, Fraction)):
+        step = Fraction(_python_number(step))
     if isinstance(value, int):
         return round(Fraction(value) / step) * step == value
     nearest = float(round(Fraction(float(value)) / step) * step)
@@ -580,11 +582,26 @@ def _object_unless_array(values):
     A subclass such as np.matrix changes what ravel and tolist give. NumPy
     would turn the integers of a sequence into 64-bit floats beside a float.
     An array of dates, durations, text or another kind that is not a number
-    raises an error (see _number_array).
+    raises an error (see _number_array), inside a sequence too.
     """
     if isinstance(values, np.ndarray):
         return _number_array(np.asarray(values))
+    _nested_numbers(values)
     return np.array(values, dtype=object)
+
+
+def _nested_numbers(values):
+    """Raise an error for an array of dates, durations or text inside a sequence.
+
+    NumPy turns the dates or durations of an array inside a list or tuple into
+    integers when it builds an array around them, so each such array's kind is
+    checked first, at any depth.
+    """
+    if isinstance(values, np.ndarray):
+        _number_array(values)
+    elif isinstance(values, (list, tuple)):
+        for value in values:
+            _nested_numbers(value)
 
 
 def _number_array(values):
@@ -706,11 +723,13 @@ def stored(numerators, denominator=1):
     values = [_numerator(value) for value in numerators.ravel().tolist()]
     divisor = _float_exactly(denominator)
     if divisor is not None and all(
-        isinstance(value, float) or (isinstance(value, int) and abs(value) < 2**53)
+        type(value) is float or (type(value) is int and abs(value) < 2**53)
         for value in values
     ):
         # Each value and the divisor are 64-bit floats exactly, so one division
         # rounds once. It may underflow or overflow, which rounds correctly.
+        # Only a built-in float or int takes this path: NumPy converts a
+        # subclass with its own __float__, which may give another value.
         with np.errstate(all="ignore"):
             quotients = np.array(values, dtype=float) / divisor
     else:
@@ -981,6 +1000,7 @@ def exact_counts(*daily):
     """
     result = []
     for counts in daily:
+        _nested_numbers(counts)
         counts = _number_array(np.asarray(counts))
         if counts.ndim == 0:
             raise ValueError("daily counts of children need a day axis")
@@ -994,8 +1014,10 @@ def exact_counts(*daily):
                 sizes = np.asarray(np.abs(counts.astype(object)).sum(axis=-1))
                 largest = max(sizes.ravel().tolist())
                 if largest >= COUNT_LIMIT:
+                    bits = int.bit_length(largest)
+                    size = f"{largest:,}" if bits <= 256 else f"at least 2**{bits - 1}"
                     raise ValueError(
-                        f"daily counts of children sum in size to {largest:,} in a "
+                        f"daily counts of children sum in size to {size} in a "
                         "row, which reaches 2**53, past which their sums are not exact"
                     )
         result.append(_signed(counts))
