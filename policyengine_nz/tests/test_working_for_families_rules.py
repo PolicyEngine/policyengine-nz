@@ -2827,12 +2827,28 @@ def test_add_cents_and_cents_by_family_never_wrap():
 def test_nan_income_gives_nan_best_start_at_a_zero_amount():
     # NaN income gives NaN Best Start to a family with an abatable child,
     # including when a reform sets the amount to zero. A family with only a
-    # school-age child gets $0.
+    # school-age child, and a toddler's family with income, get $0.
     system = _reformed("best_start.rates.annual_rate", APRIL, 0)
-    worker = {"age": 35, "employment_income": math.nan}
-    families = [([worker], [TODDLER], {}), ([worker], [CHILD], {})]
-    best_start = _simulation(system, families).calculate(BEST_START, "2027")
-    assert _or_none(best_start.tolist()) == [None, 0]
+    unknown = {"age": 35, "employment_income": math.nan}
+    families = [
+        ([unknown], [TODDLER], {}),
+        ([unknown], [CHILD], {}),
+        ([WORKER], [TODDLER], {}),
+    ]
+    for order in (families, families[::-1]):
+        best_start = _simulation(system, order).calculate(BEST_START, "2027")
+        expected = [None, 0, 0] if order is families else [0, 0, None]
+        assert _or_none(best_start.tolist()) == expected
+
+
+def test_a_zero_best_start_amount_on_one_day_skips_only_that_day():
+    # $0 on 1 April and $4,041 from 2 April pay 364 days of $4,041 ÷ 365.
+    system = _reforms(
+        ("best_start.rates.annual_rate", APRIL, 0),
+        ("best_start.rates.annual_rate", "2026-04-02", 4_041),
+    )
+    best_start = _amounts(system, [WORKER], [TODDLER], names=[BEST_START])
+    assert best_start == [float(np.float32(4_041 * 364 / 365))]
 
 
 def test_excess_dollars_of_extreme_amounts_is_infinite():
