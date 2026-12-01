@@ -9,7 +9,7 @@ class income_tax(Variable):
     definition_period = YEAR
     label = "Income tax"
     documentation = (
-        "Annual personal income tax at basic rates before credits: the year's "
+        "Annual personal income tax at basic rates before credits, the year's "
         "liability on taxable_income. Bare year labels refer to the tax year "
         "ending on 31 March of that year. Provide the income totals for that "
         "tax year. For a Jobseeker Support recipient, jobseeker_support_tax is "
@@ -17,10 +17,11 @@ class income_tax(Variable):
         "Inland Revenue on the benefit, as section 350(2) of the Social "
         "Security Act 2018 allows. income_tax less jobseeker_support_tax is the "
         "balance after that payment, and it is negative when a loss brings the "
-        "liability below the payment: in 2026-27, $19,372.60 of Jobseeker "
+        "liability below the payment. In 2026-27, $19,372.60 of Jobseeker "
         "Support beside a $40,000 self-employment loss gives $2,785.70 of "
         "jobseeker_support_tax and no income tax. The schedule starts with the "
-        "2021-22 tax year (period 2022); earlier periods raise an error."
+        "2021-22 tax year (period 2022), and an earlier period raises an "
+        "error."
     )
     reference = [
         # Part B, ss BC 4 to BC 6: net income, taxable income and tax liability

@@ -48,7 +48,7 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 ## System Coverage
 
 ### Tax System (Inland Revenue Department)
-- **Personal Income Tax**: Progressive rates (10.5%, 17.5%, 30%, 33%, 39%) with current thresholds, from the 2021-22 tax year (period `2022`) on employment, self-employment and investment income, and from the 2022-23 tax year (period `2023`) also on gross NZ Superannuation and on Jobseeker Support with the income tax MSD pays on it (`jobseeker_support_tax`). The model assumes MSD pays that tax to Inland Revenue on top of the benefit, as section 350(2) of the Social Security Act 2018 allows, so it does not come out of the benefit, and estimates it from the benefit alone. `income_tax` is the year's liability on all the modelled income before credits. `income_tax - jobseeker_support_tax` is the balance after MSD's payment, which is negative when a loss brings the liability below that payment.
+- **Personal income tax**: the progressive schedule for each tax year from 2021-22 (period `2022`). To 2023-24, rates of 10.5%, 17.5%, 30%, 33% and 39% start at $0, $14,000, $48,000, $70,000 and $180,000. From 2025-26, the same rates start at $0, $15,600, $53,500, $78,100 and $180,000, and 2024-25 uses the composite schedule that the Taxation (Budget Measures) Act 2024 sets for the year of the change. The tax applies to employment, self-employment and investment income from 2021-22, and from the 2022-23 tax year (period `2023`) also to gross NZ Superannuation and to Jobseeker Support with the income tax that the model assumes MSD pays on it (`jobseeker_support_tax`). The model assumes MSD pays that tax to Inland Revenue on top of the benefit, as section 350(2) of the Social Security Act 2018 allows, so it does not come out of the benefit, and estimates it from the benefit alone. `income_tax` is the year's liability on all the modelled income before credits. `income_tax - jobseeker_support_tax` is the balance after MSD's payment, which is negative when a loss brings the liability below that payment.
 - **ACC Earners' Levy** on liable employee earnings, capped by tax year: an annual estimate at the GST-inclusive rate Inland Revenue publishes. It does not compute PAYE deductions pay by pay. A bare year uses the rate and cap in force on 1 January of that year, so `2025` uses those of the tax year from April 2024 to March 2025.
 - **GST**: the model stores the 15% rate as a parameter and does not calculate GST.
 
@@ -72,7 +72,7 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 ```
 
 ### Social Security Benefits (Work and Income)
-- **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who was not transferred to Jobseeker Support on 15 July 2013 (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
+- **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who falls outside clause 1(c), which covers some people moved to Jobseeker Support on 15 July 2013 under the Social Security Act 1964's transitional provisions (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
 - **New Zealand Superannuation**: the annualised gross standard rate, from age 65, for a person that `receiving_nz_super` marks as a recipient
 - **Accommodation Supplement**: the annualised amount for the area before income abatement and rounding, and a separate cash assets test
 
