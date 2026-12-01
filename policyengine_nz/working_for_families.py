@@ -45,6 +45,7 @@ import numbers
 import re
 from collections import namedtuple
 from datetime import date
+from decimal import Decimal
 from fractions import Fraction
 
 import numpy as np
@@ -73,15 +74,15 @@ CENT = Fraction(1, 100)
 # Below 2**40 dollars, an amount times 100 in 64 bits is within a hundredth of a
 # cent of its exact value, so rounding it finds the nearest whole cent.
 CENT_LIMIT = 2.0**40
-# Core stores model values in 32 bits. An exact value this large or larger
-# rounds to infinity, and one from the largest 32-bit value up to it rounds to
-# that value.
+# Core stores model values in 32 bits. An exact value this large or larger,
+# the midpoint between the largest 32-bit float and 2**128, rounds to infinity.
 FLOAT32_TOP = 2**128 - 2**103
-FLOAT32_MAX = 2**128 - 2**104
 # Every whole number below this fits a 64-bit float exactly (see exact_counts).
 COUNT_LIMIT = 2**53
 # NumPy's kinds of boolean, signed and unsigned integer arrays.
 INTEGER_KINDS = "biu"
+# The array kinds that hold numbers: booleans, integers, floats and objects.
+NUMBER_KINDS = "biufO"
 
 # A reform's rate, amount or threshold must have one of these exact types.
 # The checks compare a value's type with each by identity, so no method of
@@ -265,17 +266,21 @@ def whole(value, step, kind=float):
     """Return whether a value is the stored value nearest a whole number of steps.
 
     The value is the Python number that a value of type kind holds (see
-    _number). The nearest whole number of steps is rounded to a 64-bit float
-    and then to a NumPy floating-point kind, so the 32-bit float nearest a
-    cent passes, and the two are compared as Python numbers. The step must
-    be a cent or 1, the steps the formulas use. For those, rounding twice
-    gives the nearest 16- or 32-bit value: a value of either kind from 2**21
-    up is a whole number of quarters, so its nearest whole number of cents
-    is the value itself, and below that a whole number of cents or steps
-    never lies within a 64-bit rounding of a point halfway between two such
-    values unless it is that point. For some other steps, rounding twice
-    gives the farther of the two values nearest a whole number of steps.
+    _number). whole compares an integer exactly. For a float, the nearest
+    whole number of steps is rounded to a 64-bit float and then to a NumPy
+    floating-point kind, so the 32-bit float nearest a cent passes, and the
+    two are compared as Python numbers. The step must be CENT, exactly a
+    hundredth, or 1, the steps the formulas use; the float 0.01 is not a
+    cent. For those, rounding twice gives the nearest 16- or 32-bit value: a
+    value of either kind from 2**21 up is a whole number of quarters, so its
+    nearest whole number of cents is the value itself, and below that a whole
+    number of cents or steps never lies within a 64-bit rounding of a point
+    halfway between two such values unless it is that point. For some other
+    steps, rounding twice gives the farther of the two values nearest a whole
+    number of steps.
     """
+    if isinstance(value, int):
+        return round(Fraction(value) / step) * step == value
     nearest = float(round(Fraction(float(value)) / step) * step)
     if any(kind is real for real in NUMPY_FLOATS):
         with np.errstate(all="ignore"):
@@ -538,7 +543,7 @@ def cents_by_family(family, cents):
         and np.abs(cents.astype(float)).sum() < 2.0**62
     ):
         # Every partial sum is then below 2**63 in size, which 64 bits hold.
-        # Unsigned integers and booleans would add as 64-bit floats.
+        # A signed and an unsigned 64-bit integer would add as a 64-bit float.
         total = np.zeros(family.count, dtype=np.int64)
         np.add.at(total, family.members_entity_id, cents.astype(np.int64))
         return total.astype(object)
@@ -574,10 +579,23 @@ def _object_unless_array(values):
 
     A subclass such as np.matrix changes what ravel and tolist give. NumPy
     would turn the integers of a sequence into 64-bit floats beside a float.
+    An array of dates, durations, text or another kind that is not a number
+    raises an error (see _number_array).
     """
     if isinstance(values, np.ndarray):
-        return np.asarray(values)
+        return _number_array(np.asarray(values))
     return np.array(values, dtype=object)
+
+
+def _number_array(values):
+    """Return an array of booleans, integers, floats or objects, or raise an error.
+
+    tolist turns dates and durations into integers, so this checks the
+    array's kind before any value is read.
+    """
+    if values.dtype.kind not in NUMBER_KINDS:
+        raise ValueError(f"values must be numbers; got an array of {values.dtype}")
+    return values
 
 
 def _cent_parts(cents):
@@ -622,7 +640,8 @@ def _with_infinities(total, up, down, missing):
     A sum with NaN, or with infinities of both signs, is NaN. One with an
     infinity of one sign is that infinity, however large its integers.
     """
-    total = total.copy()
+    # Adding zero-dimensional object arrays gives a Python number, not an array.
+    total = np.array(total, dtype=object)
     total[up] = math.inf
     total[down] = -math.inf
     total[missing | (up & down)] = math.nan
@@ -632,9 +651,11 @@ def _with_infinities(total, up, down, missing):
 def add_cents(first, *others):
     """Add arrays of whole cents element by element.
 
-    Each is an array or a sequence of whole numbers: integers, booleans, and
-    floats that hold whole numbers, infinities and NaN. A finite number that
-    is not whole raises an error. The arrays broadcast together.
+    Each is an array or a sequence of whole numbers: integers, booleans,
+    floats and Decimals that hold whole numbers, infinities and NaN (see
+    _python_number). A finite number that is not whole, a value that is not a
+    number, or an array of dates or durations raises an error. The arrays
+    broadcast together, zero-dimensional ones included.
 
     Arrays of integers or booleans add as 64-bit integers only when no sum can
     reach 2**63 in size. Any other sum is of Python integers, which do not
@@ -654,7 +675,8 @@ def add_cents(first, *others):
         total = arrays[0].astype(kind)
         for other in arrays[1:]:
             total = total + other.astype(kind)
-        return total
+        # Adding zero-dimensional arrays gives a number, not an array.
+        return np.asarray(total, dtype=kind)
     finite, up, down, missing = _cent_parts(arrays[0])
     for array in arrays[1:]:
         more = _cent_parts(array)
@@ -668,15 +690,14 @@ def stored(numerators, denominator=1):
 
     Core stores each model value in 32 bits. Rounding the exact value once,
     rather than first to 64 bits, gives each value the same result whatever
-    else is in the array. The numerators are Python or NumPy numbers in an
-    array of any shape or in a sequence, and the formulas give whole numbers.
-    A sequence that is not an array keeps its integers, which NumPy would
-    otherwise turn into 64-bit floats beside a float. A NumPy float of more
-    than 64 bits becomes the 64-bit float nearest it first (see
-    _python_number). The denominator is a finite number other than zero, and
-    is held exactly. Infinities, NaN and zeros take the sign that dividing by
-    the denominator gives them. The result is in 64 bits, and Core stores it
-    unchanged.
+    else is in the array. The numerators are Python, NumPy or Decimal numbers
+    in an array of any shape or in a sequence, and the formulas give whole
+    numbers. stored holds each exactly (see _python_number), and a sequence
+    that is not an array keeps its integers, which NumPy would otherwise turn
+    into 64-bit floats beside a float. The denominator is a finite number
+    other than zero, which stored also holds exactly. Infinities and zeros take the sign
+    that dividing by the denominator gives them, and NaN stays NaN. The result
+    is in 64 bits, and Core stores it unchanged.
     """
     denominator = _divisor(denominator)
     numerators = _object_unless_array(numerators)
@@ -684,14 +705,14 @@ def stored(numerators, denominator=1):
     # with the large integers below without overflow.
     values = [_numerator(value) for value in numerators.ravel().tolist()]
     divisor = _float_exactly(denominator)
-    if (
-        divisor is not None
-        and numerators.dtype != object
-        and all(abs(value) < 2**53 for value in values)
+    if divisor is not None and all(
+        isinstance(value, float) or (isinstance(value, int) and abs(value) < 2**53)
+        for value in values
     ):
-        # Each numerator below 2**53 is a 64-bit float exactly (a wider NumPy
-        # float rounds to one first), so one division rounds once.
-        quotients = numerators.ravel().astype(float) / divisor
+        # Each value and the divisor are 64-bit floats exactly, so one division
+        # rounds once. It may underflow or overflow, which rounds correctly.
+        with np.errstate(all="ignore"):
+            quotients = np.array(values, dtype=float) / divisor
     else:
         quotients = np.array(
             [_quotient(value, denominator) for value in values], dtype=float
@@ -701,7 +722,12 @@ def stored(numerators, denominator=1):
         toward = np.where(nearest < quotients, np.inf, -np.inf).astype(np.float32)
         other = np.nextafter(nearest, toward).astype(float)
         nearest = nearest.astype(float)
-        tie = (nearest != quotients) & ((nearest + other) / 2 == quotients)
+        # A quotient that rounds to the overflow midpoint in 64 bits is a tie
+        # too, though the average of its neighbours, one infinite, misses it.
+        tie = (nearest != quotients) & (
+            ((nearest + other) / 2 == quotients)
+            | (np.abs(quotients) == float(FLOAT32_TOP))
+        )
     for i in np.flatnonzero(tie):
         # A value halfway between two 32-bit floats in 64 bits may not be
         # halfway exactly.
@@ -745,14 +771,17 @@ def _float_exactly(value):
 
 
 def _quotient(value, denominator):
-    """Return value ÷ denominator rounded once to 64 bits, within the 32-bit range.
+    """Return value ÷ denominator rounded once to 64 bits, or an infinity.
 
     The quotient of a finite value is exact before it is rounded, so a whole
-    number held as a float divides exactly too. An infinity, NaN or zero takes
-    the sign that dividing by the denominator gives it.
+    number held as a float divides exactly too. From the 32-bit overflow
+    midpoint up, the quotient is an infinity: it rounds to one in 32 bits, and
+    returning it keeps a 64-bit float from overflowing. An infinity or zero
+    takes the sign that dividing by the denominator gives it, and NaN stays as
+    it is.
     """
     if isinstance(value, float) and (not math.isfinite(value) or value == 0):
-        return value if denominator > 0 else -value
+        return value if denominator > 0 or math.isnan(value) else -value
     if isinstance(value, int) and denominator.denominator == 1:
         # Python divides two integers exactly and rounds the quotient once,
         # faster than a Fraction does.
@@ -760,8 +789,6 @@ def _quotient(value, denominator):
         same_sign = (value > 0) == (divisor > 0)
         if abs(value) >= FLOAT32_TOP * abs(divisor):
             return math.inf if same_sign else -math.inf
-        if abs(value) > FLOAT32_MAX * abs(divisor):
-            return float(FLOAT32_MAX if same_sign else -FLOAT32_MAX)
         return value / divisor
     exact = Fraction(value) / denominator
     if exact == 0:
@@ -769,25 +796,47 @@ def _quotient(value, denominator):
         return 0.0 if denominator > 0 else -0.0
     if abs(exact) >= FLOAT32_TOP:
         return math.inf if exact > 0 else -math.inf
-    if abs(exact) > FLOAT32_MAX:
-        return float(FLOAT32_MAX if exact > 0 else -FLOAT32_MAX)
     return float(exact)
 
 
 def _python_number(value):
-    """Return a NumPy boolean, integer or float as the Python number it holds.
+    """Return a NumPy or Decimal number as the Python number it holds, exactly.
 
-    A NumPy float of 64 bits or fewer becomes the float it holds, and a wider
-    one the float nearest it. Any other value is returned unchanged.
+    A NumPy boolean becomes a bool and a NumPy integer an int. A NumPy float
+    becomes the float it holds, or, if it is wider than 64 bits and no float
+    holds it, the int or Fraction equal to it. A finite Decimal becomes the
+    int or Fraction equal to it, or the float zero of its sign; an infinite
+    Decimal or NaN becomes that float. NumPy makes a duration a kind of
+    integer, but a duration is not a number, so this raises an error for one.
+    Any other value is returned unchanged.
     """
     if isinstance(value, np.bool_):
         return bool(value)
     if isinstance(value, np.integer):
+        if value.dtype.kind == "m":
+            raise ValueError("values must be numbers; got a duration")
         return int(value)
     if isinstance(value, np.floating):
         with np.errstate(all="ignore"):
+            number = float(value)
+            if number == value or not np.isfinite(value):
+                return number
+        return _exact(value)
+    if isinstance(value, Decimal):
+        # A signalling NaN raises on comparison or conversion, so it is
+        # tested first.
+        if value.is_nan():
+            return math.nan
+        if value.is_infinite() or value.is_zero():
             return float(value)
+        return _exact(value)
     return value
+
+
+def _exact(value):
+    """Return a finite number as the int or Fraction equal to it."""
+    above, below = value.as_integer_ratio()
+    return above if below == 1 else Fraction(above, below)
 
 
 def excess_dollars(income, threshold):
@@ -820,14 +869,18 @@ def finite_parts(counts):
     """Split counts into integers, with 0 where one is not finite, and masks.
 
     Return the integers, a mask of infinite counts and a mask of NaN counts,
-    each in the shape of the counts. The counts are Python or NumPy numbers in
-    an array or in a sequence; a sequence that is not an array keeps its
-    integers. An infinite count is positive infinity, and minus infinity
-    gives 0 with neither mask set. A finite count keeps its value, as a Python
-    number (see _python_number).
+    each in the shape of the counts. The counts are Python, NumPy or Decimal
+    numbers in an array or in a sequence; a sequence that is not an array
+    keeps its integers. An infinite count is positive infinity, and minus
+    infinity gives 0 with neither mask set. A finite count keeps its exact
+    value, as a Python int, float or Fraction (see _python_number). A value
+    that is not a number, or an array of dates or durations, raises an error.
     """
     counts = _object_unless_array(counts)
     values = [_python_number(value) for value in counts.ravel().tolist()]
+    others = [v for v in values if not isinstance(v, (float, numbers.Rational))]
+    if others:
+        raise ValueError(f"counts must be numbers; got {_shown(others[0])}")
     infinite = np.array([v == math.inf for v in values], dtype=bool)
     missing = np.array([isinstance(v, float) and v != v for v in values], dtype=bool)
     finite = [v if not isinstance(v, float) or math.isfinite(v) else 0 for v in values]
@@ -928,7 +981,7 @@ def exact_counts(*daily):
     """
     result = []
     for counts in daily:
-        counts = np.asarray(counts)
+        counts = _number_array(np.asarray(counts))
         if counts.ndim == 0:
             raise ValueError("daily counts of children need a day axis")
         if counts.dtype.kind not in INTEGER_KINDS:

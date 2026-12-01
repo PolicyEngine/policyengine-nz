@@ -5,6 +5,7 @@ Today's formulas pass the helpers none of these inputs, except a 16- or
 """
 
 import math
+from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -22,9 +23,11 @@ from policyengine_nz.working_for_families import (
     exact_counts,
     finite_parts,
     stored,
+    whole,
 )
 
 CENT = Fraction(1, 100)
+LARGEST_FLOAT32 = float(np.finfo(np.float32).max)
 # 7 days of this many children could sum to 2**53 + 3.
 TOO_MANY = 2**53 // 7 + 1
 
@@ -172,7 +175,10 @@ def test_each_sum_of_children_checks_both_counts(sums, position):
 
 
 def _nearest_float32(exact):
-    """Return the 32-bit float nearest an exact positive number, ties to even."""
+    """Return the 32-bit float nearest an exact positive number, ties to even.
+
+    The number must lie below the 32-bit overflow midpoint, 2**128 - 2**103.
+    """
     guess = np.float32(float(exact))
     candidates = (
         guess,
@@ -214,12 +220,17 @@ def test_a_matrix_divides_like_an_array():
     assert type(result) is np.ndarray and result.tolist() == [[1.0, 2.0]]
 
 
-def test_zeros_and_infinities_take_the_sign_of_the_quotient():
-    values = stored([0, -0.0, math.inf, math.nan], -100).tolist()
+@pytest.mark.parametrize(
+    "denominator", [-100, Fraction(-100, 3)], ids=["64-bit", "exact"]
+)
+def test_zeros_and_infinities_take_the_sign_of_the_quotient(denominator):
+    # No 64-bit float holds -100/3, so each value divides on the exact path.
+    values = stored([0, -0.0, math.inf, math.nan], denominator).tolist()
     assert [math.copysign(1, value) for value in values[:3]] == [-1, 1, -1]
     assert values[2] == -math.inf and math.isnan(values[3])
-    # An integer zero divides as a Fraction when the denominator is not whole.
-    assert math.copysign(1, stored([0], -2.5)[0]) == -1
+    # NaN keeps its bits whichever path divides it.
+    beside_a_fraction = stored([math.nan, Fraction(1, 3)], -100)[:1]
+    assert beside_a_fraction.tobytes() == stored([math.nan], -100).tobytes()
 
 
 @pytest.mark.parametrize("denominator", [0, 0.0, math.inf, math.nan, "100"])
@@ -278,14 +289,30 @@ def test_a_value_that_is_not_a_64_bit_float_divides_exactly(numerators, denomina
 @pytest.mark.skipif(
     np.finfo(np.longdouble).nmant <= 52, reason="long double has 64 bits here"
 )
-def test_a_wider_float_becomes_the_nearest_64_bit_float_first():
+def test_a_wider_float_is_held_exactly():
     # 1 + 2**-24 + 2**-60 lies just above the midpoint between 1 and the next
-    # 32-bit float. Its nearest 64-bit float is that midpoint, which rounds to
-    # even, as stored's docstring says.
-    wide = np.longdouble(1) + np.longdouble(2) ** -24 + np.longdouble(2) ** -60
-    assert wide != np.longdouble(1 + 2**-24)
-    assert stored(np.array([wide]), 1).tolist() == [1.0]
-    assert finite_parts(np.array([wide], dtype=object))[0].tolist() == [1 + 2**-24]
+    # 32-bit float, and its nearest 64-bit float is that midpoint.
+    one = np.longdouble(1)
+    above = one + np.ldexp(one, -24) + np.ldexp(one, -60)
+    tiny = one + np.ldexp(one, -60)
+    assert above != one + np.ldexp(one, -24)
+    assert stored(np.array([above]), 1).tolist() == [1 + 2.0**-23]
+    assert finite_parts(np.array([tiny], dtype=object))[0].tolist() == [
+        Fraction(2**60 + 1, 2**60)
+    ]
+    # A denominator, a numerator past 64-bit range, and whole or fractional
+    # cents and counts.
+    over = Fraction(2**24 + 3, 2**24) / Fraction(*tiny.as_integer_ratio())
+    assert stored([Fraction(2**24 + 3, 2**24)], tiny).tolist() == [
+        _nearest_float32(over)
+    ]
+    assert stored([0], np.ldexp(one, -1075)).tolist() == [0.0]
+    assert stored(np.array([np.ldexp(one, 1024)]), 2.0**1023).tolist() == [2.0]
+    assert add_cents(np.array([one * 2**53 + 1]), [0]).tolist() == [2**53 + 1]
+    with pytest.raises(ValueError, match="whole numbers"):
+        add_cents(np.array([tiny]), [0])
+    with pytest.raises(ValueError, match="whole numbers"):
+        exact_counts(np.array([[tiny]]))
 
 
 def test_a_quotient_just_below_a_32_bit_midpoint_rounds_down():
@@ -314,6 +341,124 @@ def test_integers_near_the_32_bit_overflow_midpoint_take_the_quotients_sign():
     assert math.copysign(1, stored([0], -1)[0]) == -1
 
 
+NEAR_TOP = 2**52 - 2**27 - 1
+TOP_DIVISOR = (2**52 - 1) * 2.0**-128
+
+
+@pytest.mark.parametrize(
+    "numerators",
+    [np.array([NEAR_TOP]), np.array([float(NEAR_TOP), math.inf]), [NEAR_TOP]],
+    ids=["integer array", "float array beside infinity", "sequence"],
+)
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_quotient_just_below_the_32_bit_overflow_midpoint_stays_finite(
+    numerators, sign
+):
+    # In 64 bits the quotient is the midpoint, 2**128 - 2**103, whose upper
+    # neighbour is infinite; the exact quotient lies just below it.
+    exact = Fraction(NEAR_TOP) / Fraction(TOP_DIVISOR)
+    assert float(exact) == 2**128 - 2**103 and exact < 2**128 - 2**103
+    with np.errstate(all="raise"):
+        values = stored(numerators, sign * TOP_DIVISOR).tolist()
+    assert values[0] == sign * LARGEST_FLOAT32
+    assert values[1:] == [sign * math.inf] * (len(values) - 1)
+
+
+def test_a_quotient_that_underflows_or_overflows_raises_no_floating_point_error():
+    with np.errstate(all="raise"):
+        assert stored(np.array([2.0**-1022]), 2**53).tolist() == [0.0]
+        assert stored(np.array([1.0]), math.ulp(0.0)).tolist() == [math.inf]
+
+
+def test_more_exact_denominators_and_boundaries():
+    assert stored(np.array([1]), Fraction(-1, 3)).tolist() == [-3.0]
+    # Each quotient is just past the midpoint between 0 and 2**-149.
+    assert stored([2**60 + 1, -(2**60 + 1)], 2**210).tolist() == [
+        2.0**-149,
+        -(2.0**-149),
+    ]
+    # Rounding this integer and this denominator to 64 bits gives 1 - 2**-24.
+    assert stored(np.array([2**53 + 2**25 - 7]), 2**53 + 9 * 2**25 + 2).tolist() == [
+        1.0
+    ]
+    # No 64-bit float holds 2**1100.
+    assert stored([2**1100], 2**1100).tolist() == [1.0]
+
+
+def test_decimals_are_held_exactly():
+    with np.errstate(all="raise"):
+        assert stored([Decimal("1.25")], 1).tolist() == [1.25]
+        assert stored([1], Decimal(2)).tolist() == [0.5]
+        values = stored(
+            [Decimal("-0"), Decimal("-Infinity"), Decimal("sNaN")], 1
+        ).tolist()
+        assert math.copysign(1, values[0]) == -1 and values[1] == -math.inf
+        assert math.isnan(values[2])
+        # A 64-bit float would hold 2**53 + 1 as 2**53.
+        assert add_cents([Decimal(2**53 + 1)], [0]).tolist() == [2**53 + 1]
+        family = SimpleNamespace(count=1, members_entity_id=np.array([0]))
+        assert cents_by_family(family, [Decimal(3)]).tolist() == [3]
+        finite, infinite, missing = finite_parts(
+            [Decimal("Infinity"), Decimal("NaN"), Decimal(2)]
+        )
+        assert exact_counts([[Decimal(2), 1]])[0].tolist() == [[2, 1]]
+    assert finite.tolist() == [0, 0, 2]
+    assert infinite.tolist() == [True, False, False]
+    assert missing.tolist() == [False, True, False]
+    with pytest.raises(ValueError, match="whole numbers"):
+        add_cents([Decimal("1.5")], [0])
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.array([1], dtype="datetime64[ns]"),
+        np.array([1], dtype="timedelta64[ns]"),
+        np.array([np.datetime64(1, "ns")], dtype=object),
+        np.array([np.timedelta64(1, "ns")], dtype=object),
+    ],
+    ids=["dates", "durations", "held dates", "held durations"],
+)
+def test_dates_and_durations_are_not_numbers(values):
+    for helper in (
+        stored,
+        lambda v: add_cents(v, [1]),
+        lambda v: exact_counts(v.reshape(1, -1)),
+        finite_parts,
+    ):
+        with pytest.raises(ValueError):
+            helper(values)
+
+
+def test_a_zero_dimensional_sum_is_an_array():
+    for first, second in [(np.array(1), np.array(2)), (np.array(1.0), np.array(2.0))]:
+        total = add_cents(first, second)
+        assert type(total) is np.ndarray and total.shape == ()
+        assert total.tolist() == 3
+    assert add_cents(np.array(1.0), np.array(math.inf)).tolist() == math.inf
+    assert math.isnan(add_cents(np.array(math.inf), np.array(-math.inf)).tolist())
+
+
+def test_cents_keep_each_operand_and_family_apart():
+    with np.errstate(all="raise"):
+        typed = add_cents(np.array([2**63 - 1]), np.array([1]))
+        crossed = add_cents([[1.0], [math.inf]], [[2, 3]])
+        first_nan = add_cents([math.nan], [1])
+        both_infinite = add_cents([math.inf], [math.inf])
+        family = SimpleNamespace(count=3, members_entity_id=np.array([0, 1]))
+        families = cents_by_family(family, np.array([math.inf, -math.inf]))
+    assert typed.tolist() == [2**63]
+    assert crossed.tolist() == [[3, 4], [math.inf, math.inf]]
+    assert math.isnan(first_nan[0]) and both_infinite.tolist() == [math.inf]
+    assert families.tolist() == [math.inf, -math.inf, 0]
+
+
+def test_an_integer_is_whole_exactly():
+    # Rounding 2**53 + 1 to a 64-bit float gives 2**53.
+    assert whole(2**53 + 1, 1, int)
+    assert whole(2**53 + 1, CENT, int)
+
+
 def test_unsigned_and_float_cents_sum_exactly_beside_an_empty_family():
     family = SimpleNamespace(count=2, members_entity_id=np.array([0, 0]))
     with np.errstate(all="raise"):
@@ -330,8 +475,10 @@ def test_booleans_add_as_integers():
             np.array([2**63 - 1], dtype=object),
             np.array([np.bool_(True)], dtype=object),
         )
+        narrow = add_cents(np.array([127], np.int8), np.array([True]))
     assert both.tolist() == [2] and both.dtype == np.int64
     assert held.tolist() == [2**63]
+    assert narrow.tolist() == [128]
 
 
 def _sum_of(helper, *values):
@@ -410,6 +557,9 @@ def test_counts_must_be_whole_numbers(count):
 def test_core_counts_stay_as_they_are_and_others_become_64_bit():
     core = np.array([[0, 1, 2]], np.int32)
     assert exact_counts(core)[0] is core
+    # Subtracting three children from int32.min + 3 cannot wrap.
+    lowest = np.array([[-(2**31) + 3]], np.int32)
+    assert exact_counts(lowest)[0] is lowest
     others = [
         np.array([[-(2**31)]], np.int32),
         np.array([[1]], np.int16),
