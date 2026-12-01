@@ -4,6 +4,8 @@ from policyengine_nz.model_api import *
 
 from policyengine_nz.working_for_families import (
     MAX_MONTHS,
+    ONE_YEAR,
+    add_months,
     best_start_periods,
     best_start_sums,
     birth_dates,
@@ -12,6 +14,7 @@ from policyengine_nz.working_for_families import (
     daily_values,
     entity_values,
     iso_dates,
+    offsets,
     stored,
     tax_year_days,
     values_at_dates,
@@ -21,7 +24,15 @@ ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 
 
 def best_start_ranges(family, period, parameters):
-    """Return each member's exempt and abatable Best Start days, as [start, end)."""
+    """Return each member's exempt and abatable Best Start days, as [start, end).
+
+    The cohort rule is read only at the birth and due dates of a child with
+    days in the tax year under the age limit, and the first-year exemption
+    only at the birth date of such a child whom the cohort rule makes eligible
+    and who is under one on one of those days. Other members' dates, a
+    caregiver's included, could change no result, so a reform row that applies
+    only on them is not read.
+    """
     days = tax_year_days(period)
     year_start = days[0]
     n_days = len(days)
@@ -36,15 +47,28 @@ def best_start_ranges(family, period, parameters):
     cohort = p.eligibility.eligible_by_birth_date
     age_limit = p.eligibility.max_age_months
     max_months = int(daily_values(age_limit, days[:1], MAX_MONTHS, 1)[0])
+    start = entity_values(members, "wff_child_start_day", period)
+    end = entity_values(members, "wff_child_end_day", period)
+    limit = offsets(add_months(birth, max_months), year_start, n_days)
+    candidate = np.minimum(end, limit) > start
+    unread = np.datetime64("NaT", "D")
+    eligible = values_at_dates(
+        cohort, np.where(candidate, birth, unread)
+    ) | values_at_dates(cohort, np.where(candidate, due, unread))
+    infant = offsets(add_months(birth, ONE_YEAR), year_start, n_days) > start
+    first_year_exempt = values_at_dates(
+        p.income_test.first_year_exempt_by_birth_date,
+        np.where(candidate & eligible & infant, birth, unread),
+    )
     return best_start_periods(
         birth,
         year_start,
         n_days,
-        entity_values(members, "wff_child_start_day", period),
-        entity_values(members, "wff_child_end_day", period),
+        start,
+        end,
         max_months,
-        values_at_dates(cohort, birth) | values_at_dates(cohort, due),
-        values_at_dates(p.income_test.first_year_exempt_by_birth_date, birth),
+        eligible,
+        first_year_exempt,
     )
 
 

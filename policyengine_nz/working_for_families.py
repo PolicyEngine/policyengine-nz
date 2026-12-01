@@ -9,8 +9,11 @@ and weight each value by the days it applies (or, for the In-Work Tax Credit,
 by the whole weeks that end on those days). A reform of one of them dated 1
 January N therefore changes the last 90 days of tax year N (91 in a leap year).
 The section MB 11 child income exemption and the Best Start age limit are read
-on 1 April, the Best Start first-year exemption at each child's birth date, and
-the Best Start cohort rule at each child's birth date and expected due date.
+on 1 April. The Best Start cohort rule is read at the birth date and expected
+due date of each child who has days in the tax year under the age limit, and
+the first-year exemption at the birth date of each such child whom the cohort
+rule makes eligible and who is under one on one of those days. A caregiver's
+dates, and those of a child for whom a rule could change nothing, are not read.
 
 Every amount, threshold and exemption must be a whole number of cents from 0 to
 $10**15, every rate must be from 0 to 1, and Best Start's age limit must be a
@@ -20,7 +23,13 @@ and not a subclass. A reform value that breaks these rules raises an error that
 names the parameter if it applies on a day the formulas read: any day of the
 tax year for a rate, amount or threshold (amounts A and B included, although
 only the days that end whole weeks weight them), 1 April for the exemption and
-the age limit, and a birth or due date for the birth-date rules.
+the age limit, and a date read for the birth-date rules, as above. The checks
+convert a NumPy value to a Python number exactly before comparing it, so a
+value of any precision, a signalling NaN included, gets the same checks.
+
+Inputs are read through entity_values, which turns a signalling NaN into a
+quiet one, so an amount that is not a number is NaN throughout and raises no
+error under errstate(invalid="raise").
 
 The formulas round each income and threshold to the nearest cent, add incomes
 in whole cents, and count, prorate, abate and floor in exact integers and
@@ -69,9 +78,17 @@ CENT_LIMIT = 2.0**40
 FLOAT32_TOP = 2**128 - 2**103
 FLOAT32_MAX = 2**128 - 2**104
 
-# A reform's rate, amount or threshold must have one of these exact types, so
-# the checks run Python's and NumPy's own comparisons and conversions.
-REAL_TYPES = (int, float, *{np.dtype(code).type for code in "bBhHiIlLqQefdg"})
+# A reform's rate, amount or threshold must have one of these exact types.
+# The checks convert a NumPy value to a Python int or float, exactly, first.
+NUMPY_INTEGERS = frozenset(np.dtype(code).type for code in "bBhHiIlLqQ")
+NUMPY_FLOATS = frozenset(np.dtype(code).type for code in "efdg")
+REAL_TYPES = (int, float, *NUMPY_INTEGERS, *NUMPY_FLOATS)
+# Ages are clipped to this many years either side of zero before a birth date
+# is imputed, which keeps the date arithmetic in 64 bits. Any age beyond it
+# gives the same results as the limit: on every day of every tax year the model
+# holds, a person that old is an adult, and one with an age that negative is
+# not yet born.
+AGE_LIMIT = 10**6
 # An error prints a rejected value of one of these exact types: Python's
 # scalars and NumPy's booleans, integers and floating-point numbers. It
 # describes any other value in fixed words.
@@ -114,17 +131,25 @@ def entity_values(population, name, period):
     Core keeps the shape an input was set with, so an input given as a column
     of one value per row comes back as a column. Return it flat, and raise an
     error that names the variable for any other shape.
+
+    Core also keeps a signalling NaN, which NumPy reports as an invalid value
+    when it widens or rounds it. Return a quiet NaN in its place, which means
+    the same and raises nothing.
     """
     values = population(name, period)
     shape = np.shape(values)
-    if shape == (population.count,):
-        return values
     if shape == (population.count, 1):
-        return values[:, 0]
-    raise ValueError(
-        f"{name} must hold one value for each {population.entity.key}; "
-        f"got an array of shape {shape}"
-    )
+        values = values[:, 0]
+    elif shape != (population.count,):
+        raise ValueError(
+            f"{name} must hold one value for each {population.entity.key}; "
+            f"got an array of shape {shape}"
+        )
+    if values.dtype.kind == "f":
+        missing = np.isnan(values)
+        if missing.any():
+            values = np.where(missing, values.dtype.type(math.nan), values)
+    return values
 
 
 def _rows(parameter):
@@ -160,18 +185,41 @@ def _checked(name, value, maximum, step):
 
     The value must have one of the exact types in REAL_TYPES. A subclass could
     compare or convert to something other than its value, so it is rejected
-    before any of its methods run.
+    before any of its methods run. The checks compare the value as a Python
+    number (see _number).
     """
+    number = _number(value)
     if (
-        not any(type(value) is real for real in REAL_TYPES)
-        or not 0 <= value <= maximum
-        or (step is not None and not whole(value, step))
+        number is None
+        or not 0 <= number <= maximum
+        or (step is not None and not whole(number, step))
     ):
         steps = "" if step is None else f" in steps of {float(step):g}"
         raise ValueError(
             f"{name} must be a number from 0 to {maximum:,}{steps}; got {_shown(value)}"
         )
-    return float(value)
+    return float(number)
+
+
+def _number(value):
+    """Return a value of an exact type in REAL_TYPES as a Python int or float.
+
+    A NumPy integer becomes the int it holds. A NumPy floating-point number
+    becomes the float it holds, or None if a float cannot hold it exactly (a
+    NaN included), so no comparison runs in the value's own precision. Any
+    other value gives None.
+    """
+    kind = type(value)
+    if kind is int or kind is float:
+        return value
+    if kind in NUMPY_INTEGERS:
+        return int(value)
+    if kind in NUMPY_FLOATS:
+        with np.errstate(all="ignore"):
+            number = float(value)
+            exact = bool(kind(number) == value)
+        return number if exact else None
+    return None
 
 
 def _shown(value):
@@ -313,7 +361,9 @@ def birth_dates(given, age, year_start):
     """
     dates = iso_dates(given, "child_birth_date")
     october = year_start.astype("datetime64[Y]").astype("datetime64[M]") + 9
-    months_back = (np.asarray(age) * 12).astype("timedelta64[M]")
+    # Core stores ages in 32 bits, where 12 times an age can wrap (see AGE_LIMIT).
+    years = np.clip(np.asarray(age, dtype=np.int64), -AGE_LIMIT, AGE_LIMIT)
+    months_back = (years * 12).astype("timedelta64[M]")
     imputed = (october - months_back).astype("datetime64[D]")
     return np.where(np.isnat(dates), imputed, dates)
 
@@ -415,19 +465,20 @@ def whole_cents(amounts):
     if given.dtype == object or given.dtype.kind in "iu":
         cents = [_cents(value) for value in given.ravel().tolist()]
         return np.array(cents, dtype=object).reshape(given.shape)
-    amounts = given.astype(float)
+    with np.errstate(invalid="ignore"):
+        # Widening a signalling NaN reports an invalid value; it stays NaN.
+        amounts = given.astype(float).reshape(-1)
     small = np.abs(amounts) < CENT_LIMIT
     scaled = np.where(small, amounts, 0) * 100
     cents = np.rint(scaled).astype(np.int64)
     # Near half a cent, the product in 64 bits might round the other way.
     exact = small & (np.abs(scaled - np.floor(scaled) - 0.5) > 0.001)
     if exact.all():
-        return cents
+        return cents.reshape(given.shape)
     result = cents.astype(object)
     for i in np.flatnonzero(~exact):
-        value = amounts.flat[i]
-        result.flat[i] = _cents(float(value))
-    return result
+        result[i] = _cents(float(amounts[i]))
+    return result.reshape(given.shape)
 
 
 def _cents(value):
@@ -452,7 +503,7 @@ def cents_by_family(family, cents):
     The sums are Python integers in an object array, with infinities and NaN
     where an amount is not finite, so no sum wraps however many members add.
     """
-    cents = np.asarray(cents)
+    cents = _python_cents(cents)
     if cents.dtype != object and np.abs(cents).sum(dtype=float) < 2.0**62:
         # Every partial sum is then below 2**63 in size, which 64 bits hold.
         total = np.zeros(family.count, dtype=np.int64)
@@ -465,16 +516,49 @@ def cents_by_family(family, cents):
     return total
 
 
+def _python_cents(cents):
+    """Return an array of cents with each NumPy integer in an object array as an int.
+
+    NumPy integers in an object array add in their own 64 bits, which can wrap
+    or raise; Python integers do not.
+    """
+    cents = np.asarray(cents)
+    if cents.dtype != object:
+        return cents
+    values = [
+        int(value) if isinstance(value, np.integer) else value
+        for value in cents.ravel().tolist()
+    ]
+    return np.array(values, dtype=object).reshape(cents.shape)
+
+
 def add_cents(first, *others):
     """Add arrays of whole cents element by element.
 
     Infinities of opposite signs add to NaN. Python's floats do that without
     an error, but NumPy reports it after an operation on an object array, and
     raises it under errstate(invalid="raise"), so the sum ignores that report.
+
+    Arrays of 64-bit integers add in 64 bits only when no sum can reach 2**63
+    in size; otherwise, and for NumPy integers in an object array, the sum is
+    of Python integers, which do not wrap.
     """
+    arrays = [_python_cents(array) for array in (first, *others)]
+    if all(array.dtype.kind in "iu" for array in arrays):
+        bound = sum(
+            max(abs(int(array.max(initial=0))), abs(int(array.min(initial=0))))
+            for array in arrays
+        )
+        if bound >= 2**63:
+            arrays = [array.astype(object) for array in arrays]
+    elif any(array.dtype == object for array in arrays):
+        arrays = [
+            array.astype(object) if array.dtype.kind in "iu" else array
+            for array in arrays
+        ]
     with np.errstate(invalid="ignore"):
-        total = first
-        for other in others:
+        total = arrays[0]
+        for other in arrays[1:]:
             total = total + other
     return total
 
@@ -540,10 +624,8 @@ def excess_dollars(income, threshold):
     object array, with infinity for an infinite income over the threshold and
     NaN where either is not a number.
     """
-    income, threshold = np.broadcast_arrays(
-        np.asarray(income, dtype=float), np.asarray(threshold, dtype=float)
-    )
-    income, threshold = whole_cents(income), whole_cents(threshold)
+    # Each is rounded in its own type, so whole numbers count exactly.
+    income, threshold = np.broadcast_arrays(whole_cents(income), whole_cents(threshold))
     if income.dtype != object and threshold.dtype != object:
         return np.maximum((income - threshold) // 100, 0).astype(object)
     pairs = zip(income.astype(object).ravel(), threshold.astype(object).ravel())

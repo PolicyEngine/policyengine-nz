@@ -19,14 +19,17 @@ from policyengine_nz import NewZealandTaxBenefitSystem
 from policyengine_nz.working_for_families import (
     _checked,
     _shown,
+    add_cents,
     best_start_sums,
     cents_by_family,
     changes,
     credit_sums,
+    entity_values,
     excess_dollars,
     iso_dates,
     stored,
     supplement_children,
+    values_at_dates,
     week_ends,
     whole_cents,
 )
@@ -2285,6 +2288,82 @@ def test_a_birth_date_rule_from_after_every_birth_date_is_not_read(system, path)
     assert _amounts(reformed, [worker], [newborn]) == expected
 
 
+# A birth-date rule is read only at the dates of children whose Best Start days
+# it can change (sections MG 1 and MG 3), so a row in force only on another
+# member's date changes nothing. Each case restores the law's rows after it.
+
+COHORT_RULE, EXEMPTION_RULE = BIRTH_DATE_RULES
+COHORT_ROWS = [("2018-07-01", True)]
+EXEMPTION_ROWS = [("2018-07-01", True), ("2026-04-01", False)]
+
+
+@pytest.mark.parametrize(
+    "path, day, after, law, member",
+    [
+        # A caregiver aged 35 is taken as born on 1 October 1991.
+        (COHORT_RULE, "1991-10-01", False, COHORT_ROWS, {}),
+        (EXEMPTION_RULE, "1991-10-01", False, EXEMPTION_ROWS, {}),
+        # A due date given for the caregiver.
+        (
+            COHORT_RULE,
+            "2000-01-01",
+            False,
+            COHORT_ROWS,
+            {"child_due_date": "2000-01-01"},
+        ),
+    ],
+    ids=[
+        "cohort at caregiver's birth",
+        "exemption at caregiver's birth",
+        "cohort at caregiver's due date",
+    ],
+)
+def test_a_birth_date_rule_on_a_caregivers_date_alone_is_not_read(
+    system, path, day, after, law, member
+):
+    next_day = str(np.datetime64(day) + 1)
+    changes = [(path, day, [False]), (path, next_day, after)]
+    changes += [(path, start, value) for start, value in law]
+    worker = {"age": 35, "employment_income": 90_000, **member}
+    newborn = {"age": 0, "child_birth_date": "2026-04-02"}
+    expected = _amounts(system, [worker], [newborn])
+    assert expected[2] > 0
+    with np.errstate(all="raise"):
+        assert _amounts(_reforms(*changes), [worker], [newborn]) == expected
+
+
+@pytest.mark.parametrize(
+    "path, day, after, law",
+    [
+        # A child aged 8, born 1 October 2018, is over the age limit all year.
+        (COHORT_RULE, "2018-10-01", True, COHORT_ROWS[1:]),
+        # A toddler born 1 October 2024 turned one before the tax year.
+        (EXEMPTION_RULE, "2024-10-01", True, EXEMPTION_ROWS[1:]),
+    ],
+    ids=["cohort for a child over the age limit", "exemption for a child over one"],
+)
+def test_a_birth_date_rule_that_cannot_change_a_child_is_not_read(
+    system, path, day, after, law
+):
+    next_day = str(np.datetime64(day) + 1)
+    changes = [(path, day, [False]), (path, next_day, after)]
+    changes += [(path, start, value) for start, value in law]
+    worker = {"age": 35, "employment_income": 90_000}
+    newborn = {"age": 0, "child_birth_date": "2026-04-02"}
+    children = [CHILD, TODDLER, newborn]
+    expected = _amounts(system, [worker], children)
+    assert _amounts(_reforms(*changes), [worker], children) == expected
+
+
+def test_a_birth_date_rule_reads_numpy_booleans():
+    # Core's Parameter.update takes only Python booleans; a row set another way
+    # may hold a NumPy one, which is exactly true or false too.
+    rows = [SimpleNamespace(instant_str="2018-07-01", value=np.bool_(True))]
+    rule = SimpleNamespace(name="eligible_by_birth_date", values_list=rows)
+    dates = np.array(["2018-06-30", "2026-04-02", "NaT"], dtype="datetime64[D]")
+    assert values_at_dates(rule, dates).tolist() == [False, True, False]
+
+
 # Infinities of opposite signs in one family's income give that family NaN,
 # with NumPy set to raise on invalid operations, and leave other families.
 
@@ -2338,29 +2417,31 @@ def _two_families(system):
 
 
 @pytest.mark.parametrize(
-    "name, values",
+    "name, values, dtype",
     [
-        ("employment_income", [45_000, 0, 46_000, 0]),
-        ("family_income", [45_000, 46_000]),
-        ("in_work_tax_credit_first_day", ["2026-10-01", ""]),
+        ("employment_income", [45_000, 0, 46_000, 0], float),
+        ("family_income", [45_000, 46_000], float),
+        ("in_work_tax_credit_first_day", ["2026-10-01", ""], object),
+        ("age", [35, 8, 35, 2], float),
+        ("child_due_date", ["", "", "", "2024-10-01"], object),
+        ("family_scheme_income", [30_000, 0, 31_000, 0], float),
+        (
+            "in_work_tax_credit_earner_status",
+            ["YES", "AUTOMATIC", "NO", "AUTOMATIC"],
+            object,
+        ),
+        ("wff_child_end_day", [0, 365, 0, 365], float),
     ],
 )
-def test_an_input_given_as_a_column_gives_the_same_results(system, name, values):
+def test_an_input_given_as_a_column_gives_the_same_results(system, name, values, dtype):
     # The input itself comes back as it was set; the outputs computed from it
     # must not depend on its shape.
-    names = [n for n in (FTC, IWTC, BEST_START, "family_income") if n != name]
+    outputs = (FTC, IWTC, BEST_START, "family_income", "num_children")
+    names = [n for n in outputs if n != name]
     flat = _two_families(system)
-    flat.set_input(
-        name, "2027", np.array(values, dtype=object if name.endswith("day") else float)
-    )
+    flat.set_input(name, "2027", np.array(values, dtype=dtype))
     column = _two_families(system)
-    column.set_input(
-        name,
-        "2027",
-        np.array(values, dtype=object if name.endswith("day") else float).reshape(
-            -1, 1
-        ),
-    )
+    column.set_input(name, "2027", np.array(values, dtype=dtype).reshape(-1, 1))
     for output in names:
         expected = flat.calculate(output, "2027")
         assert column.calculate(output, "2027").tolist() == expected.tolist(), output
@@ -2456,3 +2537,165 @@ def test_stored_reads_numpy_integers_in_an_object_array():
     numerators = np.array([np.int64(100), np.int64(-300)], dtype=object)
     assert stored(numerators, 1 << 1074).tolist() == [0.0, -0.0]
     assert stored(numerators, 100).tolist() == [1.0, -3.0]
+
+
+# A signalling NaN, which Core keeps in its 32-bit pattern, is NaN like any
+# other, with NumPy set to raise on invalid operations.
+
+SIGNALLING_NAN = np.array([0x7F800001], dtype=np.uint32).view(np.float32)[0]
+NINE_OUTPUTS = [
+    FTC,
+    IWTC,
+    BEST_START,
+    "family_tax_credit_before_abatement",
+    "in_work_tax_credit_before_abatement",
+    "family_credit_abatement",
+    "family_income",
+    "best_start_family_income",
+    "num_children",
+]
+PERSON_INCOMES = ["employment_income", "self_employment_income", "investment_income"]
+FAMILY_INCOMES = ["family_income", "best_start_family_income"]
+
+
+@pytest.mark.parametrize("name", PERSON_INCOMES + FAMILY_INCOMES)
+@pytest.mark.parametrize(
+    "first", [True, False], ids=["affected first", "affected second"]
+)
+def test_a_signalling_nan_income_gives_nan_to_its_own_family(system, name, first):
+    affected = ([{"age": 35}], [CHILD, TODDLER], {})
+    neighbour = ([dict(WORKER)], [CHILD, TODDLER], {})
+    solo = _simulation(system, [neighbour])
+    alone = {n: solo.calculate(n, "2027")[0] for n in NINE_OUTPUTS}
+    simulation = _simulation(
+        system, [affected, neighbour] if first else [neighbour, affected]
+    )
+    mine, theirs = (0, 1) if first else (1, 0)
+    if name in PERSON_INCOMES:
+        values = np.zeros(6, dtype=np.float32)
+        if name == "employment_income":
+            values[3 * theirs] = WORKER["employment_income"]
+        values[3 * mine] = SIGNALLING_NAN
+    else:
+        values = np.zeros(2, dtype=np.float32)
+        values[theirs] = alone[name]
+        values[mine] = SIGNALLING_NAN
+    simulation.set_input(name, "2027", values)
+    with np.errstate(all="raise"):
+        results = {n: simulation.calculate(n, "2027") for n in NINE_OUTPUTS}
+    for output in NINE_OUTPUTS:
+        assert results[output][theirs] == alone[output], output
+    # The toddler is abatable at a positive rate, so Best Start is NaN.
+    assert np.isnan(results[BEST_START][mine])
+
+
+class _Population:
+    """A stand-in population that returns the same values for any variable."""
+
+    def __init__(self, values):
+        self.values = values
+        self.count = len(values)
+        self.entity = SimpleNamespace(key="person")
+
+    def __call__(self, name, period):
+        return self.values
+
+
+@pytest.mark.parametrize("shape", [(-1,), (-1, 1)], ids=["flat", "column"])
+def test_entity_values_returns_a_quiet_nan_for_a_signalling_one(shape):
+    values = np.array([SIGNALLING_NAN, 1.5], dtype=np.float32).reshape(shape)
+    with np.errstate(all="raise"):
+        read = entity_values(_Population(values), "employment_income", "2027")
+    assert read.dtype == np.float32
+    quiet = np.float32(math.nan).view(np.uint32)
+    assert read.view(np.uint32).tolist() == [quiet, np.float32(1.5).view(np.uint32)]
+
+
+def test_signalling_nan_business_income_at_a_zero_rate_shows_no_earnings():
+    system = _reformed(f"{FTC_TEST}.abatement_rate", APRIL, 0)
+    simulation = _simulation(system, [([{"age": 35}], [CHILD, TODDLER], {})])
+    simulation.set_input(
+        "self_employment_income",
+        "2027",
+        np.array([SIGNALLING_NAN, 0, 0], dtype=np.float32),
+    )
+    with np.errstate(all="raise"):
+        assert simulation.calculate(FTC, "2027").tolist() == [7_921 + 6_454]
+        assert simulation.calculate(IWTC, "2027").tolist() == [0]
+
+
+def test_whole_cents_and_excess_dollars_read_a_signalling_nan():
+    amounts = np.array([SIGNALLING_NAN, 1.25], dtype=np.float32)
+    with np.errstate(all="raise"):
+        cents = whole_cents(amounts).tolist()
+        dollars = excess_dollars(amounts, np.array([0.0, 0.0])).tolist()
+    assert math.isnan(cents[0]) and cents[1] == 125
+    assert math.isnan(dollars[0]) and dollars[1] == 1
+
+
+# Core stores ages in 32 bits. Twelve times such an age can wrap, so the
+# formulas widen it before imputing a birth date.
+
+
+@pytest.mark.parametrize("age", [2**30, 2**30 + 1, 2**31 - 1, -(2**31)])
+def test_a_child_aged_far_beyond_the_limits_is_no_child(system, age):
+    names = [FTC, IWTC, BEST_START, "num_children"]
+    assert _amounts(system, [dict(WORKER)], [{"age": age}], names=names) == [0, 0, 0, 0]
+
+
+@pytest.mark.parametrize("age", [2**30, 2**30 + 1, 2**31 - 1])
+def test_a_caregiver_of_a_very_large_age_is_an_adult(system, age):
+    expected = _amounts(system, [dict(WORKER)], [CHILD, TODDLER])
+    assert _amounts(system, [{**WORKER, "age": age}], [CHILD, TODDLER]) == expected
+
+
+def test_num_children_counts_a_child_born_during_the_year(system):
+    newborn = {"age": 0, "child_birth_date": "2026-10-01"}
+    assert _amounts(system, [dict(WORKER)], [newborn], names=["num_children"]) == [1]
+
+
+# The checks compare a NumPy value as the Python number it holds, so a value
+# of any precision gets the same checks.
+
+
+def test_checked_compares_numpy_values_as_python_numbers():
+    with np.errstate(all="raise"):
+        assert _checked("amount", np.float16(1), 10**15, Fraction(1, 100)) == 1.0
+        assert _checked("rate", np.float16(0.25), 1, None) == 0.25
+        assert _checked("amount", np.int8(100), 10**15, Fraction(1, 100)) == 100.0
+        with pytest.raises(ValueError, match="amount"):
+            _checked("amount", SIGNALLING_NAN, 10**15, Fraction(1, 100))
+    below_one = np.nextafter(np.longdouble(1), np.longdouble(0))
+    if np.longdouble(float(below_one)) == below_one:
+        assert _checked("rate", below_one, 1, None) == float(below_one)
+    else:
+        # A float cannot hold this value, so it would be read as another.
+        with pytest.raises(ValueError, match="rate"):
+            _checked("rate", below_one, 1, None)
+
+
+@pytest.mark.parametrize("dtype", [object, np.int64])
+def test_excess_dollars_counts_whole_numbers_exactly(dtype):
+    income = np.array([2**53 + 1], dtype=dtype)
+    threshold = np.array([2**53], dtype=dtype)
+    assert excess_dollars(income, threshold).tolist() == [1]
+
+
+def test_add_cents_and_cents_by_family_never_wrap():
+    top = np.array([2**63 - 1], dtype=np.int64)
+    one = np.array([1], dtype=np.int64)
+    assert add_cents(top, one).tolist() == [2**63]
+    assert add_cents(-top - 1, -one).tolist() == [-(2**63) - 1]
+    family = SimpleNamespace(count=2, members_entity_id=np.array([0, 0]))
+    with np.errstate(all="raise"):
+        held = np.array([np.int64(2**63 - 1)], dtype=object)
+        assert add_cents(held, np.array([np.int64(1)], dtype=object)).tolist() == [
+            2**63
+        ]
+        cents = np.array([np.int64(2**63 - 1), np.int64(1)], dtype=object)
+        assert cents_by_family(family, cents).tolist() == [2**63, 0]
+        mixed = add_cents(
+            np.array([np.int64(5), math.inf], dtype=object),
+            np.array([1, -math.inf], dtype=object),
+        ).tolist()
+    assert mixed[0] == 6 and math.isnan(mixed[1])
