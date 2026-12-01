@@ -2,7 +2,7 @@
 
 from policyengine_nz.model_api import *
 
-from policyengine_nz.working_for_families import family_sum
+from policyengine_nz.working_for_families import entity_values, family_sum
 
 
 class num_children(Variable):
@@ -22,6 +22,6 @@ class num_children(Variable):
     )
 
     def formula(family, period, parameters):
-        start = family.members("wff_child_start_day", period)
-        end = family.members("wff_child_end_day", period)
+        start = entity_values(family.members, "wff_child_start_day", period)
+        end = entity_values(family.members, "wff_child_end_day", period)
         return family_sum(family, end > start)

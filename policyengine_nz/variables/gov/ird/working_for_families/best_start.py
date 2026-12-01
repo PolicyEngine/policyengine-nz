@@ -10,6 +10,7 @@ from policyengine_nz.working_for_families import (
     daily_counts,
     daily_rates,
     daily_values,
+    entity_values,
     iso_dates,
     stored,
     tax_year_days,
@@ -27,9 +28,11 @@ def best_start_ranges(family, period, parameters):
     p = parameters.gov.ird.working_for_families.best_start
     members = family.members
     birth = birth_dates(
-        members("child_birth_date", period), members("age", period), year_start
+        entity_values(members, "child_birth_date", period),
+        entity_values(members, "age", period),
+        year_start,
     )
-    due = iso_dates(members("child_due_date", period), "child_due_date")
+    due = iso_dates(entity_values(members, "child_due_date", period), "child_due_date")
     cohort = p.eligibility.eligible_by_birth_date
     age_limit = p.eligibility.max_age_months
     max_months = int(daily_values(age_limit, days[:1], MAX_MONTHS, 1)[0])
@@ -37,8 +40,8 @@ def best_start_ranges(family, period, parameters):
         birth,
         year_start,
         n_days,
-        members("wff_child_start_day", period),
-        members("wff_child_end_day", period),
+        entity_values(members, "wff_child_start_day", period),
+        entity_values(members, "wff_child_end_day", period),
         max_months,
         values_at_dates(cohort, birth) | values_at_dates(cohort, due),
         values_at_dates(p.income_test.first_year_exempt_by_birth_date, birth),
@@ -48,7 +51,7 @@ def best_start_ranges(family, period, parameters):
 def best_start_children(family, period, parameters):
     """Count each family's exempt and abatable Best Start children on each day."""
     n_days = len(tax_year_days(period))
-    first_day = family("wff_caregiver_first_day", period)[:, None]
+    first_day = entity_values(family, "wff_caregiver_first_day", period)[:, None]
     qualifies = np.arange(n_days) >= first_day
     return [
         where(
@@ -101,7 +104,7 @@ class best_start(Variable):
         total, denominator = best_start_sums(
             exempt,
             abatable,
-            family("best_start_family_income", period),
+            entity_values(family, "best_start_family_income", period),
             daily_values(p.rates.annual_rate, days),
             daily_values(p.income_test.threshold, days),
             daily_rates(p.income_test.abatement_rate, days),

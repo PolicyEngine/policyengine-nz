@@ -3,9 +3,11 @@
 from policyengine_nz.model_api import *
 
 from policyengine_nz.working_for_families import (
+    add_cents,
     caregivers,
     cents_by_family,
     daily_values,
+    entity_values,
     family_any,
     parameter_cents,
     positive,
@@ -19,8 +21,12 @@ MB_11 = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM3661995.
 
 def investment_cents(person, period):
     """Investment income in whole cents, with separate activities' losses added back."""
-    losses = positive(whole_cents(person("investment_activity_losses", period)))
-    return whole_cents(person("investment_income", period)) + losses
+    losses = positive(
+        whole_cents(entity_values(person, "investment_activity_losses", period))
+    )
+    return add_cents(
+        whole_cents(entity_values(person, "investment_income", period)), losses
+    )
 
 
 def child_passive_cents(family, period, parameters, care_payment):
@@ -34,10 +40,12 @@ def child_passive_cents(family, period, parameters, care_payment):
     exemption = parameter_cents(
         daily_values(p.child_passive_income_exemption, tax_year_days(period)[:1])[0]
     )
-    is_child = members("wff_child_end_day", period) > members(
-        "wff_child_start_day", period
+    is_child = entity_values(members, "wff_child_end_day", period) > entity_values(
+        members, "wff_child_start_day", period
     )
-    counted = is_child & (members("wff_care_payment_child", period) == care_payment)
+    counted = is_child & (
+        entity_values(members, "wff_care_payment_child", period) == care_payment
+    )
     over = positive(positive(investment_cents(members, period)) - exemption)
     has_caregiver = family_any(family, caregivers(family, period, Family.PARENT))
     total = cents_by_family(family, where(counted, over, 0))
@@ -104,14 +112,17 @@ class family_scheme_income(Variable):
 
     def formula(person, period, parameters):
         def amount(name):
-            return whole_cents(person(name, period))
+            return whole_cents(entity_values(person, name, period))
 
-        business = amount("self_employment_income") + positive(
-            amount("self_employment_activity_losses")
+        business = add_cents(
+            amount("self_employment_income"),
+            positive(amount("self_employment_activity_losses")),
         )
         investment = investment_cents(person, period)
         employment = amount("employment_income")
-        return stored(employment + positive(business) + positive(investment), 100)
+        return stored(
+            add_cents(employment, positive(business), positive(investment)), 100
+        )
 
 
 class family_income(Variable):
@@ -147,10 +158,12 @@ class family_income(Variable):
 
     def formula(family, period, parameters):
         caregiver = caregivers(family, period, Family.PARENT)
-        scheme_income = whole_cents(family.members("family_scheme_income", period))
+        scheme_income = whole_cents(
+            entity_values(family.members, "family_scheme_income", period)
+        )
         own = cents_by_family(family, where(caregiver, scheme_income, 0))
         children = child_passive_cents(family, period, parameters, care_payment=False)
-        return stored(own + children, 100)
+        return stored(add_cents(own, children), 100)
 
 
 class best_start_family_income(Variable):
@@ -173,6 +186,6 @@ class best_start_family_income(Variable):
     unit = NZD
 
     def formula(family, period, parameters):
-        own = whole_cents(family("family_income", period))
+        own = whole_cents(entity_values(family, "family_income", period))
         children = child_passive_cents(family, period, parameters, care_payment=True)
-        return stored(own + children, 100)
+        return stored(add_cents(own, children), 100)

@@ -544,7 +544,7 @@
     in_work_tax_credit: 0
     best_start: 0
 
-- name: A child with a care payment counts for the In-Work Tax Credit only (YA 1, MD 6(2))
+- name: A child with a care payment counts for the In-Work Tax Credit and not the Family Tax Credit (YA 1, MD 6(2))
   period: 2026
   input:
     people:

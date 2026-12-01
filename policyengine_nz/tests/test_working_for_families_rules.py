@@ -7,6 +7,7 @@ $79,000. Sections are of the Income Tax Act 2007.
 """
 
 import math
+from datetime import date
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -16,6 +17,8 @@ from policyengine_core.simulations import Simulation
 
 from policyengine_nz import NewZealandTaxBenefitSystem
 from policyengine_nz.working_for_families import (
+    _checked,
+    _shown,
     best_start_sums,
     cents_by_family,
     changes,
@@ -1716,8 +1719,26 @@ def _nested(depth):
     return value
 
 
+class _FloatThatNegates(float):
+    def __float__(self):
+        return -float.__float__(self)
+
+
+class _IntThatCannotCompare(int):
+    def __ge__(self, other):
+        raise RuntimeError("this number does not compare")
+
+
+class _FloatThatCannotConvert(float):
+    def __float__(self):
+        raise RuntimeError("this number does not convert")
+
+
 # Values of any type that a reform can hold, each rejected by the range check.
 STRANGE_VALUES = [
+    pytest.param(_IntThatCannotCompare(7_921), id="int that cannot compare"),
+    pytest.param(_FloatThatCannotConvert(7_921), id="float that cannot convert"),
+    pytest.param(_FloatThatNegates(7_921), id="float that negates itself"),
     pytest.param(10**5000, id="10**5000"),
     pytest.param(_IntWithoutBitLength(-1), id="int subclass"),
     pytest.param([_Unprintable()], id="unprintable item"),
@@ -2174,3 +2195,264 @@ def test_a_whole_cent_exemption_counts_to_the_cent():
 def test_iso_dates_rejects_bytes(value):
     with pytest.raises(ValueError, match="child_birth_date"):
         iso_dates(value, "child_birth_date")
+
+
+# A subclass of a number is rejected before its own methods run, since they
+# could give a value other than the one the check sees.
+
+
+def test_a_rate_that_converts_to_another_value_raises():
+    system = _reformed(f"{FTC_TEST}.abatement_rate", APRIL, _FloatThatNegates(0.25))
+    worker = {"age": 35, "employment_income": 50_000}
+    with pytest.raises(ValueError, match="abatement_rate"):
+        _amounts(system, [worker], [CHILD])
+
+
+def test_a_timedelta_raises_an_error_that_names_the_parameter():
+    with pytest.raises(ValueError, match="eldest_child"):
+        _checked("eldest_child", np.timedelta64(1, "D"), 10**15, Fraction(1, 100))
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [
+        (np.float64(0.5), repr(np.float64(0.5))),
+        (np.int32(7), repr(np.int32(7))),
+        (np.complex64(2 + 3j), "a value of another type"),
+    ],
+)
+def test_numpy_integers_and_floats_print_and_others_do_not(value, text):
+    assert _shown(value) == text
+
+
+# The formulas read amounts A and B on every day of the tax year, and weight
+# them by the whole weeks that end on those days, so each row in force in the
+# year is checked. The first whole week of 2026-27 ends on 7 April.
+
+
+@pytest.mark.parametrize(
+    "name, amount", [("base_rate", 7_670), ("additional_child_rate", 780)]
+)
+def test_amounts_a_and_b_are_checked_on_a_day_that_ends_no_week(name, amount):
+    path = f"in_work_tax_credit.rates.{name}"
+    system = _reforms((path, "2026-04-02", -1), (path, "2026-04-03", amount))
+    with pytest.raises(ValueError, match=name):
+        _amounts(system, [WORKER], [CHILD], names=[IWTC])
+
+
+def test_amount_a_on_a_day_that_ends_no_week_pays_nothing():
+    path = "in_work_tax_credit.rates.base_rate"
+    system = _reforms((path, "2026-04-02", 9_999), (path, "2026-04-03", 7_670))
+    assert _amounts(system, [WORKER], [CHILD], names=[IWTC]) == _close(7_670)
+
+
+# The two Best Start birth-date rules must be exactly true or false, and only a
+# row in force at a birth or due date is read.
+
+BIRTH_DATE_RULES = [
+    "best_start.eligibility.eligible_by_birth_date",
+    "best_start.income_test.first_year_exempt_by_birth_date",
+]
+
+
+class _ListWithoutTruth(list):
+    def __bool__(self):
+        raise RuntimeError("this list has no truth value")
+
+
+@pytest.mark.parametrize("path", BIRTH_DATE_RULES)
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param([False], id="[False]"),
+        pytest.param(_ListWithoutTruth([True]), id="list without truth"),
+    ],
+)
+def test_a_birth_date_rule_must_be_true_or_false(path, value):
+    system = _reformed(path, APRIL, value)
+    worker = {"age": 35, "employment_income": 90_000}
+    newborn = {"age": 0, "child_birth_date": "2026-04-02"}
+    with pytest.raises(ValueError, match=path.split(".")[-1]):
+        _amounts(system, [worker], [newborn])
+
+
+@pytest.mark.parametrize("path", BIRTH_DATE_RULES)
+def test_a_birth_date_rule_from_after_every_birth_date_is_not_read(system, path):
+    reformed = _reformed(path, "2040-01-01", _ListWithoutTruth([True]))
+    worker = {"age": 35, "employment_income": 90_000}
+    newborn = {"age": 0, "child_birth_date": "2026-04-02"}
+    expected = _amounts(system, [worker], [newborn])
+    assert _amounts(reformed, [worker], [newborn]) == expected
+
+
+# Infinities of opposite signs in one family's income give that family NaN,
+# with NumPy set to raise on invalid operations, and leave other families.
+
+
+@pytest.mark.parametrize(
+    "parents",
+    [
+        pytest.param(
+            [
+                {"age": 35, "employment_income": math.inf},
+                {"age": 35, "employment_income": -math.inf},
+            ],
+            id="two caregivers",
+        ),
+        pytest.param(
+            [
+                {
+                    "age": 35,
+                    "employment_income": -math.inf,
+                    "investment_income": math.inf,
+                }
+            ],
+            id="one caregiver",
+        ),
+    ],
+)
+@pytest.mark.parametrize("first", [True, False])
+def test_opposite_infinite_incomes_give_nan_to_their_own_family(system, parents, first):
+    names = [FTC, IWTC, BEST_START, "family_credit_abatement", "family_income"]
+    families = [(parents, [CHILD, TODDLER], {}), ([WORKER], [CHILD, TODDLER], {})]
+    if not first:
+        families.reverse()
+    with np.errstate(all="raise"):
+        simulation = _simulation(system, families)
+        results = [simulation.calculate(name, "2027") for name in names]
+    own, other = (0, 1) if first else (1, 0)
+    for name, values in zip(names, results):
+        if name != IWTC:
+            assert np.isnan(values[own]), name
+    alone = _amounts(system, [WORKER], [CHILD, TODDLER], names=names)
+    assert [float(values[other]) for values in results] == _close(*alone)
+
+
+# Core keeps the shape an input was set with. An input given as a column, one
+# value per row, gives the same results as a flat one.
+
+
+def _two_families(system):
+    families = [([{"age": 35}], [CHILD], {}), ([{"age": 35}], [TODDLER], {})]
+    return _simulation(system, families)
+
+
+@pytest.mark.parametrize(
+    "name, values",
+    [
+        ("employment_income", [45_000, 0, 46_000, 0]),
+        ("family_income", [45_000, 46_000]),
+        ("in_work_tax_credit_first_day", ["2026-10-01", ""]),
+    ],
+)
+def test_an_input_given_as_a_column_gives_the_same_results(system, name, values):
+    # The input itself comes back as it was set; the outputs computed from it
+    # must not depend on its shape.
+    names = [n for n in (FTC, IWTC, BEST_START, "family_income") if n != name]
+    flat = _two_families(system)
+    flat.set_input(
+        name, "2027", np.array(values, dtype=object if name.endswith("day") else float)
+    )
+    column = _two_families(system)
+    column.set_input(
+        name,
+        "2027",
+        np.array(values, dtype=object if name.endswith("day") else float).reshape(
+            -1, 1
+        ),
+    )
+    for output in names:
+        expected = flat.calculate(output, "2027")
+        assert column.calculate(output, "2027").tolist() == expected.tolist(), output
+
+
+def test_an_input_with_two_values_for_each_family_raises(system):
+    simulation = _two_families(system)
+    simulation.set_input("family_income", "2027", np.zeros((2, 2)))
+    with pytest.raises(ValueError, match="family_income"):
+        simulation.calculate(FTC, "2027")
+
+
+# Business income that is not a number shows no earnings.
+
+
+@pytest.mark.parametrize(
+    "business, status, iwtc",
+    [
+        (math.nan, "AUTOMATIC", 0),
+        (math.nan, "YES", 7_670),
+        (-100, "AUTOMATIC", 7_670),
+        (100, "AUTOMATIC", 7_670),
+        (100, "NO", 0),
+    ],
+)
+def test_business_income_that_is_not_a_number_shows_no_earnings(business, status, iwtc):
+    system = _reformed(f"{FTC_TEST}.abatement_rate", APRIL, 0)
+    caregiver = {
+        "age": 35,
+        "self_employment_income": business,
+        "in_work_tax_credit_earner_status": status,
+    }
+    amounts = _amounts(system, [caregiver], [CHILD, TODDLER], names=[IWTC])
+    assert amounts == _close(iwtc)
+
+
+# Date inputs are read from text and dates only.
+
+
+class _TextThatPrintsAnother(str):
+    def __str__(self):
+        return "2026-04-01"
+
+
+class _WithoutText:
+    def __str__(self):
+        raise RuntimeError("this object has no text")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(_TextThatPrintsAnother("2026-04"), id="str subclass"),
+        pytest.param(_WithoutText(), id="object without text"),
+        pytest.param(None, id="None"),
+    ],
+)
+def test_iso_dates_reads_only_text_and_dates(value):
+    with pytest.raises(ValueError, match="in_work_tax_credit_first_day"):
+        iso_dates(np.array([value], dtype=object), "in_work_tax_credit_first_day")
+
+
+def test_a_date_input_of_another_type_raises_through_the_input(system):
+    simulation = _simulation(system, [([{"age": 35}], [CHILD], {})])
+    value = np.array([_TextThatPrintsAnother("2026-04")], dtype=object)
+    simulation.set_input("in_work_tax_credit_first_day", "2027", value)
+    with pytest.raises(ValueError, match="in_work_tax_credit_first_day"):
+        simulation.calculate(IWTC, "2027")
+
+
+def test_iso_dates_reads_a_date_as_its_iso_text():
+    given = np.array([date(2026, 4, 1), np.str_("2026-04-02"), ""], dtype=object)
+    expected = np.array(["2026-04-01", "2026-04-02", "NaT"], "datetime64[D]")
+    assert iso_dates(given, "child_birth_date").tolist() == expected.tolist()
+
+
+# Whole numbers of an integer type count exactly, and an object array of NumPy
+# integers stores like one of Python integers.
+
+
+def test_whole_cents_counts_whole_numbers_exactly():
+    given = np.array([2**53 + 1, -(2**70), np.int64(3)], dtype=object)
+    assert whole_cents(given).tolist() == [(2**53 + 1) * 100, -(2**70) * 100, 300]
+    assert whole_cents(np.array([2**62], dtype=np.int64)).tolist() == [2**62 * 100]
+
+
+def test_whole_cents_keeps_python_floats_for_amounts_that_are_not_finite():
+    cents = whole_cents(np.array([math.inf, -math.inf, math.nan, 1.5]))
+    assert [type(value) for value in cents] == [float, float, float, int]
+
+
+def test_stored_reads_numpy_integers_in_an_object_array():
+    numerators = np.array([np.int64(100), np.int64(-300)], dtype=object)
+    assert stored(numerators, 1 << 1074).tolist() == [0.0, -0.0]
+    assert stored(numerators, 100).tolist() == [1.0, -3.0]

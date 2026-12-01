@@ -9,6 +9,7 @@ from policyengine_nz.working_for_families import (
     birth_dates,
     caregivers,
     child_periods,
+    entity_values,
     iso_dates,
     offsets,
     require_order,
@@ -41,16 +42,20 @@ class wff_child_member(Variable):
     def formula(person, period, parameters):
         in_child_role = person.has_role(Family.CHILD)
         family_has_child_role = person.family.any(in_child_role, role=Family.CHILD)
-        under_caregiver_age = person("age", period) < MINIMUM_CAREGIVER_AGE
+        under_caregiver_age = (
+            entity_values(person, "age", period) < MINIMUM_CAREGIVER_AGE
+        )
         return in_child_role | (~family_has_child_role & under_caregiver_age)
 
 
 def child_period(person, period):
     year_start, year_end = tax_year(period)
     n_days = int((year_end - year_start).astype(int))
-    given_birth = person("child_birth_date", period)
-    birth = birth_dates(given_birth, person("age", period), year_start)
-    last_day = iso_dates(person("wff_child_last_day", period), "wff_child_last_day")
+    given_birth = entity_values(person, "child_birth_date", period)
+    birth = birth_dates(given_birth, entity_values(person, "age", period), year_start)
+    last_day = iso_dates(
+        entity_values(person, "wff_child_last_day", period), "wff_child_last_day"
+    )
     require_order(
         iso_dates(given_birth, "child_birth_date"),
         last_day,
@@ -61,10 +66,10 @@ def child_period(person, period):
         birth,
         year_start,
         n_days,
-        person("wff_child_member", period),
-        person("has_partner", period),
-        person("is_financially_independent", period),
-        person("wff_qualifying_18_year_old", period),
+        entity_values(person, "wff_child_member", period),
+        entity_values(person, "has_partner", period),
+        entity_values(person, "is_financially_independent", period),
+        entity_values(person, "wff_qualifying_18_year_old", period),
         last_day,
     )
 
@@ -135,11 +140,13 @@ class wff_caregiver_first_day(Variable):
         n_days = int((year_end - year_start).astype(int))
         members = family.members
         birth = birth_dates(
-            members("child_birth_date", period), members("age", period), year_start
+            entity_values(members, "child_birth_date", period),
+            entity_values(members, "age", period),
+            year_start,
         )
         sixteenth = offsets(add_months(birth, SIXTEEN_YEARS), year_start, n_days)
-        qualifies = caregivers(family, period, Family.PARENT) & ~members(
-            "wff_veterans_payment", period
+        qualifies = caregivers(family, period, Family.PARENT) & ~entity_values(
+            members, "wff_veterans_payment", period
         )
         first = np.full(family.count, n_days)
         np.minimum.at(

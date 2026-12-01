@@ -9,12 +9,18 @@ and weight each value by the days it applies (or, for the In-Work Tax Credit,
 by the whole weeks that end on those days). A reform of one of them dated 1
 January N therefore changes the last 90 days of tax year N (91 in a leap year).
 The section MB 11 child income exemption and the Best Start age limit are read
-on 1 April, and the Best Start birth-date rules at each child's birth date.
+on 1 April, the Best Start first-year exemption at each child's birth date, and
+the Best Start cohort rule at each child's birth date and expected due date.
 
 Every amount, threshold and exemption must be a whole number of cents from 0 to
 $10**15, every rate must be from 0 to 1, and Best Start's age limit must be a
-whole number of months up to 1,200. A reform value outside these ranges raises
-an error that names the parameter if it applies on a day the formulas read.
+whole number of months up to 1,200, and the two Best Start birth-date rules must
+be true or false. Each value must have an exact type, such as int or float,
+and not a subclass. A reform value that breaks these rules raises an error that
+names the parameter if it applies on a day the formulas read: any day of the
+tax year for a rate, amount or threshold (amounts A and B included, although
+only the days that end whole weeks weight them), 1 April for the exemption and
+the age limit, and a birth or due date for the birth-date rules.
 
 The formulas round each income and threshold to the nearest cent, add incomes
 in whole cents, and count, prorate, abate and floor in exact integers and
@@ -63,8 +69,12 @@ CENT_LIMIT = 2.0**40
 FLOAT32_TOP = 2**128 - 2**103
 FLOAT32_MAX = 2**128 - 2**104
 
-# An error prints a rejected value of one of these exact types; it describes
-# any other value in fixed words.
+# A reform's rate, amount or threshold must have one of these exact types, so
+# the checks run Python's and NumPy's own comparisons and conversions.
+REAL_TYPES = (int, float, *{np.dtype(code).type for code in "bBhHiIlLqQefdg"})
+# An error prints a rejected value of one of these exact types: Python's
+# scalars and NumPy's booleans, integers and floating-point numbers. It
+# describes any other value in fixed words.
 PRINTED_TYPES = (
     bool,
     float,
@@ -98,6 +108,25 @@ def tax_year_days(period):
     return np.arange(first, end, dtype="datetime64[D]")
 
 
+def entity_values(population, name, period):
+    """Return a variable's values, one for each member of the population.
+
+    Core keeps the shape an input was set with, so an input given as a column
+    of one value per row comes back as a column. Return it flat, and raise an
+    error that names the variable for any other shape.
+    """
+    values = population(name, period)
+    shape = np.shape(values)
+    if shape == (population.count,):
+        return values
+    if shape == (population.count, 1):
+        return values[:, 0]
+    raise ValueError(
+        f"{name} must hold one value for each {population.entity.key}; "
+        f"got an array of shape {shape}"
+    )
+
+
 def _rows(parameter):
     return sorted(parameter.values_list, key=lambda row: row.instant_str)
 
@@ -127,11 +156,14 @@ def daily_values(parameter, days, maximum=MAX_AMOUNT, step=CENT):
 
 
 def _checked(name, value, maximum, step):
-    """Return a parameter's value as a float, or raise an error that names it."""
-    number = isinstance(value, (int, float, np.integer, np.floating))
+    """Return a parameter's value as a float, or raise an error that names it.
+
+    The value must have one of the exact types in REAL_TYPES. A subclass could
+    compare or convert to something other than its value, so it is rejected
+    before any of its methods run.
+    """
     if (
-        not number
-        or isinstance(value, (bool, np.bool_))
+        not any(type(value) is real for real in REAL_TYPES)
         or not 0 <= value <= maximum
         or (step is not None and not whole(value, step))
     ):
@@ -145,10 +177,11 @@ def _checked(name, value, maximum, step):
 def _shown(value):
     """Return a rejected value as text of at most 80 characters.
 
-    A value whose type is exactly int, float, bool, str or a NumPy number prints
-    itself, cut at 80 characters, and an integer of more than 256 bits gives its
-    size instead. Any other value, a subclass or container included, gets a
-    fixed description, so this runs none of the value's own methods.
+    A value whose type is exactly int, float, bool, str, or a NumPy boolean,
+    integer or floating-point number prints itself, cut at 80 characters, and
+    an integer of more than 256 bits gives its size instead. Any other value, a
+    subclass or container included, gets a fixed description, so this runs none
+    of the value's own methods.
     """
     kind = type(value)
     if kind is int:
@@ -182,11 +215,29 @@ def parameter_cents(value):
 
 
 def values_at_dates(parameter, dates):
-    """Return a boolean parameter's value at each date, False before its first."""
+    """Return a true-or-false parameter's value at each date.
+
+    A date before the parameter's first value, or an empty date, gives False.
+    Only a value that applies on one of the dates is read, and it must be
+    exactly True or False, as a Python or NumPy boolean. Any other value, and a
+    date on which a reform has removed the value, raises an error that names
+    the parameter.
+    """
     result = np.zeros(len(dates), dtype=bool)
-    for row in _rows(parameter):
-        on_or_after = dates >= np.datetime64(row.instant_str, "D")
-        result = np.where(on_or_after, bool(row.value), result)
+    rows = _rows(parameter)
+    for row, after in zip(rows, rows[1:] + [None]):
+        applies = dates >= np.datetime64(row.instant_str, "D")
+        if after is not None:
+            applies &= dates < np.datetime64(after.instant_str, "D")
+        if not applies.any():
+            continue
+        if row.value is None:
+            raise ValueError(f"{parameter.name} has no value on {dates[applies][0]}")
+        if type(row.value) is not bool and type(row.value) is not np.bool_:
+            raise ValueError(
+                f"{parameter.name} must be true or false; got {_shown(row.value)}"
+            )
+        result[applies] = bool(row.value)
     return result
 
 
@@ -204,15 +255,29 @@ def add_months(dates, months):
 def iso_dates(given, name):
     """Return an input's ISO dates, with NaT where it is empty.
 
-    Raise an error for anything else: a part of a date, a time, or a day that
-    the calendar does not have.
+    Each value must be text, as a Python or NumPy string, or a datetime.date.
+    Raise an error for anything else: a part of a date, a time, a day that the
+    calendar does not have, or a value of another type, a subclass of str
+    included, since its text could differ from what it prints.
     """
     # An array of fixed-width text would drop the null characters that end a value.
     given = np.asarray(given, dtype=object)
-    values = [str(value) for value in given.ravel()]
+    values = [_date_text(value, name) for value in given.ravel()]
     read = {value: _iso_date(value, name) for value in dict.fromkeys(values)}
     dates = np.array([read[value] for value in values], "datetime64[D]")
     return dates.reshape(given.shape)
+
+
+def _date_text(value, name):
+    """Return a date input's value as exact text, or raise an error that names it."""
+    kind = type(value)
+    if kind is str or kind is np.str_:
+        return str.__str__(value)
+    if kind is date:
+        return date.isoformat(value)
+    raise ValueError(
+        f"{name} must be empty or an ISO date such as 2023-04-01; got {_shown(value)}"
+    )
 
 
 def _iso_date(text, name):
@@ -296,8 +361,8 @@ def daily_counts(family_index, n_families, start, end, n_days):
 
 def child_counts(family, period, n_days, exclude=None):
     """Count each family's children on each day of the tax year."""
-    start = family.members("wff_child_start_day", period)
-    end = family.members("wff_child_end_day", period)
+    start = entity_values(family.members, "wff_child_start_day", period)
+    end = entity_values(family.members, "wff_child_end_day", period)
     if exclude is not None:
         end = np.where(exclude, start, end)
     return daily_counts(family.members_entity_id, family.count, start, end, n_days)
@@ -319,7 +384,9 @@ def family_any(family, values):
 def caregivers(family, period, parent_role):
     """Return the members in the parent role who are not counted as children."""
     members = family.members
-    return members.has_role(parent_role) & ~members("wff_child_member", period)
+    return members.has_role(parent_role) & ~entity_values(
+        members, "wff_child_member", period
+    )
 
 
 def segments(*daily):
@@ -337,11 +404,18 @@ def whole_cents(amounts):
     """Return each amount in whole cents, half a cent rounding to even.
 
     A stored amount such as 44,901.20 is not exact in binary, so the nearest
-    cent recovers it. The result is an int64 array, or, when an amount is not
-    finite or is 2**40 dollars or more, an object array of Python integers and
-    the amounts that are not finite.
+    cent recovers it. The result is an int64 array, or an object array of
+    Python integers and, for an amount that is not finite, a Python float. The
+    object array holds the result when an amount is not finite or is 2**40
+    dollars or more, and for amounts of an integer or object type, whose whole
+    numbers count exactly. Python floats add infinities of opposite signs to
+    NaN, where NumPy's could raise an error.
     """
-    amounts = np.asarray(amounts, dtype=float)
+    given = np.asarray(amounts)
+    if given.dtype == object or given.dtype.kind in "iu":
+        cents = [_cents(value) for value in given.ravel().tolist()]
+        return np.array(cents, dtype=object).reshape(given.shape)
+    amounts = given.astype(float)
     small = np.abs(amounts) < CENT_LIMIT
     scaled = np.where(small, amounts, 0) * 100
     cents = np.rint(scaled).astype(np.int64)
@@ -352,8 +426,16 @@ def whole_cents(amounts):
     result = cents.astype(object)
     for i in np.flatnonzero(~exact):
         value = amounts.flat[i]
-        result.flat[i] = round(Fraction(value) * 100) if np.isfinite(value) else value
+        result.flat[i] = _cents(float(value))
     return result
+
+
+def _cents(value):
+    """Return one amount in whole cents, or a Python float if it is not finite."""
+    if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+        return int(value) * 100
+    value = float(value)
+    return round(Fraction(value) * 100) if math.isfinite(value) else value
 
 
 def positive(cents):
@@ -377,7 +459,23 @@ def cents_by_family(family, cents):
         np.add.at(total, family.members_entity_id, cents)
         return total.astype(object)
     total = np.zeros(family.count, dtype=object)
-    np.add.at(total, family.members_entity_id, cents.astype(object))
+    with np.errstate(invalid="ignore"):
+        # Infinities of opposite signs add to NaN (see add_cents).
+        np.add.at(total, family.members_entity_id, cents.astype(object))
+    return total
+
+
+def add_cents(first, *others):
+    """Add arrays of whole cents element by element.
+
+    Infinities of opposite signs add to NaN. Python's floats do that without
+    an error, but NumPy reports it after an operation on an object array, and
+    raises it under errstate(invalid="raise"), so the sum ignores that report.
+    """
+    with np.errstate(invalid="ignore"):
+        total = first
+        for other in others:
+            total = total + other
     return total
 
 
@@ -390,7 +488,12 @@ def stored(numerators, denominator=1):
     pass through. The result is in 64 bits, and Core stores it unchanged.
     """
     numerators = np.asarray(numerators)
-    values = numerators.ravel().tolist()
+    # tolist leaves NumPy scalars in an object array; Python numbers compare
+    # with the large integers below without overflow.
+    values = [
+        int(value) if isinstance(value, np.integer) else value
+        for value in numerators.ravel().tolist()
+    ]
     if (
         numerators.dtype != object
         and denominator < 2**53

@@ -12,6 +12,7 @@ from policyengine_nz.working_for_families import (
     daily_rates,
     daily_values,
     entitlement_periods,
+    entity_values,
     first_days,
     stored,
     supplement_children,
@@ -24,15 +25,18 @@ ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 def credit_children(family, period, n_days):
     """Return each day's children for the Family Tax Credit and In-Work Tax Credit."""
     day = np.arange(n_days)
-    qualifies = day >= family("wff_caregiver_first_day", period)[:, None]
-    works = family("in_work_tax_credit_eligible", period)[:, None] & (
-        (day >= family("in_work_tax_credit_start_day", period)[:, None])
-        & (day < family("in_work_tax_credit_end_day", period)[:, None])
+    qualifies = day >= entity_values(family, "wff_caregiver_first_day", period)[:, None]
+    works = entity_values(family, "in_work_tax_credit_eligible", period)[:, None] & (
+        (day >= entity_values(family, "in_work_tax_credit_start_day", period)[:, None])
+        & (day < entity_values(family, "in_work_tax_credit_end_day", period)[:, None])
     )
     # Children with a care payment count for the In-Work Tax Credit only.
     children = child_counts(family, period, n_days)
     dependent = child_counts(
-        family, period, n_days, exclude=family.members("wff_care_payment_child", period)
+        family,
+        period,
+        n_days,
+        exclude=entity_values(family.members, "wff_care_payment_child", period),
     )
     return where(qualifies, dependent, 0), where(qualifies & works, children, 0)
 
@@ -61,7 +65,7 @@ def credits(family, period, parameters, by_period=True):
         starts,
         ftc_children,
         iwtc_children,
-        family("family_income", period),
+        entity_values(family, "family_income", period),
         daily_values(rates.eldest_child, days),
         daily_values(rates.subsequent_child, days),
         daily_values(in_work.base_rate, days),
@@ -79,9 +83,9 @@ def period_starts(family, period, parameters, ftc_children, iwtc_children, addit
     best_start = sum(best_start_children(family, period, parameters))
 
     members = family.members
-    start = members("wff_child_start_day", period)
-    end = members("wff_child_end_day", period)
-    care_payment = members("wff_care_payment_child", period)
+    start = entity_values(members, "wff_child_start_day", period)
+    end = entity_values(members, "wff_child_end_day", period)
+    care_payment = entity_values(members, "wff_care_payment_child", period)
 
     def starting(first, stop):
         return first_days(

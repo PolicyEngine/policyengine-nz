@@ -7,6 +7,7 @@ from policyengine_nz.variables.gov.ird.working_for_families.family_tax_credit im
 )
 from policyengine_nz.working_for_families import (
     caregivers,
+    entity_values,
     family_any,
     iso_dates,
     offsets,
@@ -69,7 +70,8 @@ class in_work_tax_credit_earner(Variable):
         "any self-employment income, including a loss, or deducted losses of a "
         "separate self-employment activity. A loss is taken as a sign that the "
         "business had income below its expenses: set the status to NO for one "
-        "that had none. An annual amount cannot show which "
+        "that had none. An amount that is not a number (NaN) counts as no "
+        "income. An annual amount cannot show which "
         "weeks it was earned in, so the earner counts in every week of the tax "
         "year unless the family gives in_work_tax_credit_first_day or "
         "in_work_tax_credit_last_day."
@@ -77,12 +79,13 @@ class in_work_tax_credit_earner(Variable):
     reference = ACT + "DLM1518532.html"
 
     def formula(person, period, parameters):
-        status = person("in_work_tax_credit_earner_status", period)
+        status = entity_values(person, "in_work_tax_credit_earner_status", period)
         options = status.possible_values
+        business = entity_values(person, "self_employment_income", period)
         has_earnings = (
-            (person("employment_income", period) > 0)
-            | (person("self_employment_income", period) != 0)
-            | (person("self_employment_activity_losses", period) > 0)
+            (entity_values(person, "employment_income", period) > 0)
+            | ((business != 0) & ~np.isnan(business))
+            | (entity_values(person, "self_employment_activity_losses", period) > 0)
         )
         return where(status == options.AUTOMATIC, has_earnings, status == options.YES)
 
@@ -136,7 +139,9 @@ class in_work_tax_credit_last_day(Variable):
 def known_days(family, period):
     """Return the given first and last days, with NaT where they are empty."""
     names = ("in_work_tax_credit_first_day", "in_work_tax_credit_last_day")
-    first, last = (iso_dates(family(name, period), name) for name in names)
+    first, last = (
+        iso_dates(entity_values(family, name, period), name) for name in names
+    )
     require_order(first, last, *names)
     return first, last
 
@@ -202,18 +207,19 @@ class in_work_tax_credit_eligible(Variable):
         members = family.members
         caregiver = caregivers(family, period, Family.PARENT)
         earner = family_any(
-            family, caregiver & members("in_work_tax_credit_earner", period)
+            family,
+            caregiver & entity_values(members, "in_work_tax_credit_earner", period),
         )
         excluded = family_any(
             family,
             caregiver
             & (
-                members("receiving_jobseeker_support", period)
-                | members("in_work_tax_credit_excluded_payment", period)
+                entity_values(members, "receiving_jobseeker_support", period)
+                | entity_values(members, "in_work_tax_credit_excluded_payment", period)
             ),
         )
         veterans = family_any(
-            family, caregiver & members("wff_veterans_payment", period)
+            family, caregiver & entity_values(members, "wff_veterans_payment", period)
         )
         first, last = known_days(family, period)
         dated = ~np.isnat(first) | ~np.isnat(last)
