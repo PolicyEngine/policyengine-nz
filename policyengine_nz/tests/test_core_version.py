@@ -2,9 +2,10 @@
 
 pyproject.toml requires policyengine-core 3.38.0 or later. Each test's comment
 says how Core 3.20.0, the version the lock pinned before, behaved. The two
-tests marked xfail check behaviour that Core 3.38.0 still lacks, which
-policyengine-core#526 tracks. They fail as expected until Core changes, and
-then pass, which strict xfail reports as a failure, so the marks come off.
+tests marked xfail check that Core keeps a year that starts mid-month apart
+from the first of its month, which Core 3.38.0 does not do. policyengine-core#526
+tracks the fix. Each test passes once Core either refuses such a year or keeps
+it apart, and strict xfail then reports a failure, so the mark comes off.
 """
 
 import numpy as np
@@ -92,6 +93,17 @@ def test_a_branch_reads_its_nearest_ancestors_input_and_no_siblings(system):
     assert sibling.calculate("income_tax", "2027").tolist() == [7_658]
 
 
+def test_a_simulation_reads_no_input_stored_under_another_branch_name(system):
+    # Core 3.20.0 read a value that a holder stored under any branch name when
+    # the simulation's own branch had none, and so gave $60,000 of wages and
+    # $10,220.50 of tax here.
+    simulation = _earner(system, "2027", wages=None)
+    wages = simulation.get_holder("employment_income")
+    wages.set_input(periods.period("2027"), np.array([60_000]), branch_name="other")
+    assert simulation.calculate("employment_income", "2027").tolist() == [0]
+    assert simulation.calculate("income_tax", "2027").tolist() == [0]
+
+
 def test_a_value_kept_on_disk_gives_the_same_tax(system):
     # A memory limit set after the simulation is built keeps later inputs on
     # disk, apart from the variables it names, and Core reads them back from
@@ -119,6 +131,19 @@ def test_an_earlier_input_carries_over_to_a_period_before_a_later_one(system):
     simulation = Simulation(tax_benefit_system=system, situation=situation)
     assert simulation.calculate("employment_income", "2027").tolist() == [50_000]
     assert simulation.calculate("income_tax", "2027").tolist() == [7_658]
+
+
+def test_a_rate_updated_after_a_calculation_reaches_a_new_simulation():
+    # Core 3.20.0 kept the rate it had already read, so the new simulation
+    # still owed $7,658.
+    system = NewZealandTaxBenefitSystem()
+    situation = _situation({"employment_income": {"2027": 50_000}}, "2027")
+    simulation = Simulation(tax_benefit_system=system, situation=situation)
+    assert simulation.calculate("income_tax", "2027").tolist() == [7_658]
+    rate = system.parameters.gov.ird.income_tax.schedule.brackets[0].rate
+    rate.update(start=periods.instant("2026-04-01"), value=0.0)
+    simulation = Simulation(tax_benefit_system=system, situation=situation)
+    assert simulation.calculate("income_tax", "2027").tolist() == [6_020]
 
 
 RATE = "gov.ird.income_tax.schedule[0].rate"
@@ -181,24 +206,42 @@ def test_core_refuses_a_year_that_starts_mid_month(system):
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="policyengine-core#526: Core 3.38.0 stores the wages for year:2026-03",
 )
-def test_a_situation_dict_refuses_a_year_that_starts_mid_month(system):
-    # Core 3.20.0 raised here only because it split the key at its colon.
+def test_a_situation_dict_keeps_a_year_from_31_march_apart(system):
+    # Core may refuse the year or keep it as given. Core 3.20.0 raised here only
+    # because it split the key at its colon.
     situation = _situation({"employment_income": {"year:2026-03-31": 50_000}})
-    with pytest.raises((ValueError, SituationParsingError)):
-        Simulation(tax_benefit_system=system, situation=situation)
+    try:
+        simulation = Simulation(tax_benefit_system=system, situation=situation)
+    except (ValueError, SituationParsingError):
+        return
+    known = simulation.get_holder("employment_income").get_known_periods()
+    assert periods.period("year:2026-03") not in known
 
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="policyengine-core#526: Core returns the result for year:2026-03",
 )
-def test_a_calculation_refuses_a_year_from_31_march_after_one_from_1_march(
-    system,
-):
-    # Core 3.20.0 also returned the 1 March result here.
-    simulation = _earner(system, wages=None)
-    simulation.calculate("jobseeker_support", "year:2026-03-01")
-    with pytest.raises(ValueError, match="anchored mid-month"):
-        simulation.calculate("jobseeker_support", "year:2026-03-31")
+def test_a_year_from_31_march_after_one_from_1_march_reads_its_own_day():
+    # The clause 1(d) rate is set to $500 a week on 31 March 2026 alone, so a
+    # year from 31 March pays 52 * 500 = $26,000 and a year from 1 March pays
+    # 52 * 361.32 = $18,788.64. Core may refuse the later year or calculate
+    # it. Core 3.20.0 also returned the 1 March result here.
+    system = NewZealandTaxBenefitSystem()
+    rates = system.parameters.gov.msd.jobseeker.payment_rates.rates
+    day = periods.instant("2026-03-31")
+    rates.single_25_plus.update(start=day, stop=day, value=500)
+    grant = {"receiving_jobseeker_support": {"2022": True}}
+    situation = _situation(grant)
+    simulation = Simulation(tax_benefit_system=system, situation=situation)
+    first = simulation.calculate("jobseeker_support", "year:2026-03-01")
+    assert first.tolist() == pytest.approx([18_788.64], abs=0.01)
+    try:
+        later = simulation.calculate("jobseeker_support", "year:2026-03-31")
+    except ValueError:
+        return
+    assert later.tolist() == pytest.approx([26_000], abs=0.01)
