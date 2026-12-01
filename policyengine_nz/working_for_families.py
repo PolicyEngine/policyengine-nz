@@ -77,6 +77,8 @@ CENT_LIMIT = 2.0**40
 # that value.
 FLOAT32_TOP = 2**128 - 2**103
 FLOAT32_MAX = 2**128 - 2**104
+# Every whole number below this fits a 64-bit float exactly (see check_counts).
+COUNT_LIMIT = 2**53
 
 # A reform's rate, amount or threshold must have one of these exact types.
 # The checks compare a value's type with each by identity, so no method of
@@ -194,7 +196,7 @@ def _checked(name, value, maximum, step):
     if (
         number is None
         or not 0 <= number <= maximum
-        or (step is not None and not whole(number, step))
+        or (step is not None and not whole(number, step, type(value)))
     ):
         steps = "" if step is None else f" in steps of {float(step):g}"
         raise ValueError(
@@ -255,9 +257,25 @@ def daily_rates(parameter, days):
     return daily_values(parameter, days, MAX_RATE, None)
 
 
-def whole(value, step):
-    """Return whether a value is the stored value nearest a whole number of steps."""
-    return float(round(Fraction(float(value)) / step) * step) == value
+def whole(value, step, kind=float):
+    """Return whether a value is the stored value nearest a whole number of steps.
+
+    The value is the Python number that a value of type kind holds (see
+    _number). The nearest whole number of steps is rounded to a 64-bit float
+    and then to a NumPy floating-point kind, so the 32-bit float nearest a
+    cent passes, and the two are compared as Python numbers. For the steps
+    the formulas use, a cent and 1, rounding twice gives the nearest 16- or
+    32-bit value: a value of either kind from 2**21 up is a whole number of
+    quarters, so its nearest whole number of cents is the value itself, and
+    below that a whole number of cents or steps never lies within a 64-bit
+    rounding of a point halfway between two such values unless it is that
+    point.
+    """
+    nearest = float(round(Fraction(float(value)) / step) * step)
+    if any(kind is real for real in NUMPY_FLOATS):
+        with np.errstate(all="ignore"):
+            nearest = float(kind(nearest))
+    return nearest == value
 
 
 def parameter_cents(value):
@@ -507,7 +525,9 @@ def cents_by_family(family, cents):
     where an amount is not finite, so no sum wraps however many members add.
     """
     cents = _python_cents(cents)
-    if cents.dtype != object and np.abs(cents).sum(dtype=float) < 2.0**62:
+    # The bound widens first, since the absolute value of the smallest signed
+    # integer wraps in its own type.
+    if cents.dtype != object and np.abs(cents.astype(float)).sum() < 2.0**62:
         # Every partial sum is then below 2**63 in size, which 64 bits hold.
         total = np.zeros(family.count, dtype=np.int64)
         np.add.at(total, family.members_entity_id, cents)
@@ -542,7 +562,7 @@ def add_cents(first, *others):
     an error, but NumPy reports it after an operation on an object array, and
     raises it under errstate(invalid="raise"), so the sum ignores that report.
 
-    Arrays of 64-bit integers add in 64 bits only when no sum can reach 2**63
+    Arrays of integers add as 64-bit integers only when no sum can reach 2**63
     in size; otherwise, and for NumPy integers in an object array, the sum is
     of Python integers, which do not wrap.
     """
@@ -552,8 +572,10 @@ def add_cents(first, *others):
             max(abs(int(array.max(initial=0))), abs(int(array.min(initial=0))))
             for array in arrays
         )
-        if bound >= 2**63:
-            arrays = [array.astype(object) for array in arrays]
+        # Narrow integers would wrap in their own type, and a signed and an
+        # unsigned 64-bit integer add as a 64-bit float.
+        kind = object if bound >= 2**63 else np.int64
+        arrays = [array.astype(kind) for array in arrays]
     elif any(array.dtype == object for array in arrays):
         arrays = [
             array.astype(object) if array.dtype.kind in "iu" else array
@@ -572,15 +594,15 @@ def stored(numerators, denominator=1):
     Core stores each model value in 32 bits. Rounding the exact value once,
     rather than first to 64 bits, gives each value the same result whatever
     else is in the array. Numerators are whole numbers, and infinities and NaN
-    pass through. The result is in 64 bits, and Core stores it unchanged.
+    pass through. A sequence that is not an array keeps its integers, which
+    NumPy would otherwise turn into 64-bit floats beside a float. The result is
+    in 64 bits, and Core stores it unchanged.
     """
-    numerators = np.asarray(numerators)
+    if not isinstance(numerators, np.ndarray):
+        numerators = np.array(numerators, dtype=object)
     # tolist leaves NumPy scalars in an object array; Python numbers compare
     # with the large integers below without overflow.
-    values = [
-        int(value) if isinstance(value, np.integer) else value
-        for value in numerators.ravel().tolist()
-    ]
+    values = [_python_number(value) for value in numerators.ravel().tolist()]
     if (
         numerators.dtype != object
         and denominator < 2**53
@@ -600,7 +622,7 @@ def stored(numerators, denominator=1):
     for i in np.flatnonzero(tie):
         # A value halfway between two 32-bit floats in 64 bits may not be
         # halfway exactly.
-        exact = Fraction(values[i], denominator)
+        exact = Fraction(values[i]) / denominator
         if exact > quotients[i]:
             nearest[i] = max(nearest[i], other[i])
         elif exact < quotients[i]:
@@ -609,14 +631,29 @@ def stored(numerators, denominator=1):
 
 
 def _quotient(value, denominator):
-    """Return value ÷ denominator rounded once to 64 bits, within the 32-bit range."""
+    """Return value ÷ denominator rounded once to 64 bits, within the 32-bit range.
+
+    A whole number held as a float divides exactly too. A float that is not
+    finite, or is zero of either sign, passes through.
+    """
     if isinstance(value, float):
-        return value
+        if not math.isfinite(value) or value == 0:
+            return value
+        value = Fraction(value)
     if abs(value) >= FLOAT32_TOP * denominator:
         return math.inf if value > 0 else -math.inf
     if abs(value) > FLOAT32_MAX * denominator:
         return float(FLOAT32_MAX if value > 0 else -FLOAT32_MAX)
-    return value / denominator
+    return float(value / denominator)
+
+
+def _python_number(value):
+    """Return a NumPy integer as an int and a NumPy float as a float."""
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        return float(value)
+    return value
 
 
 def excess_dollars(income, threshold):
@@ -648,13 +685,21 @@ def _dollars_over(income, threshold):
 def finite_parts(counts):
     """Split counts into integers, with 0 where one is not finite, and masks.
 
-    Return the integers, a mask of infinite counts and a mask of NaN counts.
+    Return the integers, a mask of infinite counts and a mask of NaN counts,
+    each in the shape of the counts. A count may be a Python or NumPy number.
+    An infinite count is positive infinity, and minus infinity gives 0 with
+    neither mask set. A finite count keeps its value, as a Python number.
     """
-    values = counts.tolist()
-    infinite = np.array([isinstance(v, float) and v > 0 for v in values], bool)
-    missing = np.array([isinstance(v, float) and v != v for v in values], bool)
-    finite = [0 if isinstance(v, float) else v for v in values]
-    return np.array(finite, dtype=object), infinite, missing
+    counts = np.asarray(counts)
+    values = [_python_number(value) for value in counts.ravel().tolist()]
+    infinite = np.array([v == math.inf for v in values], dtype=bool)
+    missing = np.array([isinstance(v, float) and v != v for v in values], dtype=bool)
+    finite = [v if not isinstance(v, float) or math.isfinite(v) else 0 for v in values]
+    return (
+        np.array(finite, dtype=object).reshape(counts.shape),
+        infinite.reshape(counts.shape),
+        missing.reshape(counts.shape),
+    )
 
 
 def rate_numerators(rates):
@@ -729,6 +774,26 @@ def week_ends(entitled):
     return entitled & ((day - run_start) % 7 == 6)
 
 
+def check_counts(*daily):
+    """Raise an error unless each row of daily counts sums exactly.
+
+    Sums of a row of counts run through 64-bit floats and integers, which
+    hold every whole number only below 2**53, so the largest count times the
+    number of days must stay below that. Core's counts of children stay far
+    below it.
+    """
+    for counts in daily:
+        counts = np.asarray(counts)
+        if counts.size == 0:
+            continue
+        most = max(abs(int(counts.max())), abs(int(counts.min())))
+        if most * counts.shape[-1] >= COUNT_LIMIT:
+            raise ValueError(
+                f"daily counts up to {most:,} over {counts.shape[-1]} days could "
+                "reach 2**53, past which their sums are not exact"
+            )
+
+
 def credit_sums(
     starts,
     ftc_children,
@@ -758,8 +823,10 @@ def credit_sums(
     A period with an infinite abatement pays no net credit and makes the
     family's abatement infinite. NaN income in a period with an abatement makes
     the family's abatement and net credits NaN, which overrides infinity. An
-    income of minus infinity is over no threshold, so nothing abates.
+    income of minus infinity is over no threshold, so nothing abates. The
+    counts of children must allow exact sums (see check_counts).
     """
+    check_counts(ftc_children, iwtc_children)
     period = np.cumsum(starts.ravel()).reshape(starts.shape) - 1
     owner = np.repeat(np.arange(len(starts)), np.count_nonzero(starts, axis=1))
     n_periods = len(owner)
@@ -856,8 +923,10 @@ def best_start_sums(exempt, abatable, income, rates, thresholds, abatement_rates
     a Python integer over the denominator returned. An infinite abatement
     leaves nothing for abatable children, and NaN income gives NaN for a family
     with an abatable child. An income of minus infinity is over no threshold,
-    so nothing abates.
+    so nothing abates. The counts of children must allow exact sums (see
+    check_counts).
     """
+    check_counts(exempt, abatable)
     numerators, shift = rate_numerators(np.unique(abatement_rates).tolist())
     total = np.zeros(len(income), dtype=object)
     missing = np.zeros(len(income), dtype=bool)
