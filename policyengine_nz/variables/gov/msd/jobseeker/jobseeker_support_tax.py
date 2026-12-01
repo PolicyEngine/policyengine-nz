@@ -10,20 +10,27 @@ def grossed_up_tax(net, schedule):
 
     The schedule's tax rises by each bracket's rate, below 1, so the amount left
     after tax rises with the gross amount, and each net amount has one gross
-    amount. A net amount at or below zero gives no tax.
+    amount. The function finds the bracket whose net amounts hold the net
+    amount, divides the net amount's excess over the bracket's lowest net
+    amount by one minus the bracket's rate, and adds the bracket's threshold to
+    give the gross amount. A net amount at or below zero gives no tax.
     """
     thresholds = np.asarray(schedule.thresholds, dtype=float)
     rates = np.asarray(schedule.rates, dtype=float)
-    if (
-        len(thresholds) == 0
-        or thresholds[0] != 0
-        or np.any(np.diff(thresholds) <= 0)
-        or np.any(rates < 0)
-        or np.any(rates >= 1)
-    ):
+    valid = (
+        thresholds.ndim == 1
+        and rates.shape == thresholds.shape
+        and len(thresholds) > 0
+        and np.all(np.isfinite(thresholds))
+        and thresholds[0] == 0
+        and np.all(np.diff(thresholds) > 0)
+        and np.all((rates >= 0) & (rates < 1))
+    )
+    if not valid:
         raise ValueError(
-            "The gross-up needs a schedule whose first threshold is 0, whose "
-            "thresholds rise and whose rates lie in [0, 1)."
+            "The gross-up needs a schedule of finite thresholds, with one rate "
+            "for each, whose first threshold is 0, whose thresholds rise and "
+            "whose rates lie in [0, 1)."
         )
     tax_at = np.concatenate([[0.0], np.cumsum(rates[:-1] * np.diff(thresholds))])
     net_at = thresholds - tax_at
@@ -50,8 +57,8 @@ class jobseeker_support_tax(Variable):
         "rate that the Commissioner determines for each payment, in consultation "
         "with MSD's chief executive, under section RD 11(3) of the Income Tax Act "
         "2007, so the tax on each payment can differ from this annual figure. "
-        "A partner's share of a couple rate is "
-        "grossed up on its own. The benefit rates start on 1 April 2022, and a "
+        "The model grosses up each partner's share of a couple rate "
+        "separately. The benefit rates start on 1 April 2022, and a "
         "period that starts earlier gives 0."
     )
     reference = (

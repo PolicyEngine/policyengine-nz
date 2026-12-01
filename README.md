@@ -48,7 +48,7 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 ## System Coverage
 
 ### Tax System (Inland Revenue Department)
-- **Personal Income Tax**: Progressive rates (10.5%, 17.5%, 30%, 33%, 39%) with current thresholds, on employment, self-employment and investment income, gross NZ Superannuation, and Jobseeker Support with the income tax MSD pays on it (`jobseeker_support_tax`), from the 2022-23 tax year. The model assumes MSD pays that tax to Inland Revenue on top of the benefit, as section 350(2) of the Social Security Act 2018 allows, so it is part of `income_tax` but does not come out of the benefit.
+- **Personal Income Tax**: Progressive rates (10.5%, 17.5%, 30%, 33%, 39%) with current thresholds, from the 2021-22 tax year (period `2022`) on employment, self-employment and investment income, and from the 2022-23 tax year (period `2023`) also on gross NZ Superannuation and on Jobseeker Support with the income tax MSD pays on it (`jobseeker_support_tax`). The model assumes MSD pays that tax to Inland Revenue on top of the benefit, as section 350(2) of the Social Security Act 2018 allows, so it does not come out of the benefit, and estimates it from the benefit alone. `income_tax` is the year's liability on all the modelled income before credits. `income_tax - jobseeker_support_tax` is the balance after MSD's payment, which is negative when a loss brings the liability below that payment.
 - **ACC Earners' Levy** on liable employee earnings, capped by tax year: an annual estimate at the GST-inclusive rate Inland Revenue publishes. It does not compute PAYE deductions pay by pay. A bare year uses the rate and cap in force on 1 January of that year, so `2025` uses those of the tax year from April 2024 to March 2025.
 - **GST**: the model stores the 15% rate as a parameter and does not calculate GST.
 
@@ -72,7 +72,7 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 ```
 
 ### Social Security Benefits (Work and Income)
-- **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
+- **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who was not transferred to Jobseeker Support on 15 July 2013 (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
 - **New Zealand Superannuation**: the annualised gross standard rate, from age 65, for a person that `receiving_nz_super` marks as a recipient
 - **Accommodation Supplement**: the annualised amount for the area before income abatement and rounding, and a separate cash assets test
 
