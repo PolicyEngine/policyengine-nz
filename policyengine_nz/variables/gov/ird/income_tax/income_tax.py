@@ -11,7 +11,11 @@ class income_tax(Variable):
     documentation = (
         "Annual personal income tax at basic rates before credits. Bare year "
         "labels refer to the tax year ending on 31 March of that year. "
-        "Provide the income totals for that tax year. The schedule starts "
+        "Provide the income totals for that tax year. For a Jobseeker Support "
+        "recipient, the model assumes MSD pays jobseeker_support_tax of this tax "
+        "to Inland Revenue, as section 350(2) of the Social Security Act 2018 "
+        "allows, so the recipient pays only "
+        "the rest. The schedule starts "
         "with the 2021-22 tax year (period 2022); earlier periods raise an "
         "error."
     )

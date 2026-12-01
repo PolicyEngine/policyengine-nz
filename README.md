@@ -6,7 +6,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 ## Features
 
-- **Tax**: income tax and the ACC Earners' Levy
+- **Tax**: income tax on earnings, investment income, NZ Superannuation and Jobseeker Support, and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start
 - **Benefits**: annualised Jobseeker Support net of tax, from a supplied grant and supplied weekly assessable income, including a linked partner's share of a couple rate; annualised gross NZ Superannuation for a supplied recipient; the annualised Accommodation Supplement before income abatement and rounding; and a separate Accommodation Supplement cash assets test
 - **Parameters that no formula uses yet**: the GST rate, the KiwiSaver contribution rates and the government contribution's settings
@@ -48,7 +48,7 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 ## System Coverage
 
 ### Tax System (Inland Revenue Department)
-- **Personal Income Tax**: Progressive rates (10.5%, 17.5%, 30%, 33%, 39%) with current thresholds
+- **Personal Income Tax**: Progressive rates (10.5%, 17.5%, 30%, 33%, 39%) with current thresholds, on employment, self-employment and investment income, gross NZ Superannuation, and Jobseeker Support with the income tax MSD pays on it (`jobseeker_support_tax`), from the 2022-23 tax year. The model assumes MSD pays that tax to Inland Revenue on top of the benefit, as section 350(2) of the Social Security Act 2018 allows, so it is part of `income_tax` but does not come out of the benefit.
 - **ACC Earners' Levy** on liable employee earnings, capped by tax year: an annual estimate at the GST-inclusive rate Inland Revenue publishes. It does not compute PAYE deductions pay by pay. A bare year uses the rate and cap in force on 1 January of that year, so `2025` uses those of the tax year from April 2024 to March 2025.
 - **GST**: the model stores the 15% rate as a parameter and does not calculate GST.
 
