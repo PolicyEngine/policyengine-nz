@@ -8,7 +8,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 - Personal income tax before credits, using the progressive schedule for the tax year.
 - Estimated ACC Earners' Levy on liable employee earnings, using the tax year's rate and cap.
-- Working for Families credit estimates (Family Tax Credit, In-Work Tax Credit, and Best Start), with some eligibility rules simplified.
+- Working for Families tax credits (Family Tax Credit, In-Work Tax Credit, and Best Start). Before abatement, the formulas pay the Family Tax Credit and Best Start for each eligible day and the In-Work Tax Credit for each whole week of eligible days. They leave out, among other rules, the Minimum Family Tax Credit, shared care, the principal caregiver and residence tests, protected months, and changes in caregivers' relationships during the year. They spread a family's annual income evenly through the tax year, and the default family scheme income calculation leaves out main benefits and NZ Superannuation.
 - Jobseeker Support payment amounts based on a supplied grant status.
 - Annualised gross New Zealand Superannuation amount for an assessed recipient.
 - Accommodation Supplement amount before income abatement and a separate cash assets test.

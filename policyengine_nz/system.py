@@ -18,9 +18,10 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
     """
     The New Zealand tax and benefit system.
 
-    This class represents the complete New Zealand tax and benefit system,
-    including income tax, GST, ACC, Working for Families, benefits,
-    and other social assistance programs.
+    This class holds the model's rules: income tax, the ACC Earners' Levy,
+    the Working for Families credits, Jobseeker Support, NZ Superannuation
+    and the Accommodation Supplement, with the GST and KiwiSaver values as
+    parameters that no formula uses yet.
     """
 
     entities = entities
