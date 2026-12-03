@@ -6,7 +6,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 ### Calculations
 
-- Personal income tax before credits, using the progressive schedule for the tax year.
+- Personal income tax before credits, using the progressive schedule for the tax year, from the 2021-22 tax year on employment, self-employment and investment income, and from the 2022-23 tax year also on gross NZ Superannuation and on Jobseeker Support with the income tax that the model assumes MSD pays on it.
 - Estimated ACC Earners' Levy on liable employee earnings, using the tax year's rate and cap.
 - Working for Families tax credits (Family Tax Credit, In-Work Tax Credit, and Best Start). Before abatement, the formulas pay the Family Tax Credit and Best Start for each eligible day and the In-Work Tax Credit for each whole week of eligible days. They leave out, among other rules, the Minimum Family Tax Credit, shared care, the principal caregiver and residence tests, protected months, and changes in caregivers' relationships during the year. They spread a family's annual income evenly through the tax year, and the default family scheme income calculation leaves out main benefits and NZ Superannuation.
 - Jobseeker Support payment amounts based on a supplied grant status.

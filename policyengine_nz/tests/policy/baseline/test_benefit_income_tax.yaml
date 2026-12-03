@@ -1,0 +1,158 @@
+# NZ Superannuation and Jobseeker Support in taxable income (Income Tax Act
+# 2007, sections CF 1(1)(c) and (e)). Period 2027 is the 2026-27 tax year,
+# taxed at 10.5% to $15,600, 17.5% to $53,500, 30% to $78,100, 33% to
+# $180,000 and 39% above (Schedule 1 Part A clause 1, Table 1). Benefits are
+# 52 times the weekly rate from 1 April 2026.
+
+# 52 x 647.37 (NZS Act Schedule 1 Part 1 clause 1(a)). Tax is 10.5% of
+# 15,600 plus 17.5% of 18,063.24.
+- name: NZ Superannuation alone is taxed gross
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 70
+    receiving_nz_super: true
+    living_alone: true
+  output:
+    nz_superannuation: 33_663.24
+    taxable_income: 33_663.24
+    income_tax: 4_799.07
+
+# 1,638 + 17.5% of 37,900 + 30% of 10,163.24.
+- name: NZ Superannuation and wages are taxed together
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 70
+    receiving_nz_super: true
+    living_alone: true
+    employment_income: 30_000
+  output:
+    taxable_income: 63_663.24
+    income_tax: 11_319.47
+
+# 52 x 492.14 (clause 1(c)). Tax is 1,638 plus 17.5% of 9,991.28. The
+# partner's $30,000 of wages are taxed on their own: 1,638 plus 17.5% of
+# 14,400. Taxing the couple's $55,591.28 together would give 8,897.88.
+- name: Each partner of a couple is taxed on their own income
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      retiree:
+        age: 70
+        receiving_nz_super: true
+        has_partner: true
+      partner:
+        age: 45
+        has_partner: true
+        employment_income: 30_000
+    households:
+      household:
+        members: [retiree, partner]
+  output:
+    people:
+      retiree:
+        nz_superannuation: 25_591.28
+        taxable_income: 25_591.28
+        income_tax: 3_386.47
+      partner:
+        nz_superannuation: 0
+        taxable_income: 30_000
+        income_tax: 4_158
+
+# 52 x 372.55 (Social Security Act 2018 Schedule 4 Part 1 clause 1(d)).
+# Section 350(3) grosses it up: $15,600 leaves 13,962 after tax, and the
+# other 5,410.60 needs 5,410.60 / 0.825 = 6,558.30 of gross income, so the
+# gross is 22,158.30 and the tax 2,785.70.
+- name: Jobseeker Support is grossed up by the tax MSD pays on it
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 30
+    jobseeker_support: 19_372.60
+  output:
+    jobseeker_support_tax: 2_785.70
+    taxable_income: 22_158.30
+    income_tax: 2_785.70
+
+- name: A Jobseeker Support grant at the clause 1(d) rate gives the same tax
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 30
+    receiving_jobseeker_support: true
+  output:
+    jobseeker_support: 19_372.60
+    jobseeker_support_tax: 2_785.70
+    taxable_income: 22_158.30
+    income_tax: 2_785.70
+
+# The gross-up ignores other income. 1,638 + 17.5% of 16,558.30 = 4,535.70,
+# of which the earnings bear 1,750.
+- name: Wages do not change the tax MSD pays on Jobseeker Support
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 30
+    jobseeker_support: 19_372.60
+    employment_income: 10_000
+  output:
+    jobseeker_support_tax: 2_785.70
+    taxable_income: 32_158.30
+    income_tax: 4_535.70
+
+# 1,638 + 17.5% of 14,400.
+- name: Wages alone are taxed as before
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 30
+    employment_income: 30_000
+  output:
+    jobseeker_support_tax: 0
+    taxable_income: 30_000
+    income_tax: 4_158
+
+# Net income is the sum of all sources, so a loss reduces the benefit too
+# (sections BC 4 and BC 5).
+- name: A self-employment loss offsets NZ Superannuation
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 70
+    receiving_nz_super: true
+    living_alone: true
+    self_employment_income: -40_000
+  output:
+    taxable_income: 0
+    income_tax: 0
+
+# The tax MSD pays on Jobseeker Support depends on the benefit alone, so a
+# loss that cancels the taxable income leaves it at 2,785.70 while the year's
+# liability is 0.
+- name: A self-employment loss can leave the liability below the tax MSD pays
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    age: 30
+    jobseeker_support: 19_372.60
+    self_employment_income: -40_000
+  output:
+    jobseeker_support_tax: 2_785.70
+    taxable_income: 0
+    income_tax: 0
+
+# 52 x 538.24 from 1 April 2022, taxed at 10.5% to $14,000 and 17.5% to
+# $48,000: 1,470 + 17.5% of 13,988.48.
+- name: NZ Superannuation is taxed from the 2022-23 tax year
+  period: 2023
+  absolute_error_margin: 0.01
+  input:
+    age: 70
+    receiving_nz_super: true
+    living_alone: true
+  output:
+    nz_superannuation: 27_988.48
+    taxable_income: 27_988.48
+    income_tax: 3_917.98
