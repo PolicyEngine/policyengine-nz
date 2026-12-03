@@ -198,15 +198,18 @@ def test_an_area_outside_1_to_4_gives_no_supplement(system, area):
 
 
 @pytest.mark.parametrize(
-    "variable",
+    ("variable", "year", "expected"),
     [
-        "accommodation_supplement_weekly_base_rate",
-        "accommodation_supplement_cash_assets",
+        ("accommodation_supplement_weekly_base_rate", "2022", -1),
+        ("accommodation_supplement_weekly_base_rate", "2026", 361.32),
+        ("accommodation_supplement_cash_assets", "2026", -1),
     ],
 )
-def test_not_assessed_is_minus_one(system, variable):
+def test_defaults_for_unassessed_base_rate_and_cash_assets(
+    system, variable, year, expected
+):
     simulation = SimulationBuilder().build_default_simulation(system, count=1)
-    assert simulation.calculate(variable, "2026").tolist() == [-1]
+    assert simulation.calculate(variable, year).tolist() == pytest.approx([expected])
 
 
 # A renter in Area 1 pays $320 a week, has a base rate of $400 and lets a
@@ -315,16 +318,28 @@ def test_unbounded_costs_and_base_rate_give_no_supplement(system):
     assert simulation.calculate(AMOUNT, "2026")[0] == 0
 
 
-def test_every_variable_is_annual_and_only_the_amount_is_a_flow(system):
+def test_every_variable_is_annual_and_only_annual_amounts_are_flows(system):
     variables = {
         name: variable
         for name, variable in system.variables.items()
-        if name.startswith("accommodation_supplement_")
+        if name.startswith("accommodation_supplement")
     }
-    assert set(variables) == {*INPUTS, AMOUNT, ASSETS_TEST}
+    flows = {AMOUNT, "accommodation_supplement"}
+    assert set(variables) == {
+        *INPUTS,
+        *flows,
+        ASSETS_TEST,
+        "accommodation_supplement_weekly_before_abatement",
+        "accommodation_supplement_is_beneficiary",
+        "accommodation_supplement_weekly_assessable_income",
+        "accommodation_supplement_relevant_weekly_income",
+        "accommodation_supplement_weekly_income_level",
+        "accommodation_supplement_weekly_income_reduction",
+        "accommodation_supplement_is_excluded_by_pension_income",
+    }
     for name, variable in variables.items():
         assert variable.definition_period == YEAR, name
-        flow = name == AMOUNT
+        flow = name in flows
         expected = QuantityType.FLOW if flow else QuantityType.STOCK
         assert variable.quantity_type == expected, name
 

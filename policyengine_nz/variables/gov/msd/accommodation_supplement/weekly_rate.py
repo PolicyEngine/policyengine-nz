@@ -40,6 +40,9 @@ class accommodation_supplement_is_partnered(Variable):
     quantity_type = QuantityType.STOCK
     label = "Accommodation Supplement applicant is in a relationship"
 
+    def formula(person, period, parameters):
+        return person("has_partner", period)
+
 
 class accommodation_supplement_is_community_spouse(Variable):
     value_type = bool
@@ -165,22 +168,15 @@ class accommodation_supplement_weekly_costs(Variable):
     )
 
 
-class accommodation_supplement_weekly_base_rate(Variable):
-    value_type = float
-    entity = Person
-    definition_period = YEAR
-    quantity_type = QuantityType.STOCK
-    default_value = -1
-    unit = NZD
-    label = "Applicant's assessed weekly base rate under regulation 17"
-    documentation = (
-        "Weekly amount on 1 January of the period. The default of -1 means not "
-        "assessed and gives a supplement of 0, as does a NaN amount, which only a "
-        "calculation can supply since Core refuses NaN in a numeric input."
-    )
+def _calculation_amount(values):
+    # Recover cent amounts from core's float32 storage without discarding
+    # fractional cents, such as those introduced by the weekly tax credit.
+    amounts = values.astype(float)
+    cents = np.round(amounts, 2)
+    return where(cents.astype(values.dtype) == values, cents, amounts)
 
 
-def _annual_amount_before_abatement(
+def _weekly_amount_before_abatement(
     person, period, parameters, single_rate, homeowner_share
 ):
     p = parameters(period).gov.msd.accommodation_supplement
@@ -220,12 +216,13 @@ def _annual_amount_before_abatement(
         homeowner_share,
         thresholds.rent_or_board_base_rate_share,
     )
-    base_rate = person("accommodation_supplement_weekly_base_rate", period)
-    costs = person("accommodation_supplement_weekly_costs", period)
+    base_rate = _calculation_amount(
+        person("accommodation_supplement_weekly_base_rate", period)
+    )
+    costs = _calculation_amount(person("accommodation_supplement_weekly_costs", period))
     # fmax takes 0 where the costs are NaN.
     gross = thresholds.subsidy_rate * np.fmax(0, costs - share * base_rate)
-    weekly_rate = where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
-    return weekly_rate * WEEKS_IN_YEAR
+    return where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
 
 
 class accommodation_supplement_before_abatement(Variable):
@@ -257,10 +254,23 @@ class accommodation_supplement_before_abatement(Variable):
     ]
 
     def formula_2018_11_26(person, period, parameters):
+        weekly = person("accommodation_supplement_weekly_before_abatement", period)
+        return weekly * WEEKS_IN_YEAR
+
+
+class accommodation_supplement_weekly_before_abatement(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    unit = NZD
+    label = "Weekly Accommodation Supplement before income abatement and rounding"
+
+    def formula_2018_11_26(person, period, parameters):
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
-        return _annual_amount_before_abatement(
+        return _weekly_amount_before_abatement(
             person,
             period,
             parameters,
@@ -277,7 +287,7 @@ class accommodation_supplement_before_abatement(Variable):
             "accommodation_supplement_is_community_spouse", period
         )
         outside = person("accommodation_supplement_outside_2022_amendment", period)
-        return _annual_amount_before_abatement(
+        return _weekly_amount_before_abatement(
             person,
             period,
             parameters,
@@ -296,7 +306,7 @@ class accommodation_supplement_before_abatement(Variable):
             thresholds.specified_person_homeowner_base_rate_share,
             thresholds.homeowner_base_rate_share,
         )
-        return _annual_amount_before_abatement(
+        return _weekly_amount_before_abatement(
             person,
             period,
             parameters,
@@ -349,3 +359,32 @@ class accommodation_supplement_meets_cash_assets_test(Variable):
         )
         assets = person("accommodation_supplement_cash_assets", period)
         return (assets >= 0) & (assets <= limit)
+
+
+class accommodation_supplement(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    unit = NZD
+    label = "Annualised payable Accommodation Supplement"
+    documentation = (
+        "52 times the weekly amount on 1 January of the period, rounded up to "
+        "the complete dollar under regulation 19 after the regulation 18 income "
+        "reduction. Cash assets must be assessed and within the regulation 15 "
+        "limit. Section 67(e) excludes NZ Super and veteran's pension recipients "
+        "whose other income is above the Schedule 5 Part 2 limit. It assumes "
+        "the applicant meets the other eligibility requirements."
+    )
+    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96266/"
+
+    def formula_2018_11_26(person, period, parameters):
+        weekly = person("accommodation_supplement_weekly_before_abatement", period)
+        meets_assets_test = person(
+            "accommodation_supplement_meets_cash_assets_test", period
+        )
+        reduction = person("accommodation_supplement_weekly_income_reduction", period)
+        rounded = np.ceil(np.fmax(weekly - reduction, 0))
+        excluded = person(
+            "accommodation_supplement_is_excluded_by_pension_income", period
+        )
+        return where(meets_assets_test & ~excluded, rounded * WEEKS_IN_YEAR, 0)

@@ -75,3 +75,47 @@ thresholds:
       2018-11-26:
         value: 0.70
         metadata: *schedule_4_part_7
+  income_reduction_rate:
+    description: Reduction per complete dollar of weekly income above the level for a non-beneficiary
+    metadata:
+      unit: /1
+      reference:
+        - title: Social Security Regulations 2018, regulation 18(2)
+          href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96265/
+    values:
+      2018-11-26: 0.25
+  cash_assets_income_threshold_single:
+    description: Cash assets above which weekly income is deemed for a single person without dependent children
+    metadata:
+      unit: currency-NZD
+      reference: &section_423
+        - title: Social Security Act 2018, section 423(3)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6783993/
+    values:
+      2018-11-26: 2700
+  cash_assets_income_threshold_couple:
+    description: Cash assets above which weekly income is deemed for a partnered person or sole parent
+    metadata:
+      unit: currency-NZD
+      reference: *section_423
+    values:
+      2018-11-26: 5400
+  cash_assets_per_dollar_of_weekly_income:
+    description: Complete dollars of excess cash assets required to deem one dollar of weekly income
+    metadata:
+      unit: currency-NZD
+      reference: *section_423
+    values:
+      2018-11-26: 100
+  community_spouse_rules:
+    description: Commencement of the community spouse rules for the base rate, relevant weekly income and pension income limits
+    metadata:
+      unit: bool
+      reference:
+        - title: Social Security Act 2018, Schedule 5 Part 2 clause 9A
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784893/
+        - title: Social Security Regulations 2018, regulations 17(2)(ea) and (i) and 18(2A)
+          href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/
+    values:
+      2018-11-26: false
+      2022-11-26: true

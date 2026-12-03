@@ -339,14 +339,16 @@
   input: *cap_inputs
   output: *cap_outputs
 
-- name: Accommodation Supplement needs assessed base rate and cash assets
+# Regulation 17(2)(g) supplies the base rate; regulation 15 requires assessed assets.
+- name: Accommodation Supplement needs assessed cash assets
   period: 2027
   input:
     accommodation_supplement_area: 1
     accommodation_supplement_weekly_costs: 180
   output:
-    accommodation_supplement_before_abatement: 0
+    accommodation_supplement_before_abatement: 3161.795
     accommodation_supplement_meets_cash_assets_test: false
+    accommodation_supplement: 0
 
 # Separate applicants at the same address have their own assessed costs.
 - name: Accommodation Supplement for unrelated applicants sharing a household
