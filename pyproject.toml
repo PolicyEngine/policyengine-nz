@@ -32,7 +32,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "policyengine-core>=3.19.0",
+    "policyengine-core>=3.38.0",
     "microdf-python>=1.0.0",
     "tqdm>=4.67.1",
     "pandas>=2.2.3",

@@ -4,6 +4,6 @@ __version__ = "0.1.0"
 
 from .entities import entities
 from .model_api import *
-from .system import NewZealandTaxBenefitSystem
+from .system import CountryTaxBenefitSystem, NewZealandTaxBenefitSystem
 
-__all__ = ["NewZealandTaxBenefitSystem", "entities"]
+__all__ = ["CountryTaxBenefitSystem", "NewZealandTaxBenefitSystem", "entities"]

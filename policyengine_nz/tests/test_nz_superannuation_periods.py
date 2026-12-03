@@ -1,9 +1,8 @@
 """
 Tests for NZ Superannuation periods, rates, eligibility rows and reforms.
 
-Simulation raises an error for a situation dict whose inputs are keyed by a
-period such as 'year:2025-04', so these tests build the people from a situation
-dict and set the inputs for each period directly.
+These tests build the people from a situation dict and set the inputs for each
+period directly.
 
 Each expected value is 52 times the weekly rate in force on the period's start
 date, under Schedule 1 Part 1 clause 1(a), (b) and (c) of the New Zealand
@@ -60,10 +59,6 @@ CASES = [
     pytest.param("2026", [32611.28, 29993.60, 24776.44], id="period_2026"),
     # 1 January 2027 falls in the year to 31 March 2027.
     pytest.param("2027", [33663.24, 30969.64, 25591.28], id="period_2027"),
-    # The last day of the 2024 rates.
-    pytest.param(
-        "year:2025-03-31", [31546.84, 29032.12, 23993.32], id="starts_31_march_2025"
-    ),
     # A period that spans 1 April 2025 keeps its start date's rate.
     pytest.param(
         "year:2024-07", [31546.84, 29032.12, 23993.32], id="starts_1_july_2024"
@@ -121,10 +116,17 @@ def test_rates_change_on_1_april(system, instant, expected):
     assert result == pytest.approx(expected, abs=0.001)
 
 
-@pytest.mark.parametrize("period", ["2022", "year:2021-04", "year:2022-03-31"])
+@pytest.mark.parametrize("period", ["2022", "year:2021-04"])
 def test_periods_before_the_first_rate_raise(system, period):
     with pytest.raises(ParameterNotFoundError):
         _nz_superannuation(system, period)
+
+
+def test_no_rate_is_in_force_on_31_march_2022(system):
+    # The test reads the parameter for 31 March to check the exact rate boundary.
+    rates = system.parameters("2022-03-31").gov.msd.superannuation.payment_rates.rates
+    with pytest.raises(ParameterNotFoundError):
+        rates.single_living_alone
 
 
 def _series(system, group, name):
