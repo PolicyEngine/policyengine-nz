@@ -9,15 +9,18 @@ with the receipt flags and benefit amounts for a period that starts before
 1 April 2022.
 """
 
+import math
 from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from policyengine_core import periods
+from policyengine_core.experimental import MemoryConfig
 from policyengine_core.parameters import ParameterScale
 from policyengine_core.reforms import Reform
 from policyengine_core.simulations import Simulation
+from policyengine_core.warnings import MemoryConfigWarning
 
 from policyengine_nz import NewZealandTaxBenefitSystem
 from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
@@ -242,16 +245,29 @@ def test_rates_just_below_one_leave_nothing_untaxed_and_nothing_taxed(system):
     assert tax[1:] == pytest.approx([0.105 / 0.895, 10_000 * 0.105 / 0.895])
 
 
-def _exact_tax(net, thresholds, rates):
-    """The gross-up in exact rational arithmetic, for a reference."""
-    net = Fraction(net)
-    t = [Fraction(x) for x in thresholds]
-    r = [Fraction(x) for x in rates]
+def _exact_bounds(thresholds, rates):
+    """The exact net amounts at the thresholds."""
     bounds = [Fraction(0)]
-    for k in range(len(t) - 1):
-        bounds.append(bounds[-1] + (1 - r[k]) * (t[k + 1] - t[k]))
+    for k in range(len(thresholds) - 1):
+        width = Fraction(thresholds[k + 1]) - Fraction(thresholds[k])
+        bounds.append(bounds[-1] + (1 - Fraction(rates[k])) * width)
+    return bounds
+
+
+def _exact_fraction(net, thresholds, rates):
+    """The gross-up's tax in exact rational arithmetic, for a reference."""
+    net = Fraction(net)
+    if net <= 0:
+        return Fraction(0)
+    bounds = _exact_bounds(thresholds, rates)
     k = max(i for i, bound in enumerate(bounds) if bound <= net)
-    return float(t[k] + (net - bounds[k]) / (1 - r[k]) - net)
+    gross = Fraction(thresholds[k]) + (net - bounds[k]) / (1 - Fraction(rates[k]))
+    return gross - net
+
+
+def _exact_tax(net, thresholds, rates):
+    """The gross-up in exact rational arithmetic, as a float."""
+    return float(_exact_fraction(net, thresholds, rates))
 
 
 def test_a_large_bracket_keeps_its_small_net_width():
@@ -265,6 +281,133 @@ def test_a_large_bracket_keeps_its_small_net_width():
     net = [55.0, 62.0, 100.0]
     expected = [_exact_tax(n, thresholds, rates) for n in net]
     assert grossed_up_tax(np.array(net), schedule) == pytest.approx(expected, rel=1e-12)
+
+
+Q = float(np.nextafter(1.0, 0.0))
+TOP = float(np.finfo(float).max)
+# One unit in the last place of the largest float.
+TOP_ULP = Fraction(2) ** 971
+SIGNALLING = np.array([0x7F800001], dtype=np.uint32).view(np.float32)
+
+
+def _around(values, steps=2):
+    """Each value and the floats up to steps away on either side."""
+    out = set()
+    for value in values:
+        low = high = float(value)
+        out.add(low)
+        for _ in range(steps):
+            low = float(np.nextafter(low, -np.inf))
+            high = float(np.nextafter(high, np.inf))
+            out.update([low, high])
+    return sorted(out)
+
+
+def test_a_rounded_net_boundary_takes_the_exact_bracket():
+    # 100 after tax is the exact net amount at the threshold of 100, so it
+    # owes nothing. The next bracket's 25 dollars leave 25 * 2**-53 after
+    # tax, which rounds away, so the next float above 100 owes about 25.
+    tied = SimpleNamespace(thresholds=[0.0, 100.0, 125.0], rates=[0.0, Q, 0.0])
+    tax = grossed_up_tax(np.array([100.0, float(np.nextafter(100.0, 200.0))]), tied)
+    assert tax[0] == 0
+    assert tax[1] == pytest.approx(25)
+    # 10% of 100 leaves an exact net amount 10 * 2**-54 below 90, which
+    # rounds to 90. So 90 lies above it and owes 10 plus that excess times
+    # Q / (1 - Q), about 5 more.
+    close = SimpleNamespace(thresholds=[0.0, 100.0], rates=[0.1, Q])
+    assert grossed_up_tax(np.array([90.0]), close)[0] == pytest.approx(15)
+
+
+@pytest.mark.parametrize(
+    "thresholds, rates",
+    [
+        ([0.0, 100.0, 125.0], [0.0, Q, 0.0]),
+        ([0.0, 100.0], [0.1, Q]),
+        # The third review's six-bracket reform, with three rates just below 1.
+        (
+            [0.0, 12314.1, 12573.35, 66449.16, 78100.0, 180000.0],
+            [Q, Q, Q, 0.30, 0.33, 0.39],
+        ),
+    ],
+)
+def test_amounts_around_each_net_boundary_owe_the_exact_tax(thresholds, rates):
+    bounds = [float(bound) for bound in _exact_bounds(thresholds, rates)]
+    nets = [net for net in _around([0.0, *bounds]) if net >= 0]
+    tax = grossed_up_tax(
+        np.array(nets), SimpleNamespace(thresholds=thresholds, rates=rates)
+    )
+    for net, value in zip(nets, tax):
+        exact = _exact_fraction(net, thresholds, rates)
+        error = abs(Fraction(float(value)) - exact)
+        assert error <= 4 * Fraction(math.ulp(float(exact))), (net, value)
+
+
+def test_widths_that_add_past_the_largest_float_give_no_overflow():
+    # In 64-bit arithmetic the two widths add up past the largest float. The
+    # sums run in exact arithmetic, so no amount overflows.
+    schedule = SimpleNamespace(
+        thresholds=[0.0, 3 * 2.0**970, TOP], rates=[0.0, 0.0, 0.0]
+    )
+    with np.errstate(all="raise"):
+        tax = grossed_up_tax(np.array([0.0, 1.0, TOP]), schedule)
+    assert tax.tolist() == [0, 0, 0]
+
+
+def test_a_first_bracket_one_subnormal_wide_owes_nothing_on_nothing():
+    # Half the smallest subnormal float rounds to 0, so the exact net amount
+    # at the second threshold rounds to the first's.
+    schedule = SimpleNamespace(thresholds=[0.0, 5e-324, 1.0], rates=[0.5, 0.2, 0.3])
+    tax = grossed_up_tax(np.array([-1.0, -0.0, 0.0]), schedule)
+    assert tax.tolist() == [0, 0, 0]
+
+
+@pytest.mark.parametrize(
+    "thresholds, rates, net",
+    [
+        ([0.0, 1.0], [0.75, 0.5], TOP),
+        ([0.0], [0.8125], 4.1485226189130364e307),
+        ([0.0], [0.54], 1.5313682259938243e308),
+        ([0.0], [0.53125], 1.586199824878514e308),
+        ([0.0], [0.9999999999999997], 5.987520928604161e292),
+        ([0.0, 3.4927205416857597e292, 4.49064069645312e292], [0.5, 0.75, 0.5], TOP),
+        ([0.0], [0.5625], 1.3982057715595789e308),
+        ([0.0], [0.999999999999987], 2.3351331621556522e294),
+        ([0.0, 3.7422005803775996e291], [0.0, 0.75], 5.992310449541053e307),
+        ([0.0, 5.987520928604159e292], [0.5, 0.5], TOP),
+    ],
+)
+def test_a_tax_near_the_largest_float_is_close_or_raises(thresholds, rates, net):
+    exact = _exact_fraction(net, thresholds, rates)
+    schedule = SimpleNamespace(thresholds=thresholds, rates=rates)
+    try:
+        tax = grossed_up_tax(np.array([net]), schedule)[0]
+    except ValueError:
+        assert exact >= Fraction(TOP) - 4 * TOP_ULP
+    else:
+        assert abs(Fraction(float(tax)) - exact) <= 4 * TOP_ULP
+
+
+@pytest.mark.parametrize(
+    "thresholds, rates",
+    [
+        ([0.0, -TOP, TOP], [0.0, 0.0, 0.0]),
+        ([0.0, TOP, -TOP], [0.0, 0.0, 0.0]),
+        ([0.0], SIGNALLING),
+        (SIGNALLING, [0.5]),
+    ],
+)
+def test_a_bad_schedule_raises_its_own_error_under_strict_numpy(thresholds, rates):
+    schedule = SimpleNamespace(thresholds=thresholds, rates=rates)
+    with np.errstate(all="raise"):
+        with pytest.raises(ValueError, match="gross-up needs a schedule"):
+            grossed_up_tax(np.array([1.0]), schedule)
+
+
+def test_a_signalling_nan_amount_gives_nan_under_strict_numpy():
+    schedule = SimpleNamespace(thresholds=[0.0], rates=[0.5])
+    with np.errstate(all="raise"):
+        assert np.isnan(grossed_up_tax(SIGNALLING, schedule)).all()
+        assert np.isnan(grossed_up_tax(SIGNALLING[0], schedule))
 
 
 def test_a_tax_too_large_for_a_float_raises():
@@ -420,8 +563,8 @@ def test_before_april_2022_each_branch_reads_its_own_flag(
     system, flag, default, branch, default_raises, branch_raises
 ):
     # A branch inherits the flags stored when it was made, and its own input
-    # replaces them. Each read uses a fresh simulation, since Core 3.20 hands
-    # a branch the results its parent had already calculated.
+    # replaces them. Each read uses a fresh simulation, so neither read sees
+    # the other's results.
     for read_branch, raises in ((False, default_raises), (True, branch_raises)):
         earner = {"age": 40, "employment_income": 50_000}
         if default is not None:
@@ -446,3 +589,126 @@ def test_a_flag_for_a_year_from_july_2021_raises(system, flag):
     simulation.set_input(flag, "year:2021-07", np.array([True]))
     with pytest.raises(ValueError, match=r"from 1 April 2022"):
         simulation.calculate("taxable_income", "year:2021-07")
+
+
+# Core 3.38.0 reads a year that starts in April, keeps a value on disk under a
+# memory limit, and drops a branch's results calculated from an input that
+# the branch replaces. Taxable income reads both benefits and both receipt
+# flags through each.
+
+# On $60,000 in 2025-26, tax is 1,638 + 6,632.50 + 1,950 = $10,220.50. The
+# Jobseeker Support gross-up adds 10,000 * 0.105 / 0.895 = $1,173.18, taxed
+# at 30%.
+WITH_BENEFIT = {
+    "nz_superannuation": (60_000, 10_220.5),
+    "jobseeker_support": (61_173.18, 10_572.45),
+}
+
+
+def _earner(system, inputs):
+    """One earner aged 40 with inputs as {variable: {period: value}}."""
+    person = {"age": {"2022": 40}, **inputs}
+    situation = {
+        "people": {"earner": person},
+        "households": {"household": {"members": ["earner"]}},
+    }
+    return Simulation(tax_benefit_system=system, situation=situation)
+
+
+def _on_disk(simulation):
+    """Keep every input but age on disk from now on."""
+    with pytest.warns(MemoryConfigWarning):
+        simulation.memory_config = MemoryConfig(0.0, priority_variables=["age"])
+
+
+@pytest.mark.parametrize("benefit", BENEFITS)
+def test_a_benefit_for_a_year_from_april_leaves_other_years_working(system, benefit):
+    wages = {"2023": 50_000, "2027": 50_000}
+    simulation = _earner(system, {"employment_income": wages})
+    simulation.set_input(benefit, "year:2025-04", np.array([10_000]))
+    assert simulation.calculate("taxable_income", "2023") == pytest.approx([50_000])
+    assert simulation.calculate("income_tax", "2023") == pytest.approx([8_020])
+    assert simulation.calculate("income_tax", "2027") == pytest.approx([7_658])
+
+
+@pytest.mark.parametrize("benefit", BENEFITS)
+def test_a_benefit_for_a_year_from_april_counts_in_that_year(system, benefit):
+    year = "year:2025-04"
+    inputs = {"employment_income": {year: 50_000}, benefit: {year: 10_000}}
+    simulation = _earner(system, inputs)
+    taxable, tax = WITH_BENEFIT[benefit]
+    assert simulation.calculate("taxable_income", year) == pytest.approx(
+        [taxable], abs=STORED
+    )
+    assert simulation.calculate("income_tax", year) == pytest.approx([tax], abs=STORED)
+
+
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize("flag", FLAGS)
+def test_a_flag_for_a_year_from_april_leaves_2022_working(system, flag, value):
+    simulation = _earner(system, {"employment_income": {"2022": 50_000}})
+    simulation.set_input(flag, "year:2025-04", np.array([value]))
+    assert simulation.calculate("taxable_income", "2022") == pytest.approx([50_000])
+    assert simulation.calculate("income_tax", "2022") == pytest.approx([8_020])
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_a_flag_for_a_year_from_april_2021_counts_in_that_year(system, flag):
+    year = "year:2021-04"
+    for value in (False, True):
+        inputs = {"employment_income": {year: 50_000}, flag: {year: value}}
+        simulation = _earner(system, inputs)
+        if value:
+            with pytest.raises(ValueError, match=r"from 1 April 2022"):
+                simulation.calculate("taxable_income", year)
+        else:
+            assert simulation.calculate("income_tax", year) == pytest.approx([8_020])
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_a_flag_kept_on_disk_is_read(system, flag):
+    for value in (False, True):
+        simulation = _earner(system, {})
+        _on_disk(simulation)
+        simulation.set_input("employment_income", "2022", np.array([50_000]))
+        simulation.set_input(flag, "2022", np.array([value]))
+        holder, year = simulation.get_holder(flag), periods.period("2022")
+        assert holder._memory_storage.get(year) is None
+        assert holder._disk_storage.get(year).tolist() == [value]
+        if value:
+            with pytest.raises(ValueError, match=r"from 1 April 2022"):
+                simulation.calculate("taxable_income", "2022")
+        else:
+            assert simulation.calculate("income_tax", "2022") == pytest.approx([8_020])
+
+
+@pytest.mark.parametrize("benefit", BENEFITS)
+def test_a_benefit_kept_on_disk_is_taxed(system, benefit):
+    simulation = _earner(system, {})
+    _on_disk(simulation)
+    simulation.set_input("employment_income", "2026", np.array([50_000]))
+    simulation.set_input(benefit, "2026", np.array([10_000]))
+    holder, year = simulation.get_holder(benefit), periods.period("2026")
+    assert holder._memory_storage.get(year) is None
+    assert holder._disk_storage.get(year).tolist() == [10_000]
+    taxable, tax = WITH_BENEFIT[benefit]
+    assert simulation.calculate("taxable_income", "2026") == pytest.approx(
+        [taxable], abs=STORED
+    )
+    assert simulation.calculate("income_tax", "2026") == pytest.approx(
+        [tax], abs=STORED
+    )
+
+
+@pytest.mark.parametrize("benefit", BENEFITS)
+def test_a_branch_made_after_a_calculation_taxes_its_own_benefit(system, benefit):
+    parent = _earner(system, {"employment_income": {"2026": 50_000}})
+    assert parent.calculate("income_tax", "2026") == pytest.approx([7_658])
+    branch = parent.get_branch("benefit")
+    branch.set_input(benefit, "2026", np.array([10_000]))
+    taxable, tax = WITH_BENEFIT[benefit]
+    assert branch.calculate("taxable_income", "2026") == pytest.approx(
+        [taxable], abs=STORED
+    )
+    assert branch.calculate("income_tax", "2026") == pytest.approx([tax], abs=STORED)
+    assert parent.calculate("income_tax", "2026") == pytest.approx([7_658])
