@@ -12,6 +12,11 @@ from policyengine_nz.model_api import (
     select,
     where,
 )
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    calculation_amount,
+    has_asset_dependent_child,
+    total_dependent_children,
+)
 
 # Period N is the tax year ending 31 March N, and the formulas read parameters
 # on 1 January N. Each input states the applicant's circumstances on that date.
@@ -88,10 +93,12 @@ class accommodation_supplement_dependent_children(Variable):
         "or unsupported child's benefit"
     )
     documentation = (
-        "Count every dependent child. Regulation 15 counts them all for the "
-        "cash assets limit. Schedule 4, Part 7, clause 7 excludes children "
-        "covered by an orphan's or unsupported child's benefit from cap "
-        "selection; record those in accommodation_supplement_excluded_children."
+        "Count every dependent child. Linked members under 18 in the benefit "
+        "unit's child role are also counted automatically when this input is "
+        "lower. Regulation 15 counts them all for the cash assets limit. "
+        "Schedule 4, Part 7, clause 7 excludes children covered by an orphan's "
+        "or unsupported child's benefit from cap selection; record those in "
+        "accommodation_supplement_excluded_children."
     )
 
 
@@ -168,14 +175,6 @@ class accommodation_supplement_weekly_costs(Variable):
     )
 
 
-def _calculation_amount(values):
-    # Recover cent amounts from core's float32 storage without discarding
-    # fractional cents, such as those introduced by the weekly tax credit.
-    amounts = values.astype(float)
-    cents = np.round(amounts, 2)
-    return where(cents.astype(values.dtype) == values, cents, amounts)
-
-
 def _weekly_amount_before_abatement(
     person, period, parameters, single_rate, homeowner_share
 ):
@@ -188,7 +187,7 @@ def _weekly_amount_before_abatement(
 
     partnered = person("accommodation_supplement_is_partnered", period)
     partnered_for_rate = partnered & np.logical_not(single_rate)
-    children = person("accommodation_supplement_dependent_children", period)
+    children = total_dependent_children(person, period)
     excluded = person("accommodation_supplement_excluded_children", period)
     included_children = max_(children - excluded, 0)
     larger_family = (included_children >= 2) | (
@@ -216,10 +215,10 @@ def _weekly_amount_before_abatement(
         homeowner_share,
         thresholds.rent_or_board_base_rate_share,
     )
-    base_rate = _calculation_amount(
+    base_rate = calculation_amount(
         person("accommodation_supplement_weekly_base_rate", period)
     )
-    costs = _calculation_amount(person("accommodation_supplement_weekly_costs", period))
+    costs = calculation_amount(person("accommodation_supplement_weekly_costs", period))
     # fmax takes 0 where the costs are NaN.
     gross = thresholds.subsidy_rate * np.fmax(0, costs - share * base_rate)
     return where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
@@ -351,9 +350,9 @@ class accommodation_supplement_meets_cash_assets_test(Variable):
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
         partnered = person("accommodation_supplement_is_partnered", period)
-        children = person("accommodation_supplement_dependent_children", period)
+        has_children = has_asset_dependent_child(person, period)
         limit = where(
-            partnered | (children > 0),
+            partnered | has_children,
             thresholds.cash_assets_limit_couple,
             thresholds.cash_assets_limit_single,
         )

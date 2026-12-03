@@ -420,3 +420,213 @@
     accommodation_supplement_relevant_weekly_income: [740.81, 500]
     accommodation_supplement_is_excluded_by_pension_income: [true, false]
     accommodation_supplement: [0, 0]
+
+# Per-person override inputs leave unrelated people in the same simulation on
+# their own calculated rules.
+- name: Payable Accommodation Supplement mixes assessed overrides with calculated people
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      unmodelled_benefit:
+        <<: *renter
+        age: 35
+        employment_income: 41600
+        accommodation_supplement_beneficiary_status: BENEFICIARY
+        accommodation_supplement_assessed_weekly_base_rate: 400
+      paid_jobseeker:
+        <<: *jobseeker
+      exempt_income_super:
+        <<: [*renter, *single_super]
+        employment_income: 41600
+        investment_income: 0
+        accommodation_supplement_assessed_weekly_income: 0
+      calculated_super:
+        <<: [*renter, *single_super]
+        employment_income: 41600
+        investment_income: 0
+    benefit_units: {}
+  output:
+    accommodation_supplement_is_beneficiary: [true, true, true, true]
+    accommodation_supplement_weekly_base_rate: [400, 372.55, 595.57, 595.57]
+    accommodation_supplement_weekly_assessable_income: [800, 0, 0, 800]
+    accommodation_supplement_is_excluded_by_pension_income: [false, false, false, true]
+    accommodation_supplement: [3640, 3900, 1872, 0]
+
+# Pre-2022 assessed inputs keep their overrides before April 2022.
+- name: Payable Accommodation Supplement uses pre-2022 beneficiary and base overrides
+  period: 2022
+  input:
+    <<: *renter
+    accommodation_supplement_beneficiary_status: BENEFICIARY
+    accommodation_supplement_assessed_weekly_base_rate: 400
+  output:
+    accommodation_supplement_is_beneficiary: true
+    accommodation_supplement_weekly_base_rate: 400
+    accommodation_supplement: 3640
+
+# Float64 income recovery keeps exact whole-dollar boundaries when combining
+# annual partner incomes that lose a decimal digit in float32.
+- name: Payable Accommodation Supplement preserves whole-dollar partner income boundaries
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      at_boundary_main:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 198.50
+        has_partner: true
+        employment_income: 3.64
+      at_boundary_partner:
+        has_partner: true
+        employment_income: 55480.36
+      below_boundary_main:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 198.50
+        has_partner: true
+        employment_income: 3.64
+      below_boundary_partner:
+        has_partner: true
+        employment_income: 55479.84
+    benefit_units:
+      at_boundary:
+        adults: [at_boundary_main, at_boundary_partner]
+      below_boundary:
+        adults: [below_boundary_main, below_boundary_partner]
+  output:
+    accommodation_supplement_weekly_income_level: [1066, 1066, 1066, 1066]
+    accommodation_supplement_weekly_income_reduction: [0.25, 0.25, 0, 0]
+    accommodation_supplement: [1456, 0, 1508, 0]
+
+# Linked under-18 children count consistently in cash asset thresholds and limits,
+# while excluded children leave Schedule 4 selections unaffected.
+- name: Payable Accommodation Supplement counts linked children consistently across asset rules
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      parent_deeming:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 250
+        accommodation_supplement_cash_assets: 5500
+        accommodation_supplement_assessed_weekly_income: 906
+      child_deeming:
+        age: 5
+      parent_assets_ok:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 250
+        accommodation_supplement_cash_assets: 10000
+        accommodation_supplement_assessed_weekly_income: 906
+      child_assets_ok:
+        age: 5
+      parent_ocb:
+        accommodation_supplement_area: 1
+        accommodation_supplement_weekly_costs: 450
+        accommodation_supplement_cash_assets: 10000
+        accommodation_supplement_dependent_children: 1
+        accommodation_supplement_excluded_children: 1
+        accommodation_supplement_assessed_weekly_income: 693
+    benefit_units:
+      deeming_unit:
+        adults: [parent_deeming]
+        children: [child_deeming]
+      assets_ok_unit:
+        adults: [parent_assets_ok]
+        children: [child_assets_ok]
+      ocb_unit:
+        adults: [parent_ocb]
+  output:
+    accommodation_supplement_weekly_base_rate: [673.846923, 372.55, 673.846923, 372.55, 372.55]
+    accommodation_supplement_weekly_income_level: [906, 693, 906, 693, 693]
+    accommodation_supplement_meets_cash_assets_test: [true, false, true, false, true]
+    accommodation_supplement_weekly_income_reduction: [0.25, 0, 11.5, 0, 11.5]
+    accommodation_supplement: [2964, 0, 2392, 0, 8008]
+
+# Schedule 4 Part 1 clause 6 applies only to clauses 1(e), 1(f) and 4. A partnered
+# applicant under clause 6 falls outside Schedule 2's sole-parent definition, so
+# regulation 18(3)(c) keeps Income Test 1 ($957 cut-out at $521.52).
+- name: Payable Accommodation Supplement uses Income Test 1 for a partnered clause 6 parent
+  period: 2027
+  input:
+    accommodation_supplement_area: [2, 2]
+    accommodation_supplement_weekly_costs: [200, 200]
+    accommodation_supplement_cash_assets: [2000, 2000]
+    has_partner: [true, true]
+    is_sole_parent: [true, true]
+    accommodation_supplement_assessed_weekly_base_rate: [400, 400]
+    accommodation_supplement_assessed_weekly_income: [920, 961]
+  output:
+    accommodation_supplement_weekly_income_level: [957, 957]
+    accommodation_supplement_weekly_income_reduction: [0, 1]
+    accommodation_supplement: [3640, 3588]
+
+# Regulation 17(2)(f) uses clause 1(a) for a single non-beneficiary under 20
+# living with a parent, even with a child. A paid single beneficiary under 25
+# still uses the age-25 rate under regulation 17(2)(a).
+- name: Payable Accommodation Supplement distinguishes non-beneficiary and beneficiary rates under 20 with a child
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      non_ben_19:
+        <<: *renter
+        age: 19
+        jobseeker_lives_with_parent: true
+      non_ben_baby:
+        age: 1
+      ben_19:
+        <<: *renter
+        age: 19
+        receiving_jobseeker_support: true
+        jobseeker_lives_with_parent: true
+      ben_baby:
+        age: 1
+    benefit_units:
+      non_ben_unit:
+        adults: [non_ben_19]
+        children: [non_ben_baby]
+      ben_unit:
+        adults: [ben_19]
+        children: [ben_baby]
+  output:
+    accommodation_supplement_weekly_base_rate: [428.786923, 372.55, 673.846923, 372.55]
+    accommodation_supplement: [3380, 0, 1196, 0]
+
+# Paragraphs (b), (f) and (h)(ii) omit the "if any" qualifier of paragraph
+# (d)(ii), so a 16-year-old dependent child still receives the under-16 eldest-
+# child Family Tax Credit benchmark in those categories.
+- name: Payable Accommodation Supplement includes the FTC benchmark with a 16-year-old child outside paragraph (d)(ii)
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      single_ben:
+        <<: *jobseeker
+      single_ben_teen:
+        age: 16
+      single_non_ben:
+        <<: *renter
+      single_non_ben_teen:
+        age: 16
+      partnered_non_ben_a:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 300
+        has_partner: true
+      partnered_non_ben_b:
+        age: 35
+        has_partner: true
+      partnered_non_ben_teen:
+        age: 16
+    benefit_units:
+      single_ben_unit:
+        adults: [single_ben]
+        children: [single_ben_teen]
+      single_non_ben_unit:
+        adults: [single_non_ben]
+        children: [single_non_ben_teen]
+      partnered_non_ben_unit:
+        adults: [partnered_non_ben_a, partnered_non_ben_b]
+        children: [partnered_non_ben_teen]
+  output:
+    accommodation_supplement_weekly_base_rate: [673.846923, 372.55, 673.846923, 372.55, 821.726923, 821.726923, 372.55]
+    accommodation_supplement: [1196, 0, 1196, 0, 3484, 0, 0]

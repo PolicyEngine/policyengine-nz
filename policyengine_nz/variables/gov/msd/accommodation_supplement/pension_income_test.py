@@ -2,10 +2,11 @@
 
 from policyengine_core.variables import QuantityType
 
-from policyengine_nz.model_api import YEAR, Person, Variable, np, select
+from policyengine_nz.model_api import YEAR, Person, Variable, max_, np, select
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     regulation_community_spouse,
     relevant_weekly_income,
+    total_dependent_children,
 )
 
 
@@ -50,7 +51,13 @@ class accommodation_supplement_is_excluded_by_pension_income(Variable):
         community_spouse = regulation_community_spouse(person, period, parameters)
         outside = person("accommodation_supplement_outside_2022_amendment", period)
         partnered_for_limit = partnered & ~(community_spouse & ~outside)
-        children = person("accommodation_supplement_dependent_children", period)
+        children = max_(
+            total_dependent_children(person, period),
+            (
+                person("is_sole_parent", period)
+                | person("jobseeker_has_dependent_child", period)
+            ).astype(int),
+        )
         age = person("age", period)
         limit = select(
             [

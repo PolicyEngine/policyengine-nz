@@ -7,6 +7,7 @@ from policyengine_nz.model_api import (
     WEEKS_IN_YEAR,
     YEAR,
     BenefitUnit,
+    Enum,
     Person,
     Variable,
     where,
@@ -16,7 +17,30 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     partner_value,
     partnered_jobseeker_rates,
     regulation_community_spouse,
+    schedule_4_has_children,
 )
+
+
+class AccommodationSupplementBeneficiaryStatus(Enum):
+    AUTOMATIC = "Determined from modelled benefit payments"
+    BENEFICIARY = "Paid a qualifying benefit"
+    NON_BENEFICIARY = "Not paid a qualifying benefit"
+
+
+class accommodation_supplement_beneficiary_status(Variable):
+    value_type = Enum
+    possible_values = AccommodationSupplementBeneficiaryStatus
+    default_value = AccommodationSupplementBeneficiaryStatus.AUTOMATIC
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Override for whether the applicant is being paid a benefit"
+    documentation = (
+        "Set for an unmodelled main benefit (such as Sole Parent Support or "
+        "Supported Living Payment) or to override status per person in a mixed "
+        "population. AUTOMATIC infers status from modelled benefits."
+    )
+    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/"
 
 
 class accommodation_supplement_is_beneficiary(Variable):
@@ -28,22 +52,53 @@ class accommodation_supplement_is_beneficiary(Variable):
         "Applicant is being paid a benefit under Accommodation Supplement regulation 17"
     )
     documentation = (
-        "Counts a positive Jobseeker Support or NZ Super payment, or receipt "
-        "of a veteran's pension. For Jobseeker Support, set "
+        "Uses accommodation_supplement_beneficiary_status when set, and "
+        "otherwise counts a positive Jobseeker Support or NZ Super payment, or "
+        "receipt of a veteran's pension. For Jobseeker Support, set "
         "jobseeker_weekly_assessable_income on the benefit unit to assess the "
-        "actual payment after its own income test. Set this flag and "
-        "accommodation_supplement_weekly_base_rate for a main benefit the "
-        "model does not calculate, such as Sole Parent Support or Supported "
-        "Living Payment."
+        "actual payment after its own income test. Supply "
+        "accommodation_supplement_beneficiary_status and "
+        "accommodation_supplement_assessed_weekly_base_rate for an unmodelled "
+        "main benefit (or set this flag and "
+        "accommodation_supplement_weekly_base_rate directly for an entire run)."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/"
 
+    def formula(person, period, parameters):
+        status = person("accommodation_supplement_beneficiary_status", period)
+        options = status.possible_values
+        return status == options.BENEFICIARY
+
     def formula_2022_04_01(person, period, parameters):
-        return (
+        status = person("accommodation_supplement_beneficiary_status", period)
+        options = status.possible_values
+        automatic = (
             (person("jobseeker_support", period) > 0)
             | (person("nz_superannuation", period) > 0)
             | person("receiving_veterans_pension", period)
         )
+        return where(
+            status == options.AUTOMATIC,
+            automatic,
+            status == options.BENEFICIARY,
+        )
+
+
+class accommodation_supplement_assessed_weekly_base_rate(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1
+    unit = NZD
+    label = "Assessed weekly base rate override under regulation 17"
+    documentation = (
+        "Supply for an individual when mixing assessed base rates and "
+        "modelled base rates in the same simulation, or for dates before "
+        "April 2022. Leave at -1 to calculate the base rate from the "
+        "model's benefit rules."
+    )
+    reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/"
 
 
 class accommodation_supplement_weekly_base_rate(Variable):
@@ -55,18 +110,31 @@ class accommodation_supplement_weekly_base_rate(Variable):
     unit = NZD
     label = "Applicant's assessed weekly base rate under regulation 17"
     documentation = (
-        "Uses the maximum Jobseeker Support or gross NZ Super rates from April "
-        "2022 and the maximum annual eldest-child Family Tax Credit divided by "
-        "52 where applicable. A single Jobseeker beneficiary under 25 uses the "
-        "rate at age 25. Link partners as adults in one benefit unit and supply "
-        "child ages through its child role. If dependent children are supplied "
-        "only as a count, the formula assumes a child under 16. Supply the "
-        "assessed base rate for earlier dates, veteran's pension, other "
-        "unmodelled benefits, a partner whose rate must be assessed under "
-        "regulation 17(2)(e), or circumstances the model cannot infer. An "
-        "unassessed (-1) or missing (NaN) amount gives a supplement of zero."
+        "Uses accommodation_supplement_assessed_weekly_base_rate when at least "
+        "0, and otherwise uses the maximum Jobseeker Support or gross NZ Super "
+        "rates from April 2022 plus the maximum annual eldest-child Family Tax "
+        "Credit divided by 52 where applicable. A single Jobseeker beneficiary "
+        "under 25 uses the rate at age 25, while a single non-beneficiary uses "
+        "the appropriate Jobseeker rate including clause 1(a) under age 20 "
+        "with a parent. Paragraphs (b), (f) and (h)(ii) omit the words 'if "
+        "any' and always include the under-16 eldest-child Family Tax Credit "
+        "benchmark rate for an applicant with a dependent child; paragraph "
+        "(d)(ii) adds it for a partnered beneficiary only if the benefit unit "
+        "has an under-16 eldest dependent child (or, if only a child count is "
+        "supplied, assumes a child under 16). Link partners as adults in one "
+        "benefit unit and supply child ages through its child role. Supply "
+        "accommodation_supplement_assessed_weekly_base_rate (or set this "
+        "variable directly for an entire run) for earlier dates, veteran's "
+        "pension, other unmodelled benefits, a partner whose rate must be "
+        "assessed under regulation 17(2)(e), or circumstances the model "
+        "cannot infer. An unassessed (-1) amount gives a supplement of zero, as "
+        "does a NaN amount, which only a calculation can supply since Core "
+        "refuses NaN in a numeric input."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/"
+
+    def formula(person, period, parameters):
+        return person("accommodation_supplement_assessed_weekly_base_rate", period)
 
     def formula_2022_04_01(person, period, parameters):
         p = parameters(period).gov
@@ -80,12 +148,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
             person, period, parameters
         )
         sole_parent = person("is_sole_parent", period)
-        children = person("accommodation_supplement_dependent_children", period)
-        has_children = (
-            (children > 0)
-            | sole_parent
-            | person("jobseeker_has_dependent_child", period)
-        )
+        has_children = schedule_4_has_children(person, period)
         youngest_14 = person("jobseeker_youngest_child_14_or_over", period)
         sole_parent_rate = where(
             youngest_14,
@@ -93,12 +156,21 @@ class accommodation_supplement_weekly_base_rate(Variable):
             jobseeker.sole_parent,
         )
 
-        # The under-25 rule uses the maximum rate at age 25, with other
-        # circumstances unchanged. Only a paid Jobseeker beneficiary uses 1(c).
+        # Regulation 17(2)(a) substitutes the age-25 rate for single beneficiaries,
+        # whereas 17(2)(f) uses the actual Jobseeker rate including clause 1(a).
+        ages = person("age", period)
         transfer = person("jobseeker_2013_transfer", period) & jobseeker_paid
+        under_20_with_parent = (
+            ~beneficiary & (ages < 20) & person("jobseeker_lives_with_parent", period)
+        )
+        non_beneficiary_parent_rate = where(
+            under_20_with_parent & ~youngest_14,
+            jobseeker.single_under_20_living_with_parent,
+            sole_parent_rate,
+        )
         single_jobseeker = where(
             has_children,
-            sole_parent_rate,
+            where(beneficiary, sole_parent_rate, non_beneficiary_parent_rate),
             where(transfer, jobseeker.single_2013_transfer, jobseeker.single_25_plus),
         )
         living_alone = person("living_alone", period)
@@ -146,9 +218,10 @@ class accommodation_supplement_weekly_base_rate(Variable):
         )
         base_rate = where(partnered_for_rate, couple_rate, single_rate)
 
-        # Regulation 17(2)(d)(ii) conditions the addition on an under-16 child
-        # where there is a partner. With only a child count, use the under-16 rate.
-        ages = person("age", period)
+        # Regulation 17(2)(d)(ii) qualifies the eldest under-16 child with
+        # "if any", unlike paragraphs (b), (f) and (h)(ii), which add the
+        # under-16 Family Tax Credit benchmark whenever there is a child. With
+        # only a child count, assume a child under 16.
         unit = person.benefit_unit
         has_child_16_or_over = unit.sum(ages >= 16, role=BenefitUnit.CHILD) > 0
         partnered_beneficiary = partnered_for_rate & beneficiary
@@ -171,8 +244,10 @@ class accommodation_supplement_weekly_base_rate(Variable):
                 | (jobseeker_paid & partner_super & ~partner_main & ~partner_super_paid)
             )
         )
-        return where(
+        assessed = person("accommodation_supplement_assessed_weekly_base_rate", period)
+        calculated = where(
             unknown_benefit | unknown_partner_rate,
             -1,
             base_rate + where(add_ftc, ftc / WEEKS_IN_YEAR, 0),
         )
+        return where(assessed >= 0, assessed, calculated)

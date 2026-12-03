@@ -9,9 +9,50 @@ from policyengine_nz.model_api import (
     BenefitUnit,
     Person,
     Variable,
+    max_,
     np,
     where,
 )
+
+
+def calculation_amount(values):
+    """Recover cent amounts from core's float32 storage without losing fractions."""
+    amounts = values.astype(float)
+    cents = np.round(amounts, 2)
+    return where(cents.astype(values.dtype) == values, cents, amounts)
+
+
+def total_dependent_children(person, period):
+    """Count dependent children from explicit inputs or linked under-18 child roles."""
+    linked = where(
+        person.has_role(BenefitUnit.ADULT),
+        person.benefit_unit.sum(person("age", period) < 18, role=BenefitUnit.CHILD),
+        0,
+    )
+    return max_(person("accommodation_supplement_dependent_children", period), linked)
+
+
+def schedule_4_has_children(person, period):
+    """Return whether the applicant has dependent children under Schedule 4."""
+    included = max_(
+        total_dependent_children(person, period)
+        - person("accommodation_supplement_excluded_children", period),
+        0,
+    )
+    return (
+        (included > 0)
+        | person("is_sole_parent", period)
+        | person("jobseeker_has_dependent_child", period)
+    )
+
+
+def has_asset_dependent_child(person, period):
+    """Return whether a child raises the asset limit or deeming threshold."""
+    return (
+        (total_dependent_children(person, period) > 0)
+        | person("is_sole_parent", period)
+        | person("jobseeker_has_dependent_child", period)
+    )
 
 
 def regulation_community_spouse(person, period, parameters):
@@ -31,8 +72,33 @@ def partner_value(person, values):
     return where(linked, unit.sum(values, role=BenefitUnit.ADULT) - values, 0)
 
 
+def _calculated_person_weekly_income(person, period):
+    assessed = person("accommodation_supplement_assessed_weekly_income", period)
+    annual = (
+        calculation_amount(person("employment_income", period))
+        + calculation_amount(person("self_employment_income", period))
+        + calculation_amount(person("investment_income", period))
+    )
+    return where(
+        assessed >= 0,
+        calculation_amount(assessed),
+        annual / WEEKS_IN_YEAR,
+    )
+
+
+def _person_weekly_income(person, period):
+    """Preserve float64 precision for derived incomes while respecting direct inputs."""
+    calculated = _calculated_person_weekly_income(person, period)
+    stored = person("accommodation_supplement_weekly_assessable_income", period)
+    return where(
+        calculated.astype(stored.dtype) == stored,
+        calculated,
+        calculation_amount(stored),
+    )
+
+
 def relevant_weekly_income(person, period, includes_partner):
-    own = person("accommodation_supplement_weekly_assessable_income", period)
+    own = _person_weekly_income(person, period)
     return own + where(includes_partner, partner_value(person, own), 0)
 
 
@@ -68,6 +134,24 @@ def partner_jobseeker_awards(person, period, parameters):
     return partner_main, partner_super
 
 
+class accommodation_supplement_assessed_weekly_income(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1
+    unit = NZD
+    label = "Assessed weekly income override for Accommodation Supplement"
+    documentation = (
+        "Supply for an individual when mixing assessed weekly incomes and "
+        "modelled annual incomes in the same simulation, or when income "
+        "varies within the year or requires statutory disregards under "
+        "Schedule 3 Part 2. Leave at -1 to divide the person's annual "
+        "employment, self-employment and investment income by 52."
+    )
+    reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784812/"
+
+
 class accommodation_supplement_weekly_assessable_income(Variable):
     value_type = float
     entity = Person
@@ -76,26 +160,24 @@ class accommodation_supplement_weekly_assessable_income(Variable):
     unit = NZD
     label = "Person's assessed weekly income for Accommodation Supplement"
     documentation = (
-        "The default approximates Schedule 3 Part 2 income before tax: it adds "
-        "the person's annual employment, self-employment and investment income "
-        "and divides by 52. The Accommodation Supplement uses its own measure "
-        "because Jobseeker assessable income is already combined and can reflect "
-        "a Jobseeker childcare disregard. Supply the person's assessed weekly "
-        "amount when income varies within the year, or to include other income "
-        "and apply statutory disregards, including for board and accommodation "
-        "income under clause 8. Leave out statutory payments under clause 8(1)(a), "
-        "including Jobseeker Support, NZ Super and veteran's pension. Report the "
-        "applicant and any partner as the two adults of a benefit unit."
+        "Uses accommodation_supplement_assessed_weekly_income when at least "
+        "0, and otherwise divides the person's annual employment, "
+        "self-employment and investment income by 52 to approximate Schedule "
+        "3 Part 2 before tax. Accommodation Supplement uses its own input "
+        "because Jobseeker assessable income is already combined and can "
+        "reflect a Jobseeker childcare disregard. Supply "
+        "accommodation_supplement_assessed_weekly_income (or set this "
+        "variable directly for an entire run) when income varies within the "
+        "year or includes other income or disregards such as board and "
+        "accommodation income under clause 8. Leave out statutory payments "
+        "under clause 8(1)(a), including Jobseeker Support, NZ Super and "
+        "veteran's pension. Report the applicant and any partner as the two "
+        "adults of a benefit unit."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784812/"
 
     def formula(person, period, parameters):
-        annual = (
-            person("employment_income", period)
-            + person("self_employment_income", period)
-            + person("investment_income", period)
-        )
-        return annual / WEEKS_IN_YEAR
+        return _calculated_person_weekly_income(person, period)
 
 
 class accommodation_supplement_relevant_weekly_income(Variable):
@@ -127,46 +209,60 @@ class accommodation_supplement_weekly_income_level(Variable):
     label = "Weekly income that stops Jobseeker Support under regulation 18(3)"
     documentation = (
         "The first whole dollar at which Jobseeker Support pays zero. Regulation "
-        "18(3)(b) applies Income Test 3 to the sole-parent rates. The formula "
-        "uses the dated Schedule 4 Part 1 rates available from April 2022."
+        "18(3)(b) applies Income Test 3 to the sole-parent rates for Schedule 2 "
+        "sole parents. Regulation 18(3)(c) retains Income Test 1 for a partnered "
+        "person assessed at a sole-parent rate under Schedule 4 Part 1 clause 6. "
+        "The formula uses the dated Schedule 4 Part 1 rates available from April "
+        "2022."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96265/"
 
     def formula_2022_04_01(person, period, parameters):
         jobseeker = parameters(period).gov.msd.jobseeker
         rates = jobseeker.payment_rates.rates
-        children = person("accommodation_supplement_dependent_children", period)
         sole_parent = person("is_sole_parent", period)
-        partnered = (
-            person("accommodation_supplement_is_partnered", period) & ~sole_parent
-        )
+        partnered = person("accommodation_supplement_is_partnered", period)
+        clause_6 = partnered & sole_parent
         youngest_14 = person("jobseeker_youngest_child_14_or_over", period)
         partner_main, partner_super = partner_jobseeker_awards(
             person, period, parameters
         )
-        has_children = (children > 0) | person("jobseeker_has_dependent_child", period)
+        has_children = schedule_4_has_children(person, period)
         clause_g, clause_h, clause_j = partnered_jobseeker_rates(rates, has_children)
+        sole_parent_rate = where(
+            youngest_14, rates.single_youngest_child_14_or_over, rates.sole_parent
+        )
         single_rate = where(
             sole_parent | has_children,
-            where(
-                youngest_14, rates.single_youngest_child_14_or_over, rates.sole_parent
-            ),
+            sole_parent_rate,
             rates.single_25_plus,
         )
         couple_rate = where(
-            partner_main, clause_g, where(partner_super, clause_h, clause_j)
+            clause_6,
+            sole_parent_rate,
+            where(partner_main, clause_g, where(partner_super, clause_h, clause_j)),
         )
         maximum_rate = where(partnered, couple_rate, single_rate)
 
+        test_1 = jobseeker.income_test.income_test_1
         test_3 = jobseeker.income_test.income_test_3
         test_4 = jobseeker.income_test.income_test_4
-        uses_test_4 = partnered & (partner_main | partner_super)
-        # Both tests have a single positive marginal reduction rate.
+        test_1_band_1 = (test_1.thresholds[2] - test_1.thresholds[1]) * test_1.rates[1]
+        test_1_cut_out = where(
+            maximum_rate > test_1_band_1,
+            test_1.thresholds[2] + (maximum_rate - test_1_band_1) / test_1.rates[2],
+            test_1.thresholds[1] + maximum_rate / test_1.rates[1],
+        )
+        uses_test_4 = partnered & ~clause_6 & (partner_main | partner_super)
         return np.ceil(
             where(
-                uses_test_4,
-                test_4.thresholds[1] + maximum_rate / test_4.rates[1],
-                test_3.thresholds[1] + maximum_rate / test_3.rates[1],
+                clause_6,
+                test_1_cut_out,
+                where(
+                    uses_test_4,
+                    test_4.thresholds[1] + maximum_rate / test_4.rates[1],
+                    test_3.thresholds[1] + maximum_rate / test_3.rates[1],
+                ),
             )
         )
 
@@ -195,20 +291,35 @@ class accommodation_supplement_weekly_income_reduction(Variable):
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
         partnered = person("accommodation_supplement_is_partnered", period)
-        children = person("accommodation_supplement_dependent_children", period)
-        assets = person("accommodation_supplement_cash_assets", period)
-        sole_parent = person("is_sole_parent", period)
+        assets = calculation_amount(
+            person("accommodation_supplement_cash_assets", period)
+        )
+        has_children = has_asset_dependent_child(person, period)
         asset_threshold = where(
-            partnered | sole_parent | (children > 0),
+            partnered | has_children,
             thresholds.cash_assets_income_threshold_couple,
             thresholds.cash_assets_income_threshold_single,
         )
         deemed = np.floor(
-            np.maximum(assets - asset_threshold, 0)
-            / thresholds.cash_assets_per_dollar_of_weekly_income
+            np.round(
+                np.maximum(assets - asset_threshold, 0)
+                / thresholds.cash_assets_per_dollar_of_weekly_income,
+                9,
+            )
         )
-        income = person("accommodation_supplement_relevant_weekly_income", period)
+        community_spouse = regulation_community_spouse(person, period, parameters)
+        computed_income = relevant_weekly_income(
+            person, period, partnered & ~community_spouse
+        )
+        stored_income = person(
+            "accommodation_supplement_relevant_weekly_income", period
+        )
+        income = where(
+            computed_income.astype(stored_income.dtype) == stored_income,
+            computed_income,
+            calculation_amount(stored_income),
+        )
         level = person("accommodation_supplement_weekly_income_level", period)
-        excess = np.floor(np.maximum(income + deemed - level, 0))
+        excess = np.floor(np.round(np.maximum(income + deemed - level, 0), 9))
         beneficiary = person("accommodation_supplement_is_beneficiary", period)
         return where(beneficiary, 0, excess * thresholds.income_reduction_rate)

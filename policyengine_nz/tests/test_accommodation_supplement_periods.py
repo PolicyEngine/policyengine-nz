@@ -330,7 +330,10 @@ def test_every_variable_is_annual_and_only_annual_amounts_are_flows(system):
         *flows,
         ASSETS_TEST,
         "accommodation_supplement_weekly_before_abatement",
+        "accommodation_supplement_beneficiary_status",
         "accommodation_supplement_is_beneficiary",
+        "accommodation_supplement_assessed_weekly_base_rate",
+        "accommodation_supplement_assessed_weekly_income",
         "accommodation_supplement_weekly_assessable_income",
         "accommodation_supplement_relevant_weekly_income",
         "accommodation_supplement_weekly_income_level",
@@ -342,6 +345,56 @@ def test_every_variable_is_annual_and_only_annual_amounts_are_flows(system):
         flow = name in flows
         expected = QuantityType.FLOW if flow else QuantityType.STOCK
         assert variable.quantity_type == expected, name
+
+
+def test_per_person_overrides_preserve_calculated_values_for_others(system):
+    simulation = SimulationBuilder().build_default_simulation(system, count=2)
+    base_inputs = {
+        "accommodation_supplement_area": [2, 2],
+        "accommodation_supplement_weekly_costs": [200.0, 200.0],
+        "accommodation_supplement_cash_assets": [2000.0, 2000.0],
+        "age": [35, 30],
+        "receiving_jobseeker_support": [False, True],
+        "employment_income": [41600.0, 0.0],
+        "accommodation_supplement_beneficiary_status": ["BENEFICIARY", "AUTOMATIC"],
+        "accommodation_supplement_assessed_weekly_base_rate": [400.0, -1.0],
+    }
+    for variable, values in base_inputs.items():
+        simulation.set_input(variable, "2027", np.array(values))
+    assert simulation.calculate(
+        "accommodation_supplement_is_beneficiary", "2027"
+    ).tolist() == [
+        True,
+        True,
+    ]
+    assert simulation.calculate(
+        "accommodation_supplement_weekly_base_rate", "2027"
+    ).tolist() == pytest.approx([400.0, 372.55], abs=0.01)
+    assert simulation.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([3640.0, 3900.0])
+
+    income_sim = SimulationBuilder().build_default_simulation(system, count=2)
+    income_inputs = {
+        "accommodation_supplement_area": [2, 2],
+        "accommodation_supplement_weekly_costs": [200.0, 200.0],
+        "accommodation_supplement_cash_assets": [2000.0, 2000.0],
+        "age": [65, 65],
+        "receiving_nz_super": [True, True],
+        "employment_income": [41600.0, 41600.0],
+        "accommodation_supplement_assessed_weekly_income": [0.0, -1.0],
+    }
+    for variable, values in income_inputs.items():
+        income_sim.set_input(variable, "2027", np.array(values))
+    assert income_sim.calculate(
+        "accommodation_supplement_weekly_assessable_income", "2027"
+    ).tolist() == pytest.approx([0.0, 800.0])
+    assert income_sim.calculate(
+        "accommodation_supplement_is_excluded_by_pension_income", "2027"
+    ).tolist() == [False, True]
+    assert income_sim.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([1872.0, 0.0])
 
 
 # The documentation states the rules a caller needs to set the inputs.
