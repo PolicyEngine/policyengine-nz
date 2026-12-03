@@ -78,7 +78,7 @@ class accommodation_supplement_is_excluded_by_pension_income(Variable):
             "receiving_veterans_pension", period
         )
         income = relevant_weekly_income(person, period, partnered_for_limit)
-        # Allow float32 storage and annual-to-weekly conversion error at
-        # equality while retaining fractional dollars for the statutory test.
-        at_limit = np.isclose(income, limit, rtol=np.finfo(np.float32).eps, atol=0)
+        # Allow only float64 conversion error at equality (annual / 52), so any
+        # distinguishable float32 increment above the limit still excludes.
+        at_limit = np.isclose(income, limit, rtol=1e-12, atol=0)
         return pension & (income > limit) & ~at_limit

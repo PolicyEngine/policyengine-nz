@@ -17,9 +17,11 @@ from policyengine_nz.model_api import (
 
 def calculation_amount(values):
     """Recover cent amounts from core's float32 storage without losing fractions."""
-    amounts = values.astype(float)
-    cents = np.round(amounts, 2)
-    return where(cents.astype(values.dtype) == values, cents, amounts)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        amounts = values.astype(float)
+        cents = np.round(amounts, 2)
+        matched = cents.astype(values.dtype) == values
+    return where(matched, cents, amounts)
 
 
 def total_dependent_children(person, period):
@@ -32,18 +34,27 @@ def total_dependent_children(person, period):
     return max_(person("accommodation_supplement_dependent_children", period), linked)
 
 
-def schedule_4_has_children(person, period):
-    """Return whether the applicant has dependent children under Schedule 4."""
-    included = max_(
-        total_dependent_children(person, period)
-        - person("accommodation_supplement_excluded_children", period),
+def schedule_4_included_children(person, period):
+    """Count non-excluded dependent children for Schedule 4 rates and caps."""
+    explicit = person("accommodation_supplement_dependent_children", period)
+    linked = where(
+        person.has_role(BenefitUnit.ADULT),
+        person.benefit_unit.sum(person("age", period) < 18, role=BenefitUnit.CHILD),
         0,
     )
-    return (
-        (included > 0)
-        | person("is_sole_parent", period)
+    excluded = person("accommodation_supplement_excluded_children", period)
+    has_count_or_linked = (explicit > 0) | (linked > 0) | (excluded > 0)
+    included = max_(max_(explicit, linked) - excluded, 0)
+    fallback = (
+        person("is_sole_parent", period)
         | person("jobseeker_has_dependent_child", period)
-    )
+    ).astype(int)
+    return where(has_count_or_linked, included, fallback)
+
+
+def schedule_4_has_children(person, period):
+    """Return whether the applicant has dependent children under Schedule 4."""
+    return schedule_4_included_children(person, period) > 0
 
 
 def has_asset_dependent_child(person, period):
@@ -172,7 +183,11 @@ class accommodation_supplement_weekly_assessable_income(Variable):
         "accommodation income under clause 8. Leave out statutory payments "
         "under clause 8(1)(a), including Jobseeker Support, NZ Super and "
         "veteran's pension. Report the applicant and any partner as the two "
-        "adults of a benefit unit."
+        "adults of a benefit unit. Core stores each numeric input in 32 bits, "
+        "preserving whole cents between -$131,072 and $131,072; larger annual "
+        "inputs can lose a cent or more before recovery, so supply "
+        "accommodation_supplement_assessed_weekly_income when offsetting "
+        "annual amounts exceed that range."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784812/"
 
@@ -233,7 +248,7 @@ class accommodation_supplement_weekly_income_level(Variable):
             youngest_14, rates.single_youngest_child_14_or_over, rates.sole_parent
         )
         single_rate = where(
-            sole_parent | has_children,
+            has_children,
             sole_parent_rate,
             rates.single_25_plus,
         )

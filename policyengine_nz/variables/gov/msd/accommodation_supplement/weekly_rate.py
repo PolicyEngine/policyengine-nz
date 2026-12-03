@@ -15,7 +15,7 @@ from policyengine_nz.model_api import (
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_asset_dependent_child,
-    total_dependent_children,
+    schedule_4_included_children,
 )
 
 # Period N is the tax year ending 31 March N, and the formulas read parameters
@@ -110,7 +110,8 @@ class accommodation_supplement_excluded_children(Variable):
     label = "Applicant's dependent children covered by an orphan's or unsupported child's benefit"
     documentation = (
         "Included in accommodation_supplement_dependent_children and removed "
-        "from it for cap selection only (Schedule 4, Part 7, clause 7)."
+        "from it for Schedule 4 rate and cap selection (Schedule 4, Part 1, "
+        "clause 7 and Part 7, clause 7)."
     )
 
 
@@ -187,9 +188,7 @@ def _weekly_amount_before_abatement(
 
     partnered = person("accommodation_supplement_is_partnered", period)
     partnered_for_rate = partnered & np.logical_not(single_rate)
-    children = total_dependent_children(person, period)
-    excluded = person("accommodation_supplement_excluded_children", period)
-    included_children = max_(children - excluded, 0)
+    included_children = schedule_4_included_children(person, period)
     larger_family = (included_children >= 2) | (
         partnered_for_rate & (included_children == 1)
     )
@@ -257,6 +256,69 @@ class accommodation_supplement_before_abatement(Variable):
         return weekly * WEEKS_IN_YEAR
 
 
+def _weekly_before_abatement_2018(person, period, parameters):
+    thresholds = parameters(
+        period
+    ).gov.msd.accommodation_supplement.income_test.thresholds
+    return _weekly_amount_before_abatement(
+        person,
+        period,
+        parameters,
+        single_rate=False,
+        homeowner_share=thresholds.homeowner_base_rate_share,
+    )
+
+
+def _weekly_before_abatement_2022(person, period, parameters):
+    thresholds = parameters(
+        period
+    ).gov.msd.accommodation_supplement.income_test.thresholds
+    community_spouse = person("accommodation_supplement_is_community_spouse", period)
+    outside = person("accommodation_supplement_outside_2022_amendment", period)
+    return _weekly_amount_before_abatement(
+        person,
+        period,
+        parameters,
+        single_rate=community_spouse & ~outside,
+        homeowner_share=thresholds.homeowner_base_rate_share,
+    )
+
+
+def _weekly_before_abatement_2027(person, period, parameters):
+    thresholds = parameters(
+        period
+    ).gov.msd.accommodation_supplement.income_test.thresholds
+    specified = person("accommodation_supplement_is_specified_person", period)
+    homeowner_share = where(
+        specified,
+        thresholds.specified_person_homeowner_base_rate_share,
+        thresholds.homeowner_base_rate_share,
+    )
+    return _weekly_amount_before_abatement(
+        person,
+        period,
+        parameters,
+        single_rate=person("accommodation_supplement_is_community_spouse", period),
+        homeowner_share=homeowner_share,
+    )
+
+
+def _payable_supplement(person, period, computed_weekly):
+    stored_weekly = person("accommodation_supplement_weekly_before_abatement", period)
+    weekly = where(
+        computed_weekly.astype(stored_weekly.dtype) == stored_weekly,
+        computed_weekly,
+        calculation_amount(stored_weekly),
+    )
+    meets_assets_test = person(
+        "accommodation_supplement_meets_cash_assets_test", period
+    )
+    reduction = person("accommodation_supplement_weekly_income_reduction", period)
+    rounded = np.ceil(np.round(np.fmax(weekly - reduction, 0), 11))
+    excluded = person("accommodation_supplement_is_excluded_by_pension_income", period)
+    return where(meets_assets_test & ~excluded, rounded * WEEKS_IN_YEAR, 0)
+
+
 class accommodation_supplement_weekly_before_abatement(Variable):
     value_type = float
     entity = Person
@@ -266,52 +328,15 @@ class accommodation_supplement_weekly_before_abatement(Variable):
     label = "Weekly Accommodation Supplement before income abatement and rounding"
 
     def formula_2018_11_26(person, period, parameters):
-        thresholds = parameters(
-            period
-        ).gov.msd.accommodation_supplement.income_test.thresholds
-        return _weekly_amount_before_abatement(
-            person,
-            period,
-            parameters,
-            single_rate=False,
-            homeowner_share=thresholds.homeowner_base_rate_share,
-        )
+        return _weekly_before_abatement_2018(person, period, parameters)
 
     # Clause 6A, for the groups in Schedule 1, clause 94.
     def formula_2022_11_26(person, period, parameters):
-        thresholds = parameters(
-            period
-        ).gov.msd.accommodation_supplement.income_test.thresholds
-        community_spouse = person(
-            "accommodation_supplement_is_community_spouse", period
-        )
-        outside = person("accommodation_supplement_outside_2022_amendment", period)
-        return _weekly_amount_before_abatement(
-            person,
-            period,
-            parameters,
-            single_rate=community_spouse & ~outside,
-            homeowner_share=thresholds.homeowner_base_rate_share,
-        )
+        return _weekly_before_abatement_2022(person, period, parameters)
 
     # Clause 6A and the homeowner thresholds, for every supplement.
     def formula_2027_04_01(person, period, parameters):
-        thresholds = parameters(
-            period
-        ).gov.msd.accommodation_supplement.income_test.thresholds
-        specified = person("accommodation_supplement_is_specified_person", period)
-        homeowner_share = where(
-            specified,
-            thresholds.specified_person_homeowner_base_rate_share,
-            thresholds.homeowner_base_rate_share,
-        )
-        return _weekly_amount_before_abatement(
-            person,
-            period,
-            parameters,
-            single_rate=person("accommodation_supplement_is_community_spouse", period),
-            homeowner_share=homeowner_share,
-        )
+        return _weekly_before_abatement_2027(person, period, parameters)
 
 
 class accommodation_supplement_cash_assets(Variable):
@@ -377,13 +402,24 @@ class accommodation_supplement(Variable):
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96266/"
 
     def formula_2018_11_26(person, period, parameters):
-        weekly = person("accommodation_supplement_weekly_before_abatement", period)
-        meets_assets_test = person(
-            "accommodation_supplement_meets_cash_assets_test", period
+        return _payable_supplement(
+            person,
+            period,
+            _weekly_before_abatement_2018(person, period, parameters),
         )
-        reduction = person("accommodation_supplement_weekly_income_reduction", period)
-        rounded = np.ceil(np.fmax(weekly - reduction, 0))
-        excluded = person(
-            "accommodation_supplement_is_excluded_by_pension_income", period
+
+    # Clause 6A, for the groups in Schedule 1, clause 94.
+    def formula_2022_11_26(person, period, parameters):
+        return _payable_supplement(
+            person,
+            period,
+            _weekly_before_abatement_2022(person, period, parameters),
         )
-        return where(meets_assets_test & ~excluded, rounded * WEEKS_IN_YEAR, 0)
+
+    # Clause 6A and the homeowner thresholds, for every supplement.
+    def formula_2027_04_01(person, period, parameters):
+        return _payable_supplement(
+            person,
+            period,
+            _weekly_before_abatement_2027(person, period, parameters),
+        )

@@ -140,9 +140,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
         p = parameters(period).gov
         jobseeker = p.msd.jobseeker.payment_rates.rates
         super_rates = p.msd.superannuation.payment_rates.rates
-        jobseeker_paid = person("jobseeker_support", period) > 0
-        super_paid = person("nz_superannuation", period) > 0
         beneficiary = person("accommodation_supplement_is_beneficiary", period)
+        jobseeker_paid = (person("jobseeker_support", period) > 0) & beneficiary
+        super_paid = (person("nz_superannuation", period) > 0) & beneficiary
         partnered = person("accommodation_supplement_is_partnered", period)
         partnered_for_rate = partnered & ~regulation_community_spouse(
             person, period, parameters
@@ -223,9 +223,18 @@ class accommodation_supplement_weekly_base_rate(Variable):
         # under-16 Family Tax Credit benchmark whenever there is a child. With
         # only a child count, assume a child under 16.
         unit = person.benefit_unit
-        has_child_16_or_over = unit.sum(ages >= 16, role=BenefitUnit.CHILD) > 0
+        linked_under_18 = unit.sum(ages < 18, role=BenefitUnit.CHILD)
+        excluded = person("accommodation_supplement_excluded_children", period)
+        included_16_to_17 = (
+            (ages >= 16)
+            & (ages < 18)
+            & (person("accommodation_supplement_excluded_children", period) == 0)
+        )
+        has_child_16_to_17 = (
+            unit.sum(included_16_to_17, role=BenefitUnit.CHILD) > 0
+        ) & (linked_under_18 > excluded)
         partnered_beneficiary = partnered_for_rate & beneficiary
-        add_ftc = has_children & ~(partnered_beneficiary & has_child_16_or_over)
+        add_ftc = has_children & ~(partnered_beneficiary & has_child_16_to_17)
         ftc = p.ird.working_for_families.family_tax_credit_rates.rates.eldest_child
 
         # An assessed override can supply rates outside the model's coverage.
