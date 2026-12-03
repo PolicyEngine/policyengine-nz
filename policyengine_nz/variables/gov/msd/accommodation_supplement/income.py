@@ -83,6 +83,13 @@ def partner_value(person, values):
     return where(linked, unit.sum(values, role=BenefitUnit.ADULT) - values, 0)
 
 
+def has_explicit_input(person, variable_name: str, period) -> bool:
+    """Return whether `variable_name` has a branch-visible user input at `period`."""
+    holder = person.simulation.get_holder(variable_name)
+    branch = person.simulation.branch_name
+    return period in holder.get_input_periods(branch)
+
+
 def _calculated_person_weekly_income(person, period):
     assessed = person("accommodation_supplement_assessed_weekly_income", period)
     annual = (
@@ -101,8 +108,13 @@ def _person_weekly_income(person, period):
     """Preserve float64 precision for derived incomes while respecting direct inputs."""
     calculated = _calculated_person_weekly_income(person, period)
     stored = person("accommodation_supplement_weekly_assessable_income", period)
+    use_calculated = (
+        not has_explicit_input(
+            person, "accommodation_supplement_weekly_assessable_income", period
+        )
+    ) & (calculated.astype(stored.dtype) == stored)
     return where(
-        calculated.astype(stored.dtype) == stored,
+        use_calculated,
         calculated,
         calculation_amount(stored),
     )

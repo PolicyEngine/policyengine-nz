@@ -13,6 +13,7 @@ from policyengine_nz.model_api import (
     where,
 )
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    has_explicit_input,
     partner_jobseeker_awards,
     partner_value,
     partnered_jobseeker_rates,
@@ -142,12 +143,12 @@ class accommodation_supplement_weekly_base_rate(Variable):
         super_rates = p.msd.superannuation.payment_rates.rates
         status = person("accommodation_supplement_beneficiary_status", period)
         beneficiary = person("accommodation_supplement_is_beneficiary", period)
-        ben_holder = person.simulation.get_holder(
-            "accommodation_supplement_is_beneficiary"
-        )
-        ben_branch = person.simulation.branch_name
         direct_non_beneficiary = (
-            False if ben_holder.is_derived(period, ben_branch) else ~beneficiary
+            ~beneficiary
+            if has_explicit_input(
+                person, "accommodation_supplement_is_beneficiary", period
+            )
+            else False
         )
         explicit_non_beneficiary = (
             status == status.possible_values.NON_BENEFICIARY

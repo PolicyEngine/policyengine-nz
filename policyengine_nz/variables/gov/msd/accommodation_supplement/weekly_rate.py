@@ -15,6 +15,7 @@ from policyengine_nz.model_api import (
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_asset_dependent_child,
+    has_explicit_input,
     schedule_4_included_children,
 )
 
@@ -304,14 +305,12 @@ def _weekly_before_abatement_2027(person, period, parameters):
 
 
 def _payable_supplement(person, period, computed_weekly):
-    holder = person.simulation.get_holder(
-        "accommodation_supplement_weekly_before_abatement"
-    )
-    branch = person.simulation.branch_name
     stored_weekly = person("accommodation_supplement_weekly_before_abatement", period)
-    use_calculated = holder.is_derived(period, branch) & (
-        computed_weekly.astype(stored_weekly.dtype) == stored_weekly
-    )
+    use_calculated = (
+        not has_explicit_input(
+            person, "accommodation_supplement_weekly_before_abatement", period
+        )
+    ) & (computed_weekly.astype(stored_weekly.dtype) == stored_weekly)
     weekly = where(
         use_calculated,
         computed_weekly,

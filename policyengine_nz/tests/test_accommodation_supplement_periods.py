@@ -608,6 +608,35 @@ def test_cent_and_float64_precision_across_income_pension_and_payable(system):
         "accommodation_supplement", "2027"
     ).tolist() == pytest.approx([3900.0, 3848.0, 3900.0, 3848.0])
 
+    # Explicit weekly assessable income overrides ($694.0) stay authoritative
+    # even when the calculated float64 weekly income rounds to the same float32.
+    for direct_weekly, expected_reduction, expected_payable in (
+        (None, 0.0, 3900.0),
+        (694.0, 0.25, 3848.0),
+    ):
+        tie_sim = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, values in {
+            "accommodation_supplement_area": [2],
+            "accommodation_supplement_weekly_costs": [198.90],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "age": [30],
+            "employment_income": [0.999999],
+            "self_employment_income": [36087.0],
+        }.items():
+            tie_sim.set_input(variable, "2027", np.array(values))
+        if direct_weekly is not None:
+            tie_sim.set_input(
+                "accommodation_supplement_weekly_assessable_income",
+                "2027",
+                np.array([direct_weekly]),
+            )
+        assert tie_sim.calculate(
+            "accommodation_supplement_weekly_income_reduction", "2027"
+        ).tolist() == pytest.approx([expected_reduction])
+        assert tie_sim.calculate(
+            "accommodation_supplement", "2027"
+        ).tolist() == pytest.approx([expected_payable])
+
     # Pension test excludes distinguishable float32 amounts just above $740.81
     # while accepting annual amounts equal to 52 * $740.81.
     pen_sim = SimulationBuilder().build_default_simulation(system, count=4)
@@ -647,7 +676,8 @@ def test_cent_and_float64_precision_across_income_pension_and_payable(system):
     ).tolist() == pytest.approx([7332.0, 1456.0])
 
     # Explicit $140 gross overrides keep $7,280 in every formula period (including
-    # on a branch), even when calculated gross matches the float32 stored value.
+    # on a fresh inheriting branch and on a branch overriding calculated gross),
+    # while uncached runs without an explicit input still keep $7,332.
     for period in ("2019", "2027", "2028"):
         override_sim = SimulationBuilder().build_default_simulation(system, count=1)
         for variable, value in {
@@ -658,13 +688,79 @@ def test_cent_and_float64_precision_across_income_pension_and_payable(system):
             "accommodation_supplement_weekly_before_abatement": [140.0],
         }.items():
             override_sim.set_input(variable, period, np.array(value))
-        assert override_sim.calculate("accommodation_supplement", period).tolist() == (
-            pytest.approx([7280.0])
-        )
         branch = override_sim.get_branch("inherited_override")
+        assert (
+            branch.get_holder("accommodation_supplement").get_array(
+                period, branch.branch_name
+            )
+            is None
+        )
         assert branch.calculate("accommodation_supplement", period).tolist() == (
             pytest.approx([7280.0])
         )
+        assert override_sim.calculate("accommodation_supplement", period).tolist() == (
+            pytest.approx([7280.0])
+        )
+
+        # Parent calculates derived float32 $140 gross without caching payable,
+        # then branch sets an explicit $140.0 gross input.
+        derived_parent = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, value in {
+            "accommodation_supplement_area": [1],
+            "accommodation_supplement_weekly_costs": [300.0],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "accommodation_supplement_assessed_weekly_base_rate": [399.99997],
+        }.items():
+            derived_parent.set_input(variable, period, np.array(value))
+        assert derived_parent.calculate(
+            "accommodation_supplement_weekly_before_abatement", period
+        ).tolist() == pytest.approx([140.0])
+        branch_override = derived_parent.get_branch("direct_gross_override")
+        branch_override.set_input(
+            "accommodation_supplement_weekly_before_abatement",
+            period,
+            np.array([140.0]),
+        )
+        assert (
+            branch_override.get_holder("accommodation_supplement").get_array(
+                period, branch_override.branch_name
+            )
+            is None
+        )
+        assert branch_override.calculate(
+            "accommodation_supplement", period
+        ).tolist() == pytest.approx([7280.0])
+        assert derived_parent.calculate(
+            "accommodation_supplement", period
+        ).tolist() == pytest.approx([7332.0])
+
+        # Skipping storage of accommodation_supplement_weekly_before_abatement
+        # still recovers float64 gross ($7,332) unless explicitly overridden.
+        uncached_sim = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, value in {
+            "accommodation_supplement_area": [1],
+            "accommodation_supplement_weekly_costs": [300.0],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "accommodation_supplement_assessed_weekly_base_rate": [399.99997],
+        }.items():
+            uncached_sim.set_input(variable, period, np.array(value))
+        prior_blacklist = system.cache_blacklist
+        try:
+            system.cache_blacklist = {
+                "accommodation_supplement_weekly_before_abatement"
+            }
+            uncached_sim.opt_out_cache = True
+            assert uncached_sim.calculate(
+                "accommodation_supplement", period
+            ).tolist() == pytest.approx([7332.0])
+            assert (
+                uncached_sim.get_holder(
+                    "accommodation_supplement_weekly_before_abatement"
+                ).get_array(period, uncached_sim.branch_name)
+                is None
+            )
+        finally:
+            system.cache_blacklist = prior_blacklist
 
 
 def test_partnered_sole_parent_and_mixed_beneficiary_couples(system):
@@ -761,6 +857,76 @@ def test_partnered_sole_parent_and_mixed_beneficiary_couples(system):
     assert mixed_couple.calculate(
         "accommodation_supplement", "2027"
     ).tolist() == pytest.approx([8060.0, 5200.0])
+
+    # Uncached automatic status keeps the unknown-partner fallback (-1 / $0)
+    # when a linked partner has a positive grant with zero annual payment,
+    # whereas an explicit direct [True, False] override still gives $8,060.
+    def _unpaid_grant_couple(explicit_bool=None):
+        uncached_couple = Simulation(
+            tax_benefit_system=system,
+            situation={
+                "people": {
+                    "paid": {
+                        "age": {"2027": 35},
+                        "has_partner": {"2027": True},
+                        "receiving_jobseeker_support": {"2027": True},
+                        "jobseeker_support": {"2027": 10000},
+                        "accommodation_supplement_area": {"2027": 1},
+                        "accommodation_supplement_weekly_costs": {"2027": 300},
+                        "accommodation_supplement_cash_assets": {"2027": 2000},
+                    },
+                    "unpaid": {
+                        "age": {"2027": 35},
+                        "has_partner": {"2027": True},
+                        "receiving_jobseeker_support": {"2027": True},
+                        "jobseeker_support": {"2027": 0},
+                        "accommodation_supplement_area": {"2027": 1},
+                        "accommodation_supplement_weekly_costs": {"2027": 300},
+                        "accommodation_supplement_cash_assets": {"2027": 2000},
+                    },
+                },
+                "benefit_units": {"unit": {"adults": ["paid", "unpaid"]}},
+            },
+        )
+        if explicit_bool is not None:
+            uncached_couple.set_input(
+                "accommodation_supplement_is_beneficiary",
+                "2027",
+                np.array(explicit_bool),
+            )
+        return uncached_couple
+
+    for is_uncached in (False, True):
+        prior_blacklist = system.cache_blacklist
+        try:
+            if is_uncached:
+                system.cache_blacklist = {"accommodation_supplement_is_beneficiary"}
+            auto_unpaid = _unpaid_grant_couple()
+            auto_unpaid.opt_out_cache = is_uncached
+            assert auto_unpaid.calculate(
+                "accommodation_supplement_weekly_base_rate", "2027"
+            )[0] == pytest.approx(-1.0)
+            assert auto_unpaid.calculate("accommodation_supplement", "2027")[
+                0
+            ] == pytest.approx(0.0)
+            if is_uncached:
+                assert (
+                    auto_unpaid.get_holder(
+                        "accommodation_supplement_is_beneficiary"
+                    ).get_array("2027", auto_unpaid.branch_name)
+                    is None
+                )
+
+            direct_unpaid = _unpaid_grant_couple(explicit_bool=[True, False])
+            direct_unpaid.opt_out_cache = is_uncached
+            assert direct_unpaid.calculate(
+                "accommodation_supplement_weekly_base_rate", "2027"
+            ).tolist() == pytest.approx([316.97, 633.94], abs=0.01)
+            assert direct_unpaid.calculate(
+                "accommodation_supplement", "2027"
+            ).tolist() == pytest.approx([8060.0, 5200.0])
+        finally:
+            system.cache_blacklist = prior_blacklist
 
 
 # The documentation states the rules a caller needs to set the inputs.
