@@ -712,3 +712,52 @@ def test_a_branch_made_after_a_calculation_taxes_its_own_benefit(system, benefit
     )
     assert branch.calculate("income_tax", "2026") == pytest.approx([tax], abs=STORED)
     assert parent.calculate("income_tax", "2026") == pytest.approx([7_658])
+
+
+_HAS_WIDER_LONGDOUBLE = np.finfo(np.longdouble).max > np.finfo(float).max
+
+
+@pytest.mark.skipif(
+    not _HAS_WIDER_LONGDOUBLE,
+    reason="requires a longdouble wider than 64-bit float",
+)
+def test_wider_floating_inputs_match_quiet_mode_under_strict_numpy():
+    basic = SimpleNamespace(thresholds=[0.0], rates=[0.5])
+    underflow_rate = SimpleNamespace(
+        thresholds=[0.0], rates=np.array([np.longdouble("1e-400")])
+    )
+    with np.errstate(all="raise"):
+        assert grossed_up_tax(np.array([100.0]), underflow_rate).tolist() == [0.0]
+        assert grossed_up_tax(np.array([np.longdouble("1e-400")]), basic).tolist() == [
+            0.0
+        ]
+        assert grossed_up_tax(np.array([np.longdouble("-1e-400")]), basic).tolist() == [
+            0.0
+        ]
+        assert grossed_up_tax(np.array([np.longdouble("-1e400")]), basic).tolist() == [
+            0.0
+        ]
+        overflow_net = grossed_up_tax(np.array([np.longdouble("1e400")]), basic)
+    with np.errstate(all="ignore"):
+        quiet_overflow_net = grossed_up_tax(np.array([np.longdouble("1e400")]), basic)
+    assert np.array_equal(overflow_net, quiet_overflow_net)
+
+    for bad_schedule in (
+        SimpleNamespace(thresholds=[0.0], rates=np.array([np.longdouble("1e400")])),
+        SimpleNamespace(
+            thresholds=np.array([np.longdouble("0"), np.longdouble("1e400")]),
+            rates=[0.5, 0.5],
+        ),
+        SimpleNamespace(
+            thresholds=np.array([np.longdouble("0"), np.longdouble("1e-400")]),
+            rates=[0.5, 0.2],
+        ),
+    ):
+        with np.errstate(all="raise"):
+            with pytest.raises(ValueError, match="gross-up needs a schedule"):
+                grossed_up_tax(np.array([100.0]), bad_schedule)
+
+
+def test_a_subnormal_tied_boundary_with_strict_rounding_owes_nothing_on_zero():
+    schedule = SimpleNamespace(thresholds=[0.0, 5e-324], rates=[0.75, Q])
+    assert grossed_up_tax(np.array([0.0]), schedule).tolist() == [0.0]

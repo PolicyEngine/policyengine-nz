@@ -40,9 +40,9 @@ def grossed_up_tax(net, schedule):
     one when the exact tax lies within four such units of the largest float.
     It raises no FloatingPointError under any NumPy error setting.
     """
-    # Converting a signalling NaN signals an invalid operation and gives a
-    # quiet NaN, which the checks below handle.
-    with np.errstate(invalid="ignore"):
+    # Converting a signalling NaN or wide floating dtype (e.g., longdouble)
+    # can raise invalid, overflow, or underflow before the checks below run.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         thresholds = np.asarray(schedule.thresholds, dtype=float)
         rates = np.asarray(schedule.rates, dtype=float)
         net = np.asarray(net, dtype=float)
