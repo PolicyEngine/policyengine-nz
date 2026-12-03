@@ -1,0 +1,632 @@
+# The period is the tax year ending 31 March. Payable amounts are annual.
+
+# Issue case 1. Regulation 17(2)(c), Schedule 4 Part 1 clause 1(d),
+# Schedule 4 Part 7 clause 3(b) and regulation 19.
+- name: Payable Accommodation Supplement for Jobseeker Support at age 30
+  period: 2027
+  absolute_error_margin: 0.001
+  input: &jobseeker
+    <<: &renter
+      accommodation_supplement_area: 2
+      accommodation_supplement_weekly_costs: 200
+      accommodation_supplement_cash_assets: 2000
+    receiving_jobseeker_support: true
+    age: 30
+  output:
+    accommodation_supplement_weekly_base_rate: 372.55
+    accommodation_supplement_weekly_before_abatement: 74.80375
+    accommodation_supplement: 3900
+
+# Issue case 2. SL 2026/36 Schedule 1 Part 1 shows the superseded clause 1(d) rate.
+- name: Payable Accommodation Supplement before the April 2026 Jobseeker rate change
+  period: 2026
+  absolute_error_margin: 0.001
+  input:
+    <<: *jobseeker
+  output:
+    accommodation_supplement_weekly_base_rate: 361.32
+    accommodation_supplement_weekly_before_abatement: 76.769
+    accommodation_supplement: 4004
+
+# Issue case 3. Regulation 17(2)(a) uses the rate for a 25-year-old.
+- name: Payable Accommodation Supplement for a Jobseeker recipient aged 22
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    <<: *jobseeker
+    age: 22
+  output:
+    jobseeker_support: 16874
+    accommodation_supplement_weekly_base_rate: 372.55
+    accommodation_supplement: 3900
+
+# Issue case 4. A clause 1(c) recipient with $720 income receives $28.52 under
+# Income Test 1 and thus counts under regulation 17(1) and (2)(c). Regulation
+# 18(1)(b) reduces the non-beneficiary's amount only.
+- name: Payable Accommodation Supplement when the protected Jobseeker rate still pays
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      transferred:
+        <<: *jobseeker
+        jobseeker_2013_transfer: true
+        employment_income: 37440
+      non_beneficiary:
+        <<: *renter
+        employment_income: 37440
+    benefit_units:
+      transferred_unit:
+        adults: [transferred]
+        jobseeker_weekly_assessable_income: 720
+      non_beneficiary_unit:
+        adults: [non_beneficiary]
+  output:
+    jobseeker_support: [1483.04, 0]
+    accommodation_supplement_is_beneficiary: [true, false]
+    accommodation_supplement_weekly_base_rate: [384.52, 372.55]
+    accommodation_supplement_weekly_before_abatement: [72.709, 74.80375]
+    accommodation_supplement_weekly_income_reduction: [0, 6.75]
+    accommodation_supplement: [3796, 3588]
+
+# Issue case 5. Regulations 17(1), 17(2)(g), 18(2), 18(3)(a) and 19.
+- name: Payable Accommodation Supplement at 800 dollars with and without a Jobseeker grant
+  period: 2027
+  input:
+    people:
+      without_grant:
+        <<: *renter
+        employment_income: 41600
+      with_grant:
+        <<: *jobseeker
+        employment_income: 41600
+    benefit_units:
+      without_award:
+        adults: [without_grant]
+      with_award:
+        adults: [with_grant]
+        jobseeker_weekly_assessable_income: 800
+  output:
+    jobseeker_support: [0, 0]
+    accommodation_supplement_is_beneficiary: [false, false]
+    accommodation_supplement_weekly_income_level: [693, 693]
+    accommodation_supplement_weekly_income_reduction: [26.75, 26.75]
+    accommodation_supplement: [2548, 2548]
+
+# Issue case 6. Section 423(3)(b) counts only complete $100 of excess assets.
+- name: Payable Accommodation Supplement includes deemed asset income
+  period: 2027
+  input:
+    accommodation_supplement_area: [2, 2]
+    accommodation_supplement_weekly_costs: [200, 200]
+    accommodation_supplement_cash_assets: [3700, 3699.99]
+    employment_income: [41600, 41600]
+  output:
+    accommodation_supplement_weekly_income_reduction: [29.25, 29]
+    accommodation_supplement: [2392, 2392]
+
+# Issue case 7. Regulation 18(2) counts complete excess dollars and regulation
+# 19 rounds up the non-negative weekly balance.
+- name: Payable Accommodation Supplement near the income level and cut-out
+  period: 2027
+  input:
+    accommodation_supplement_area: [2, 2, 2]
+    accommodation_supplement_weekly_costs: [200, 200, 200]
+    accommodation_supplement_cash_assets: [2000, 2000, 2000]
+    accommodation_supplement_weekly_assessable_income: [693.99, 992, 993]
+  output:
+    accommodation_supplement_weekly_income_reduction: [0, 74.75, 75]
+    accommodation_supplement: [3900, 52, 0]
+
+# Issue case 8. Regulation 18(3)(b) uses clause 1(e) or (f) with Income Test 3.
+# The regulation 17(2)(f) base is $521.52 + $7,921 / 52. Section 423(3)(a)
+# deems one dollar at $5,500 of assets for a sole parent.
+- name: Payable Accommodation Supplement for a non-beneficiary sole parent
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    accommodation_supplement_area: [2, 2, 2]
+    accommodation_supplement_weekly_costs: [200, 200, 200]
+    accommodation_supplement_cash_assets: [2000, 2000, 5500]
+    accommodation_supplement_dependent_children: [1, 1, 1]
+    accommodation_supplement_weekly_assessable_income: [906.99, 1000, 1000]
+  output:
+    accommodation_supplement_weekly_base_rate: [673.846923, 673.846923, 673.846923]
+    accommodation_supplement_weekly_income_level: [906, 906, 906]
+    accommodation_supplement_weekly_income_reduction: [0, 23.5, 23.75]
+    accommodation_supplement: [1196, 0, 0]
+
+# Issue case 9. Schedule 4 Part 7 clause 3(a) and regulation 19(2).
+- name: Payable Accommodation Supplement rounds 60.10375 dollars upward
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    <<: *jobseeker
+    accommodation_supplement_area: 1
+    accommodation_supplement_weekly_costs: 179
+  output:
+    accommodation_supplement_weekly_before_abatement: 60.10375
+    accommodation_supplement: 3172
+
+# Issue case 10. Section 67(e)(i) and Schedule 5 Part 2 clause 6. The annual
+# wages represent $740.81, $740.82 and $740.811 per week. Schedule 3 Part 2 clause
+# 8(1)(a) leaves out NZ Super itself.
+- name: Payable Accommodation Supplement at and above the single NZ Super income limit
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    accommodation_supplement_area: [2, 2, 2]
+    accommodation_supplement_weekly_costs: [200, 200, 200]
+    accommodation_supplement_cash_assets: [2000, 2000, 2000]
+    receiving_nz_super: [true, true, true]
+    age: [65, 65, 65]
+    employment_income: [38522.12, 38522.64, 38522.172]
+  output:
+    accommodation_supplement_weekly_base_rate: [595.57, 595.57, 595.57]
+    accommodation_supplement_is_excluded_by_pension_income: [false, true, true]
+    accommodation_supplement_weekly_income_reduction: [0, 0, 0]
+    accommodation_supplement: [1872, 0, 0]
+
+# Issue case 11. Clause 6 and SL 2026/36 clause 7 and Schedule 2 Part 1.
+- name: Payable Accommodation Supplement below the April 2026 NZ Super income limit
+  period: 2027
+  input:
+    <<: [*renter, &single_super
+      {age: 65, receiving_nz_super: true, investment_income: 37960}]
+  output:
+    accommodation_supplement_is_excluded_by_pension_income: false
+    accommodation_supplement: 1872
+
+- name: Payable Accommodation Supplement above the March 2026 NZ Super income limit
+  period: 2026
+  input:
+    <<: [*renter, *single_super]
+  output:
+    accommodation_supplement_is_excluded_by_pension_income: true
+    accommodation_supplement: 0
+
+# Issue case 12. Section 67(e)(i) and Schedule 5 Part 2 clause 7.
+- name: Payable Accommodation Supplement at and above the combined NZ Super income limit
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      applicant_at_limit:
+        <<: [*renter, &partnered_super {age: 65, receiving_nz_super: true, has_partner: true}]
+        employment_income: 26000
+      partner_at_limit:
+        self_employment_income: 29954.08
+      applicant_above_limit:
+        <<: [*renter, *partnered_super]
+        employment_income: 26000
+      partner_above_limit:
+        self_employment_income: 29954.60
+    benefit_units:
+      at_limit:
+        adults: [applicant_at_limit, partner_at_limit]
+      above_limit:
+        adults: [applicant_above_limit, partner_above_limit]
+  output:
+    accommodation_supplement_relevant_weekly_income: [1076.04, 576.04, 1076.05, 576.05]
+    accommodation_supplement_weekly_base_rate: [492.14, 372.55, 492.14, 372.55]
+    accommodation_supplement_is_excluded_by_pension_income: [false, false, true, false]
+    accommodation_supplement: [2808, 0, 0, 0]
+
+# Issue case 13. Section 67(e)(ii), Schedule 5 Part 2 clause 9A and regulation
+# 17(2)(ea) use single circumstances for the community spouse.
+- name: Payable Accommodation Supplement for a community spouse at the single NZ Super income limit
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      applicant:
+        <<: [*renter, *partnered_super]
+        accommodation_supplement_is_community_spouse: true
+        employment_income: 38522.12
+      partner_in_care:
+        employment_income: 26000
+    benefit_units:
+      couple:
+        adults: [applicant, partner_in_care]
+  output:
+    accommodation_supplement_weekly_base_rate: [595.57, 372.55]
+    accommodation_supplement_relevant_weekly_income: [740.81, 500]
+    accommodation_supplement_is_excluded_by_pension_income: [false, false]
+    accommodation_supplement: [1872, 0]
+
+# Issue case 14. Section 67(e) applies to the pension recipient personally.
+# Regulations 17(2)(h) and 18(3)(c) still apply to the non-beneficiary.
+- name: Payable Accommodation Supplement when only the partner receives NZ Super
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      applicant:
+        <<: *renter
+        has_partner: true
+        employment_income: 52000
+      partner:
+        <<: *partnered_super
+        employment_income: 52000
+    benefit_units:
+      couple:
+        adults: [applicant, partner]
+  output:
+    accommodation_supplement_is_excluded_by_pension_income: [false, true]
+    accommodation_supplement_weekly_base_rate: [633.94, 492.14]
+    accommodation_supplement_weekly_income_level: [1066, 1066]
+    accommodation_supplement_weekly_income_reduction: [233.5, 0]
+    accommodation_supplement: [0, 0]
+
+# Issue case 15. Regulation 19 rounds the week before the model annualises it.
+- name: Payable Accommodation Supplement is 52 rounded weeks
+  period: 2027
+  absolute_error_margin: 0.005
+  input:
+    <<: *jobseeker
+  output:
+    accommodation_supplement_before_abatement: 3889.795
+    accommodation_supplement: 3900
+
+# Regulations 15(1) and 19(2). A base rate of $384.52 gives a $96.13 entry
+# threshold. The exact $28 stays at $28, and $28.007 rounds to $29.
+- name: Payable Accommodation Supplement preserves whole dollars and requires eligible assets
+  period: 2027
+  absolute_error_margin: 0.0001
+  input:
+    accommodation_supplement_area: [2, 2, 2, 2]
+    accommodation_supplement_weekly_base_rate: [384.52, 384.52, 384.52, 384.52]
+    accommodation_supplement_weekly_costs: [136.13, 136.14, 136.13, 136.13]
+    accommodation_supplement_cash_assets: [8100, 0, -1, 8100.01]
+    accommodation_supplement_is_beneficiary: [true, true, true, true]
+  output:
+    accommodation_supplement_weekly_before_abatement: [28, 28.007, 28, 28]
+    accommodation_supplement: [1456, 1508, 0, 0]
+
+# Regulation 17(2)(d) adds both maximum Jobseeker rates and one tax credit.
+# Schedule 4 Part 1 clause 1(j)(ii) covers both shares of a single grant.
+- name: Payable Accommodation Supplement for partnered Jobseeker Support with a child
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      applicant:
+        <<: *jobseeker
+        has_partner: true
+        accommodation_supplement_dependent_children: 1
+        accommodation_supplement_weekly_costs: 300
+      partner:
+        age: 30
+        has_partner: true
+        accommodation_supplement_dependent_children: 1
+      child:
+        age: 12
+    benefit_units:
+      couple:
+        adults: [applicant, partner]
+        children: [child]
+    households:
+      home:
+        members: [applicant, partner, child]
+  output:
+    accommodation_supplement_is_beneficiary: [true, true, false]
+    accommodation_supplement_weekly_base_rate: [821.726923, 821.726923, 372.55]
+    accommodation_supplement: [3484, 0, 0]
+
+# Regulation 17(2)(d)(ii) restricts the partnered-beneficiary Family Tax
+# Credit addition to an eldest dependent child under 16. Clauses 1(h) and
+# 17(2)(d)(iii) include the Jobseeker rate alongside the NZ Super rate.
+- name: Payable Accommodation Supplement combines NZ Super and Jobseeker rates with an older child
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      applicant:
+        <<: [*renter, *partnered_super]
+        accommodation_supplement_dependent_children: 1
+        accommodation_supplement_weekly_costs: 300
+      partner:
+        age: 44
+        has_partner: true
+        receiving_jobseeker_support: true
+      child:
+        age: 16
+    benefit_units:
+      couple:
+        adults: [applicant, partner]
+        children: [child]
+    households:
+      home:
+        members: [applicant, partner, child]
+  output:
+    accommodation_supplement_weekly_base_rate: [826.84, 826.84, 372.55]
+    accommodation_supplement: [3432, 0, 0]
+
+# Regulation 18(2A) counts only the community spouse's income. The partnered
+# 18(3)(c) cut-out uses clause 1(j)(i), while regulation 17(2)(i) uses (g).
+- name: Payable Accommodation Supplement for a non-beneficiary community spouse
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      applicant:
+        <<: *renter
+        has_partner: true
+        accommodation_supplement_is_community_spouse: true
+        investment_income: 52000
+      partner:
+        investment_income: 26000
+    benefit_units:
+      couple:
+        adults: [applicant, partner]
+  output:
+    accommodation_supplement_weekly_base_rate: [372.55, 372.55]
+    accommodation_supplement_weekly_income_level: [1066, 693]
+    accommodation_supplement_weekly_income_reduction: [0, 0]
+    accommodation_supplement: [3900, 0]
+
+# Section 67(e) and Schedule 5 Part 2 clauses 5, 8 and 9, including veteran's
+# pension receipt. A caller supplies the assessed regulation 17 base rate.
+- name: Payable Accommodation Supplement at veteran pension income limits by category
+  period: 2027
+  input:
+    accommodation_supplement_area: [2, 2, 2, 2, 2, 2]
+    accommodation_supplement_weekly_costs: [200, 200, 200, 200, 200, 200]
+    accommodation_supplement_weekly_base_rate: [400, 400, 400, 400, 400, 400]
+    accommodation_supplement_cash_assets: [3500, 3500, 3500, 3500, 3500, 3500]
+    receiving_veterans_pension: [true, true, true, true, true, true]
+    age: [16, 17, 65, 65, 65, 65]
+    accommodation_supplement_dependent_children: [0, 0, 1, 1, 2, 2]
+    accommodation_supplement_weekly_assessable_income: [644.59, 644.60, 898.96, 898.97, 947.09, 947.10]
+  output:
+    accommodation_supplement_is_beneficiary: [true, true, true, true, true, true]
+    accommodation_supplement_is_excluded_by_pension_income: [false, true, false, true, false, true]
+    accommodation_supplement_weekly_income_reduction: [0, 0, 0, 0, 0, 0]
+    accommodation_supplement: [3640, 0, 3640, 0, 3640, 0]
+
+# Regulations 17(1) and 18(1)(b). An assessment for an unmodelled main benefit
+# supplies the base rate and identifies the applicant as a paid beneficiary.
+- name: Payable Accommodation Supplement accepts an assessed rate for an unmodelled benefit
+  period: 2027
+  input:
+    <<: *renter
+    accommodation_supplement_is_beneficiary: true
+    accommodation_supplement_weekly_base_rate: 400
+    employment_income: 41600
+  output:
+    accommodation_supplement_weekly_income_reduction: 0
+    accommodation_supplement: 3640
+
+# Schedule 1 clauses 93 and 94 limit the Part 1 amendments to the Act,
+# including section 67(e) and clause 9A. Regulations 17(2)(ea) and 18(2A)
+# commenced in Part 2 of the 2022 Amendment Act.
+- name: Payable Accommodation Supplement applies the 2022 transition to the pension exclusion
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      applicant:
+        <<: [*renter, *partnered_super]
+        accommodation_supplement_is_community_spouse: true
+        accommodation_supplement_outside_2022_amendment: true
+        employment_income: 38522.12
+      partner_in_care:
+        employment_income: 26000
+    benefit_units:
+      couple:
+        adults: [applicant, partner_in_care]
+  output:
+    accommodation_supplement_weekly_base_rate: [595.57, 372.55]
+    accommodation_supplement_relevant_weekly_income: [740.81, 500]
+    accommodation_supplement_is_excluded_by_pension_income: [true, false]
+    accommodation_supplement: [0, 0]
+
+# Per-person override inputs leave unrelated people in the same simulation on
+# their own calculated rules.
+- name: Payable Accommodation Supplement mixes assessed overrides with calculated people
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      unmodelled_benefit:
+        <<: *renter
+        age: 35
+        employment_income: 41600
+        accommodation_supplement_beneficiary_status: BENEFICIARY
+        accommodation_supplement_assessed_weekly_base_rate: 400
+      paid_jobseeker:
+        <<: *jobseeker
+      exempt_income_super:
+        <<: [*renter, *single_super]
+        employment_income: 41600
+        investment_income: 0
+        accommodation_supplement_assessed_weekly_income: 0
+      calculated_super:
+        <<: [*renter, *single_super]
+        employment_income: 41600
+        investment_income: 0
+    benefit_units: {}
+  output:
+    accommodation_supplement_is_beneficiary: [true, true, true, true]
+    accommodation_supplement_weekly_base_rate: [400, 372.55, 595.57, 595.57]
+    accommodation_supplement_weekly_assessable_income: [800, 0, 0, 800]
+    accommodation_supplement_is_excluded_by_pension_income: [false, false, false, true]
+    accommodation_supplement: [3640, 3900, 1872, 0]
+
+# Pre-2022 assessed inputs keep their overrides before April 2022.
+- name: Payable Accommodation Supplement uses pre-2022 beneficiary and base overrides
+  period: 2022
+  input:
+    <<: *renter
+    accommodation_supplement_beneficiary_status: BENEFICIARY
+    accommodation_supplement_assessed_weekly_base_rate: 400
+  output:
+    accommodation_supplement_is_beneficiary: true
+    accommodation_supplement_weekly_base_rate: 400
+    accommodation_supplement: 3640
+
+# Float64 income recovery keeps exact whole-dollar boundaries when combining
+# annual partner incomes that lose a decimal digit in float32.
+- name: Payable Accommodation Supplement preserves whole-dollar partner income boundaries
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      at_boundary_main:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 198.50
+        has_partner: true
+        employment_income: 3.64
+      at_boundary_partner:
+        has_partner: true
+        employment_income: 55480.36
+      below_boundary_main:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 198.50
+        has_partner: true
+        employment_income: 3.64
+      below_boundary_partner:
+        has_partner: true
+        employment_income: 55479.84
+    benefit_units:
+      at_boundary:
+        adults: [at_boundary_main, at_boundary_partner]
+      below_boundary:
+        adults: [below_boundary_main, below_boundary_partner]
+  output:
+    accommodation_supplement_weekly_income_level: [1066, 1066, 1066, 1066]
+    accommodation_supplement_weekly_income_reduction: [0.25, 0.25, 0, 0]
+    accommodation_supplement: [1456, 0, 1508, 0]
+
+# Linked under-18 children count consistently in cash asset thresholds and limits,
+# while excluded children leave Schedule 4 selections unaffected.
+- name: Payable Accommodation Supplement counts linked children consistently across asset rules
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      parent_deeming:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 250
+        accommodation_supplement_cash_assets: 5500
+        accommodation_supplement_assessed_weekly_income: 906
+      child_deeming:
+        age: 5
+      parent_assets_ok:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 250
+        accommodation_supplement_cash_assets: 10000
+        accommodation_supplement_assessed_weekly_income: 906
+      child_assets_ok:
+        age: 5
+      parent_ocb:
+        accommodation_supplement_area: 1
+        accommodation_supplement_weekly_costs: 450
+        accommodation_supplement_cash_assets: 10000
+        accommodation_supplement_dependent_children: 1
+        accommodation_supplement_excluded_children: 1
+        accommodation_supplement_assessed_weekly_income: 693
+    benefit_units:
+      deeming_unit:
+        adults: [parent_deeming]
+        children: [child_deeming]
+      assets_ok_unit:
+        adults: [parent_assets_ok]
+        children: [child_assets_ok]
+      ocb_unit:
+        adults: [parent_ocb]
+  output:
+    accommodation_supplement_weekly_base_rate: [673.846923, 372.55, 673.846923, 372.55, 372.55]
+    accommodation_supplement_weekly_income_level: [906, 693, 906, 693, 693]
+    accommodation_supplement_meets_cash_assets_test: [true, false, true, false, true]
+    accommodation_supplement_weekly_income_reduction: [0.25, 0, 11.5, 0, 11.5]
+    accommodation_supplement: [2964, 0, 2392, 0, 8008]
+
+# Schedule 4 Part 1 clause 6 applies only to clauses 1(e), 1(f) and 4. A partnered
+# applicant under clause 6 falls outside Schedule 2's sole-parent definition, so
+# regulation 18(3)(c) keeps Income Test 1 ($957 cut-out at $521.52).
+- name: Payable Accommodation Supplement uses Income Test 1 for a partnered clause 6 parent
+  period: 2027
+  input:
+    accommodation_supplement_area: [2, 2]
+    accommodation_supplement_weekly_costs: [200, 200]
+    accommodation_supplement_cash_assets: [2000, 2000]
+    has_partner: [true, true]
+    is_sole_parent: [true, true]
+    accommodation_supplement_assessed_weekly_base_rate: [400, 400]
+    accommodation_supplement_assessed_weekly_income: [920, 961]
+  output:
+    accommodation_supplement_weekly_income_level: [957, 957]
+    accommodation_supplement_weekly_income_reduction: [0, 1]
+    accommodation_supplement: [3640, 3588]
+
+# Regulation 17(2)(f) uses clause 1(a) for a single non-beneficiary under 20
+# living with a parent, even with a child. A paid single beneficiary under 25
+# still uses the age-25 rate under regulation 17(2)(a).
+- name: Payable Accommodation Supplement distinguishes non-beneficiary and beneficiary rates under 20 with a child
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      non_ben_19:
+        <<: *renter
+        age: 19
+        jobseeker_lives_with_parent: true
+      non_ben_baby:
+        age: 1
+      ben_19:
+        <<: *renter
+        age: 19
+        receiving_jobseeker_support: true
+        jobseeker_lives_with_parent: true
+      ben_baby:
+        age: 1
+    benefit_units:
+      non_ben_unit:
+        adults: [non_ben_19]
+        children: [non_ben_baby]
+      ben_unit:
+        adults: [ben_19]
+        children: [ben_baby]
+  output:
+    accommodation_supplement_weekly_base_rate: [428.786923, 372.55, 673.846923, 372.55]
+    accommodation_supplement: [3380, 0, 1196, 0]
+
+# Paragraphs (b), (f) and (h)(ii) omit the "if any" qualifier of paragraph
+# (d)(ii), so a 16-year-old dependent child still receives the under-16 eldest-
+# child Family Tax Credit benchmark in those categories.
+- name: Payable Accommodation Supplement includes the FTC benchmark with a 16-year-old child outside paragraph (d)(ii)
+  period: 2027
+  absolute_error_margin: 0.002
+  input:
+    people:
+      single_ben:
+        <<: *jobseeker
+      single_ben_teen:
+        age: 16
+      single_non_ben:
+        <<: *renter
+      single_non_ben_teen:
+        age: 16
+      partnered_non_ben_a:
+        <<: *renter
+        accommodation_supplement_weekly_costs: 300
+        has_partner: true
+      partnered_non_ben_b:
+        age: 35
+        has_partner: true
+      partnered_non_ben_teen:
+        age: 16
+    benefit_units:
+      single_ben_unit:
+        adults: [single_ben]
+        children: [single_ben_teen]
+      single_non_ben_unit:
+        adults: [single_non_ben]
+        children: [single_non_ben_teen]
+      partnered_non_ben_unit:
+        adults: [partnered_non_ben_a, partnered_non_ben_b]
+        children: [partnered_non_ben_teen]
+  output:
+    accommodation_supplement_weekly_base_rate: [673.846923, 372.55, 673.846923, 372.55, 821.726923, 821.726923, 372.55]
+    accommodation_supplement: [1196, 0, 1196, 0, 3484, 0, 0]
