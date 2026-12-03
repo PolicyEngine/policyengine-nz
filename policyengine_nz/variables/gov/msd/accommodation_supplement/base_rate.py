@@ -140,7 +140,18 @@ class accommodation_supplement_weekly_base_rate(Variable):
         p = parameters(period).gov
         jobseeker = p.msd.jobseeker.payment_rates.rates
         super_rates = p.msd.superannuation.payment_rates.rates
+        status = person("accommodation_supplement_beneficiary_status", period)
         beneficiary = person("accommodation_supplement_is_beneficiary", period)
+        ben_holder = person.simulation.get_holder(
+            "accommodation_supplement_is_beneficiary"
+        )
+        ben_branch = person.simulation.branch_name
+        direct_non_beneficiary = (
+            False if ben_holder.is_derived(period, ben_branch) else ~beneficiary
+        )
+        explicit_non_beneficiary = (
+            status == status.possible_values.NON_BENEFICIARY
+        ) | direct_non_beneficiary
         jobseeker_paid = (person("jobseeker_support", period) > 0) & beneficiary
         super_paid = (person("nz_superannuation", period) > 0) & beneficiary
         partnered = person("accommodation_supplement_is_partnered", period)
@@ -199,9 +210,10 @@ class accommodation_supplement_weekly_base_rate(Variable):
             ),
         )
         # Schedule 4 Part 1 clause 6 changes the applicant's Jobseeker
-        # rate. Regulation 17(2)(d) still counts their partner's paid rate.
+        # rate when an eligible child is counted. Regulation 17(2)(d) still
+        # counts their partner's paid rate.
         partnered_jobseeker = where(
-            sole_parent,
+            sole_parent & has_children,
             sole_parent_rate
             + clause_g * partner_jobseeker_paid
             + super_rates.couple_each * partner_super_paid,
@@ -238,10 +250,15 @@ class accommodation_supplement_weekly_base_rate(Variable):
         ftc = p.ird.working_for_families.family_tax_credit_rates.rates.eldest_child
 
         # An assessed override can supply rates outside the model's coverage.
+        # When a partner is explicitly marked NON_BENEFICIARY (or supplied as
+        # not a beneficiary), their addend is known to be zero rather than unknown.
         partner_on_other_benefit = (
             (partner_value(person, beneficiary.astype(int)) > 0)
             & ~partner_jobseeker_paid
             & ~partner_super_paid
+        )
+        partner_explicit_non_beneficiary = (
+            partner_value(person, explicit_non_beneficiary.astype(int)) > 0
         )
         unknown_benefit = beneficiary & ~(jobseeker_paid | super_paid)
         unknown_partner_rate = (
@@ -249,8 +266,19 @@ class accommodation_supplement_weekly_base_rate(Variable):
             & beneficiary
             & (
                 partner_on_other_benefit
-                | (jobseeker_paid & partner_main & ~partner_jobseeker_paid)
-                | (jobseeker_paid & partner_super & ~partner_main & ~partner_super_paid)
+                | (
+                    jobseeker_paid
+                    & partner_main
+                    & ~partner_jobseeker_paid
+                    & ~partner_explicit_non_beneficiary
+                )
+                | (
+                    jobseeker_paid
+                    & partner_super
+                    & ~partner_main
+                    & ~partner_super_paid
+                    & ~partner_explicit_non_beneficiary
+                )
             )
         )
         assessed = person("accommodation_supplement_assessed_weekly_base_rate", period)

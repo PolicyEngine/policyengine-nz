@@ -646,6 +646,122 @@ def test_cent_and_float64_precision_across_income_pension_and_payable(system):
         "accommodation_supplement", "2027"
     ).tolist() == pytest.approx([7332.0, 1456.0])
 
+    # Explicit $140 gross overrides keep $7,280 in every formula period (including
+    # on a branch), even when calculated gross matches the float32 stored value.
+    for period in ("2019", "2027", "2028"):
+        override_sim = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, value in {
+            "accommodation_supplement_area": [1],
+            "accommodation_supplement_weekly_costs": [300.0],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "accommodation_supplement_assessed_weekly_base_rate": [399.99997],
+            "accommodation_supplement_weekly_before_abatement": [140.0],
+        }.items():
+            override_sim.set_input(variable, period, np.array(value))
+        assert override_sim.calculate("accommodation_supplement", period).tolist() == (
+            pytest.approx([7280.0])
+        )
+        branch = override_sim.get_branch("inherited_override")
+        assert branch.calculate("accommodation_supplement", period).tolist() == (
+            pytest.approx([7280.0])
+        )
+
+
+def test_partnered_sole_parent_and_mixed_beneficiary_couples(system):
+    from policyengine_core.simulations import Simulation
+
+    # Excluded linked child keeps partnered is_sole_parent out of clause 6 for
+    # both non-beneficiaries and paid Jobseeker recipients.
+    def _sole_parent_couple(paid, sole_parent):
+        return Simulation(
+            tax_benefit_system=system,
+            situation={
+                "people": {
+                    "p1": {
+                        "age": {"2027": 30},
+                        "has_partner": {"2027": True},
+                        "is_sole_parent": {"2027": sole_parent},
+                        "receiving_jobseeker_support": {"2027": paid},
+                        "accommodation_supplement_area": {"2027": 2},
+                        "accommodation_supplement_weekly_costs": {"2027": 300},
+                        "accommodation_supplement_cash_assets": {"2027": 2000},
+                        "accommodation_supplement_excluded_children": {"2027": 1},
+                        "accommodation_supplement_assessed_weekly_income": {
+                            "2027": 0 if paid else 1000
+                        },
+                    },
+                    "p2": {
+                        "age": {"2027": 30},
+                        "has_partner": {"2027": True},
+                        "receiving_jobseeker_support": {"2027": paid},
+                    },
+                    "child": {"age": {"2027": 5}},
+                },
+                "benefit_units": {
+                    "unit": {"adults": ["p1", "p2"], "children": ["child"]}
+                },
+            },
+        )
+
+    nb_excluded = _sole_parent_couple(paid=False, sole_parent=True)
+    assert nb_excluded.calculate(
+        "accommodation_supplement_weekly_income_level", "2027"
+    )[0] == pytest.approx(1066.0)
+    assert nb_excluded.calculate(
+        "accommodation_supplement_weekly_income_reduction", "2027"
+    )[0] == pytest.approx(0.0)
+    assert nb_excluded.calculate("accommodation_supplement", "2027")[
+        0
+    ] == pytest.approx(5200.0)
+
+    paid_excluded = _sole_parent_couple(paid=True, sole_parent=True)
+    assert paid_excluded.calculate("accommodation_supplement_weekly_base_rate", "2027")[
+        0
+    ] == pytest.approx(633.94, abs=0.01)
+    assert paid_excluded.calculate("accommodation_supplement", "2027")[
+        0
+    ] == pytest.approx(5200.0)
+
+    # A NON_BENEFICIARY override on one partner gives the automatic paid Jobseeker
+    # partner their clause 1(g)(i) $316.97 rate ($8,060 payable) and gives the
+    # overridden partner the couple non-beneficiary rate ($633.94 / $5,200).
+    mixed_couple = Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                "auto": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 300},
+                    "accommodation_supplement_cash_assets": {"2027": 2000},
+                },
+                "overridden": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "accommodation_supplement_beneficiary_status": {
+                        "2027": "NON_BENEFICIARY"
+                    },
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 300},
+                    "accommodation_supplement_cash_assets": {"2027": 2000},
+                },
+            },
+            "benefit_units": {"unit": {"adults": ["auto", "overridden"]}},
+        },
+    )
+    assert mixed_couple.calculate(
+        "accommodation_supplement_is_beneficiary", "2027"
+    ).tolist() == [True, False]
+    assert mixed_couple.calculate(
+        "accommodation_supplement_weekly_base_rate", "2027"
+    ).tolist() == pytest.approx([316.97, 633.94], abs=0.01)
+    assert mixed_couple.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([8060.0, 5200.0])
+
 
 # The documentation states the rules a caller needs to set the inputs.
 @pytest.mark.parametrize(

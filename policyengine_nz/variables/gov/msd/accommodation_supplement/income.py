@@ -237,12 +237,12 @@ class accommodation_supplement_weekly_income_level(Variable):
         rates = jobseeker.payment_rates.rates
         sole_parent = person("is_sole_parent", period)
         partnered = person("accommodation_supplement_is_partnered", period)
-        clause_6 = partnered & sole_parent
+        has_children = schedule_4_has_children(person, period)
+        clause_6 = partnered & sole_parent & has_children
         youngest_14 = person("jobseeker_youngest_child_14_or_over", period)
         partner_main, partner_super = partner_jobseeker_awards(
             person, period, parameters
         )
-        has_children = schedule_4_has_children(person, period)
         clause_g, clause_h, clause_j = partnered_jobseeker_rates(rates, has_children)
         sole_parent_rate = where(
             youngest_14, rates.single_youngest_child_14_or_over, rates.sole_parent

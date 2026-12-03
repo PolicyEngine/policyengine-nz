@@ -304,9 +304,16 @@ def _weekly_before_abatement_2027(person, period, parameters):
 
 
 def _payable_supplement(person, period, computed_weekly):
+    holder = person.simulation.get_holder(
+        "accommodation_supplement_weekly_before_abatement"
+    )
+    branch = person.simulation.branch_name
     stored_weekly = person("accommodation_supplement_weekly_before_abatement", period)
+    use_calculated = holder.is_derived(period, branch) & (
+        computed_weekly.astype(stored_weekly.dtype) == stored_weekly
+    )
     weekly = where(
-        computed_weekly.astype(stored_weekly.dtype) == stored_weekly,
+        use_calculated,
         computed_weekly,
         calculation_amount(stored_weekly),
     )
