@@ -14,9 +14,11 @@ from policyengine_core.errors import SituationParsingError
 from policyengine_core.experimental import MemoryConfig
 from policyengine_core.reforms import Reform
 from policyengine_core.simulations import Simulation
+from policyengine_core.variables import Variable
 from policyengine_core.warnings import MemoryConfigWarning
 
 from policyengine_nz import NewZealandTaxBenefitSystem
+from policyengine_nz.entities import Person
 
 
 @pytest.fixture(scope="module")
@@ -132,9 +134,9 @@ def test_a_value_kept_on_disk_gives_the_same_tax(system):
 
 
 def test_an_earlier_input_carries_over_to_a_period_before_a_later_one(system):
-    # The model carries an input over to later periods. With wages given for
-    # 2022 and 2030, Core 3.20.0 gave 2027 no wages, since the latest input
-    # came after it. Core 3.38.0 carries over the 2022 wages.
+    # The model carries an input over to later periods. When a situation
+    # supplies wages for 2022 and 2030, Core 3.20.0 gave 2027 no wages, since
+    # the latest input came after it. Core 3.38.0 carries over the 2022 wages.
     wages = {"2022": 50_000, "2030": 80_000}
     situation = _situation({"employment_income": wages})
     simulation = Simulation(tax_benefit_system=system, situation=situation)
@@ -203,25 +205,82 @@ def test_core_refuses_an_unknown_earner_status(system):
 
 MARCH_1 = "year:2026-03-01"
 MARCH_31 = "year:2026-03-31"
+MONTHS_12_FIRST = "month:2026-03-01:12"
+MONTHS_12_MID = "month:2026-03-31:12"
+
+
+class _MonthlyControl(Variable):
+    label = "Monthly control"
+    value_type = float
+    entity = Person
+    definition_period = periods.MONTH
+
+
+class _AddMonthlyControl(Reform):
+    def apply(self):
+        self.add_variable(_MonthlyControl)
 
 
 @pytest.mark.parametrize(
-    "wages",
+    ("wages", "bad_key"),
     [
-        pytest.param({MARCH_31: 50_000}, id="31-march-alone"),
-        pytest.param({MARCH_1: 15_000, MARCH_31: 50_000}, id="both-march-dates"),
+        pytest.param({MARCH_31: 50_000}, MARCH_31, id="31-march-alone"),
+        pytest.param(
+            {MARCH_1: 15_000, MARCH_31: 50_000}, MARCH_31, id="both-march-dates"
+        ),
+        pytest.param({MONTHS_12_MID: 50_000}, MONTHS_12_MID, id="12-month-mid-alone"),
+        pytest.param(
+            {MARCH_1: 15_000, MONTHS_12_MID: 50_000},
+            MONTHS_12_MID,
+            id="both-march-12-month",
+        ),
     ],
 )
-def test_nz_rejects_a_year_from_31_march_in_a_situation(system, wages):
+def test_nz_rejects_a_year_from_31_march_in_a_situation(system, wages, bad_key):
     # Core 3.20.0 read 'year' from the stored branch and period key and
     # raised a ValueError. NZ now names the original input in its error.
     situation = _situation({"employment_income": wages})
     with pytest.raises(
         SituationParsingError,
-        match="Annual input periods must start on the first day of a month",
+        match="Annual and monthly input periods must start on the first day of a month",
     ) as error:
         Simulation(tax_benefit_system=system, situation=situation)
-    assert MARCH_31 in error.value.error["people"]["earner"]["employment_income"]
+    assert bad_key in error.value.error["people"]["earner"]["employment_income"]
+
+
+def test_nz_rejects_a_mid_month_monthly_input_and_allows_controls(system):
+    # Core 3.38.0 drops the day from month:2026-03-31 and overwrites 2026-03.
+    reform = _AddMonthlyControl(system)
+    with pytest.raises(
+        SituationParsingError,
+        match="Annual and monthly input periods must start on the first day of a month",
+    ) as error:
+        Simulation(
+            tax_benefit_system=reform,
+            situation=_situation(
+                {"_MonthlyControl": {"2026-03": 15_000, "month:2026-03-31": 50_000}}
+            ),
+        )
+    assert (
+        "month:2026-03-31" in error.value.error["people"]["earner"]["_MonthlyControl"]
+    )
+
+    aligned = Simulation(
+        tax_benefit_system=system,
+        situation=_situation({"employment_income": {MONTHS_12_FIRST: 15_000}}),
+    )
+    assert aligned.calculate("employment_income", MARCH_1).tolist() == [15_000]
+
+
+@pytest.mark.parametrize("period_key", ["ETERNITY", MARCH_31])
+def test_eternal_situation_inputs_keep_loading(system, period_key):
+    simulation = Simulation(
+        tax_benefit_system=system,
+        situation=_situation({"child_birth_date": {period_key: "2000-01-02"}}),
+    )
+    assert simulation.calculate("child_birth_date", "ETERNITY").tolist() == [
+        "2000-01-02"
+    ]
 
 
 @pytest.fixture

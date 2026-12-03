@@ -60,7 +60,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
             self.apply_reform(reform)
 
     def preprocess_situation(self, situation: dict, default_period=None) -> dict:
-        """Reject annual inputs whose period would lose its day in the builder."""
+        """Reject non-eternal annual or monthly inputs whose period loses its start day."""
         # Core can invoke this hook with a Reform as self.
         situation = TaxBenefitSystem.preprocess_situation(
             self, situation, default_period
@@ -74,7 +74,11 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     continue
                 for name, values in inputs.items():
                     variable = self.variables.get(name)
-                    if variable is None or variable.entity.key != entity.key:
+                    if (
+                        variable is None
+                        or variable.entity.key != entity.key
+                        or variable.definition_period == periods.ETERNITY
+                    ):
                         continue
                     if not isinstance(values, dict):
                         if default_period is None:
@@ -87,10 +91,13 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                             period = periods.period(key)
                         except ValueError:
                             continue
-                        if period.unit == periods.YEAR and period.start.day != 1:
+                        if (
+                            period.unit in (periods.YEAR, periods.MONTH)
+                            and period.start.day != 1
+                        ):
                             raise SituationParsingError(
                                 [entity.plural, entity_id, name, str(key)],
-                                "Annual input periods must start on the first day of a month.",
+                                "Annual and monthly input periods must start on the first day of a month.",
                             )
         return situation
 
