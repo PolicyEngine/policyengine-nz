@@ -209,8 +209,9 @@ class jobseeker_weekly_assessable_income(Variable):
         "month reads the same weekly amount. The formula drops cents before the "
         "income test, as Work and Income's worked example does. The model does not "
         "compute it, and it defaults to 0, so the formula deducts nothing under the "
-        "income tests unless a caller sets it. A missing (NaN) amount gives no "
-        "payment."
+        "income tests unless a caller sets it. A NaN amount, which only a "
+        "calculation can supply since Core refuses NaN in a numeric input, gives "
+        "no payment."
     )
     unit = NZD
     reference = [
@@ -394,7 +395,7 @@ class jobseeker_support(Variable):
             conditions, [rate for _, rate, _ in clauses], default=rates.single_25_plus
         )
         reduction = select(conditions, [test for _, _, test in clauses], default=test_3)
-        # fmax pays nothing where the income is missing (NaN).
+        # fmax pays nothing where the income is NaN.
         grant = where(receiving, np.fmax(0, weekly_rate - reduction), 0)
 
         # Under regulation 191(2), MSD pays a clause 1(j) couple rate half to the
