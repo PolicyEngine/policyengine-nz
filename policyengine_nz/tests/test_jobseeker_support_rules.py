@@ -625,9 +625,8 @@ def test_periods_before_1_april_2022_raise(system, period):
         simulation.calculate("jobseeker_support", period)
 
 
-# Core refuses a year that starts mid-month, so the parameter itself shows the
-# clause 1(d) rate on the last day of a rate year and the first day of the
-# next, and that no rate applies before 1 April 2022.
+# These tests read the clause 1(d) parameter directly to check the rates on
+# 31 March and 1 April and the missing rate before 1 April 2022.
 @pytest.mark.parametrize(
     ("day", "weekly"),
     [("2022-04-01", 315.00), ("2026-03-31", 361.32), ("2026-04-01", 372.55)],
