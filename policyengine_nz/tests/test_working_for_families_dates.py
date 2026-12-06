@@ -285,7 +285,7 @@ SOURCES = {
         (
             "2021-04-01",
             (
-                "Taxation (Annual Rates for 2020-21, Feasibility Expenditure, and Remedial Matters) Act 2021, s 10(1)",
+                "Taxation (COVID-19 Resurgence Support Payments and Other Matters) Act 2021, s 10(1)",
                 ACTS + "2021/1/en/latest/",
             ),
         ),
@@ -298,38 +298,26 @@ SOURCES = {
         ),
         (
             "2022-04-01",
-            (
-                "Taxation (Annual Rates for 2021-22, GST, and Remedial Matters) Act 2022, s 12(1)",
-                ACTS + "2021/52/en/latest/",
-            ),
+            covid_2021("12(1)"),
         ),
         (
             "2023-04-01",
-            (
-                "Income Tax (Minimum Family Tax Credit) Order 2022 (SL 2022/296), cl 5(1)",
-                "https://www.legislation.govt.nz/regulation/public/2022/296/en/latest/",
-            ),
+            order(2022, 296, "5(1)"),
         ),
         (
             "2024-04-01",
             (
-                "Taxation (Annual Rates for 2023-24, Multinational Tax, and Remedial Matters) Act 2024, s 10(1)",
+                "Social Security (Benefits Adjustment) and Income Tax (Minimum Family Tax Credit) Amendment Act 2024, s 10(1)",
                 ACTS + "2024/3/en/latest/",
             ),
         ),
         (
             "2024-07-31",
-            (
-                "Taxation (Budget Measures) Act 2024, s 28",
-                ACTS + "2024/19/en/latest/",
-            ),
+            budget(2024, 28),
         ),
         (
             "2026-04-01",
-            (
-                "Income Tax (Tax Credit) Order 2025 (SL 2025/260), cl 5(1)",
-                "https://www.legislation.govt.nz/regulation/public/2025/260/en/latest/",
-            ),
+            order(2025, 260, "5(1)"),
         ),
     ],
     "minimum_family_tax_credit.full_time_hours.single": [

@@ -258,7 +258,10 @@ class independent_earner_tax_credit(Variable):
         "by whole months). Excludes positive Jobseeker Support, positive NZ "
         "Superannuation, receiving_veterans_pension, and WFF caregivers in "
         "families with positive modelled WFF credits (FTC, IWTC, Best Start, "
-        "or MFTC); assumes NZ residence and no overseas equivalent. Modeled "
+        "or MFTC; for part-year WFF/MFTC receipt, override "
+        "independent_earner_tax_credit_credit_period_months or the 2024-25 "
+        "day inputs); assumes NZ residence and no overseas equivalent. "
+        "Modeled "
         "from period 2023 (the 2022-23 tax year, starting 1 April 2022) "
         "onwards, matching nz_superannuation and jobseeker_support."
     )

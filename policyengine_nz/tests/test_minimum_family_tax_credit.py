@@ -245,17 +245,17 @@ def test_mftc_excludes_parent_from_ietc_even_when_other_wff_zeroed():
 
 
 def test_mftc_rejects_invalid_periods_and_week_bounds():
-    sim_2021 = _sim(
+    sim_2022 = _sim(
         {
             "people": {
-                "p": {"age": {"2021": 32}, "mftc_paye_hours_per_week": {"2021": 20}},
-                "c": {"age": {"2021": 5}},
+                "p": {"age": {"2022": 32}, "mftc_paye_hours_per_week": {"2022": 20}},
+                "c": {"age": {"2022": 5}},
             },
             "families": {"f": {"parents": ["p"], "children": ["c"]}},
         }
     )
-    with pytest.raises(ValueError, match="2021-22 tax year"):
-        sim_2021.calculate("minimum_family_tax_credit", 2021)
+    with pytest.raises(ValueError, match="2022-23 tax year"):
+        sim_2022.calculate("minimum_family_tax_credit", 2022)
 
     sim_bad_weeks = _sim(
         {
@@ -286,3 +286,220 @@ def test_mftc_rejects_invalid_periods_and_week_bounds():
     )
     with pytest.raises(ValueError, match="must be whole numbers"):
         sim_frac.calculate("minimum_family_tax_credit", 2027)
+
+
+def test_mftc_non_overlapping_work_and_care_and_age_18_flag():
+    # Works Apr 1 - Sep 29 (26 weeks), child born Oct 1 -> zero overlapping weeks.
+    sim_no_overlap = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 32},
+                    "employment_income": {"2027": 13_500},
+                    "mftc_paye_hours_per_week": {"2027": 20},
+                },
+                "baby": {"child_birth_date": {"ETERNITY": "2026-10-01"}},
+            },
+            "families": {
+                "f": {
+                    "parents": ["parent"],
+                    "children": ["baby"],
+                    "mftc_work_first_day": {"2027": "2026-04-01"},
+                    "mftc_work_last_day": {"2027": "2026-09-29"},
+                }
+            },
+        }
+    )
+    assert sim_no_overlap.calculate("minimum_family_tax_credit", 2027)[
+        0
+    ] == pytest.approx(0.0, abs=1e-6)
+
+    # 18-year-old with wff_qualifying_18_year_old=False cannot bypass eligibility
+    # via explicit mftc_entitlement_weeks=26 (born May 1 -> only 30 days = 4 weeks).
+    sim_unqual_18 = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 45},
+                    "employment_income": {"2027": 28_000},
+                    "mftc_paye_hours_per_week": {"2027": 20},
+                },
+                "child": {
+                    "child_birth_date": {"ETERNITY": "2008-05-01"},
+                    "wff_qualifying_18_year_old": {"2027": False},
+                },
+            },
+            "families": {
+                "f": {
+                    "parents": ["parent"],
+                    "children": ["child"],
+                    "mftc_entitlement_weeks": {"2027": 26},
+                }
+            },
+        }
+    )
+    assert sim_unqual_18.calculate("minimum_family_tax_credit", 2027)[
+        0
+    ] == pytest.approx(12_412.0 * 4.0 / 52.0, abs=0.01)
+
+
+def test_mftc_work_hours_fallback_requires_wages_and_partnered_requires_30_hours():
+    sim_se = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 32},
+                    "self_employment_income": {"2027": 28_000},
+                    "work_hours_per_week": {"2027": 20},
+                },
+                "child": {"age": {"2027": 10}},
+            },
+            "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+        }
+    )
+    assert sim_se.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+
+    sim_lone_partnered = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 32},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2027": 28_000},
+                    "mftc_paye_hours_per_week": {"2027": 20},
+                },
+                "child": {"age": {"2027": 10}},
+            },
+            "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+        }
+    )
+    assert sim_lone_partnered.calculate("minimum_family_tax_credit", 2027)[
+        0
+    ] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_mftc_part_year_annualisation_attributes_non_wage_income_by_days():
+    sim = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 32},
+                    "employment_income": {"2027": 13_500},
+                    "investment_income": {"2027": 10_000},
+                    "mftc_full_time_weeks": {"2027": 26},
+                },
+                "child": {"age": {"2027": 10}},
+            },
+            "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+        }
+    )
+    # 182/365 of $10,000 investment income attributed to 26 full-time weeks ->
+    # adjusted income = ($13,500 + $4,986.30) * 2 = $36,972.60; tax = $5,378.21;
+    # net = $31,594.40; MFTC = ($36,604 - $31,594.40) * 26/52 = $2,504.80.
+    assert sim.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+        2_504.80, abs=0.05
+    )
+
+
+def test_mftc_2024_25_split_year_weekly_prescribed_amount():
+    # 17 whole weeks on/before 30 July 2024 use $35,204 -> at $35,250 net FSI, pays $0.
+    sim_early = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2025": 32},
+                    "mftc_paye_hours_per_week": {"2025": 20},
+                },
+                "child": {"age": {"2025": 10}},
+            },
+            "families": {
+                "f": {
+                    "parents": ["parent"],
+                    "children": ["child"],
+                    "mftc_work_first_day": {"2025": "2024-04-01"},
+                    "mftc_work_last_day": {"2025": "2024-07-30"},
+                    "mftc_net_family_scheme_income": {"2025": 35_250},
+                }
+            },
+        }
+    )
+    assert sim_early.calculate("minimum_family_tax_credit", 2025)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+
+    # 34 whole weeks from 31 July 2024 to 31 March 2025 use $35,316 -> ($35,316 - $35,250) * 34/52.
+    sim_late = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2025": 32},
+                    "mftc_paye_hours_per_week": {"2025": 20},
+                },
+                "child": {"age": {"2025": 10}},
+            },
+            "families": {
+                "f": {
+                    "parents": ["parent"],
+                    "children": ["child"],
+                    "mftc_work_first_day": {"2025": "2024-07-31"},
+                    "mftc_work_last_day": {"2025": "2025-03-31"},
+                    "mftc_net_family_scheme_income": {"2025": 35_250},
+                }
+            },
+        }
+    )
+    assert sim_late.calculate("minimum_family_tax_credit", 2025)[0] == pytest.approx(
+        (35_316.0 - 35_250.0) * 34.0 / 52.0, abs=0.01
+    )
+
+
+def test_mftc_veterans_payment_bars_couple_and_branch_jobseeker_invalidates():
+    sim_vet = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 34},
+                    "employment_income": {"2027": 17_000},
+                    "mftc_paye_hours_per_week": {"2027": 16},
+                    "wff_veterans_payment": {"2027": True},
+                },
+                "p2": {
+                    "age": {"2027": 33},
+                    "employment_income": {"2027": 14_000},
+                    "mftc_paye_hours_per_week": {"2027": 14},
+                },
+                "child": {"age": {"2027": 8}},
+            },
+            "families": {"f": {"parents": ["p1", "p2"], "children": ["child"]}},
+        }
+    )
+    assert sim_vet.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+
+    parent = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 32},
+                    "employment_income": {"2027": 28_000},
+                    "mftc_paye_hours_per_week": {"2027": 20},
+                },
+                "c": {"age": {"2027": 10}},
+            },
+            "families": {"f": {"parents": ["p"], "children": ["c"]}},
+        }
+    )
+    assert parent.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+        12_412.0, abs=0.01
+    )
+    branch = parent.get_branch("add_js")
+    branch.set_input("jobseeker_support", 2027, np.array([10_000.0, 0.0]))
+    assert branch.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert parent.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+        12_412.0, abs=0.01
+    )
