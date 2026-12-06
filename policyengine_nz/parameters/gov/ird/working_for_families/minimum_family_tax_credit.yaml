@@ -60,6 +60,12 @@ prescribed_amount:
         reference:
           - title: Income Tax (Tax Credit) Order 2025 (SL 2025/260), clause 5(1)
             href: https://www.legislation.govt.nz/regulation/public/2025/0260/latest/whole.html
+    2027-04-01:
+      value: 37411
+      metadata:
+        reference:
+          - title: Income Tax (Minimum Family Tax Credit) Order 2026 (SL 2026/340)
+            href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/340/en/latest/
 
 full_time_hours:
   description: Minimum weekly qualifying PAYE (plus s MA 7(2) deemed) hours required to be a full-time earner under section MA 7(1).

@@ -12,12 +12,16 @@ from policyengine_nz.model_api import (
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
 )
+from policyengine_nz.variables.household.family_income import child_passive_cents
 from policyengine_nz.working_for_families import (
     caregivers,
+    changes,
     child_counts,
     daily_values,
+    entitlement_periods,
     entity_values,
     family_any,
+    first_days,
     iso_dates,
     offsets,
     require_order,
@@ -80,22 +84,28 @@ def _known_work_days(family, period):
     return first, last
 
 
-def _run_week_end_indices(mask_1d):
-    """Return ending day indices (capped at 52 weeks) for whole 7-day weeks in each unbroken run."""
+def _run_week_end_indices(mask_1d, period_starts_1d=None):
+    """Return ending day indices (capped at 52 weeks) for whole 7-day weeks in each unbroken entitlement period."""
     n = len(mask_1d)
     ends = []
     run_start = None
     for i in range(n + 1):
         active = i < n and bool(mask_1d[i])
-        if active and run_start is None:
-            run_start = i
-        elif not active and run_start is not None:
+        new_period = (
+            i < n
+            and period_starts_1d is not None
+            and bool(period_starts_1d[i])
+            and run_start is not None
+        )
+        if (not active or new_period) and run_start is not None:
             run_len = i - run_start
             n_weeks = run_len // 7
             for w in range(n_weeks):
                 if len(ends) < WEEKS_IN_YEAR:
                     ends.append(run_start + (w + 1) * 7 - 1)
-            run_start = None
+            run_start = i if active else None
+        elif active and run_start is None:
+            run_start = i
     return ends
 
 
@@ -103,13 +113,18 @@ def _caregiver_qualifying_hours(person, period):
     """Return each person's weekly qualifying hours under s MA 7 and s ME 2.
 
     When ``mftc_paye_hours_per_week`` is unset (sentinel -1), falls back to
-    ``work_hours_per_week`` only when the person has positive
-    ``employment_income`` so self-employment alone does not satisfy s ME 2.
+    ``work_hours_per_week`` only for pure PAYE employees (positive
+    ``employment_income`` with zero ``self_employment_income`` and zero
+    ``self_employment_activity_losses``), so mixed PAYE/self-employment hours
+    never falsely qualify without explicit ``mftc_paye_hours_per_week``.
     """
     explicit_paye = _flat_float64(person, "mftc_paye_hours_per_week", period)
     work_hours = _flat_float64(person, "work_hours_per_week", period)
-    has_wages = _calc_float64(person, "employment_income", period) > 0
-    fallback_paye = np.where(has_wages, work_hours, 0.0)
+    wages = _calc_float64(person, "employment_income", period)
+    se = _calc_float64(person, "self_employment_income", period)
+    se_losses = _calc_float64(person, "self_employment_activity_losses", period)
+    pure_paye = (wages > 0) & (se == 0) & (se_losses == 0)
+    fallback_paye = np.where(pure_paye, work_hours, 0.0)
     raw_paye = np.where(explicit_paye == -1.0, fallback_paye, explicit_paye)
     excluded = _flat_bool(person, "mftc_excluded_paye_employment", period)
     paye_hours = np.where(excluded, 0.0, np.maximum(raw_paye, 0.0))
@@ -137,23 +152,38 @@ def _family_has_barred_payment(family, period):
 
 
 def _family_care_day_mask(family, period):
-    """Return (n_families, n_days) bool mask of days with qualifying caregiver and dependent child."""
+    """Return (care_mask, care_period_starts) for each family.
+
+    Marks a new statutory entitlement period (s MC 8(1)(c)-(d)) whenever any
+    dependent child enters or leaves care so partial weeks from separate
+    entitlement periods never combine into a payable week.
+    """
     year_start, year_end = tax_year(period)
     n_days = int((year_end - year_start).astype(int))
     day = np.arange(n_days)
     caregiver_first = entity_values(family, "wff_caregiver_first_day", period)
     qualifies = day >= caregiver_first[:, None]
-    dependent = child_counts(
-        family,
-        period,
+    members = family.members
+    care_payment = _flat_bool(members, "wff_care_payment_child", period)
+    dependent = child_counts(family, period, n_days, exclude=care_payment)
+    start = entity_values(members, "wff_child_start_day", period)
+    end = entity_values(members, "wff_child_end_day", period)
+    child_starts = first_days(
+        family.members_entity_id,
+        family.count,
+        start,
+        np.where(care_payment, start, end),
         n_days,
-        exclude=_flat_bool(family.members, "wff_care_payment_child", period),
     )
-    return qualifies & (dependent > 0)
+    care_starts = entitlement_periods(
+        child_starts,
+        changes(dependent, lambda count: count),
+    )
+    return qualifies & (dependent > 0), care_starts
 
 
 def _family_work_day_info(family, period, parameters):
-    """Return (work_day_mask, dated, rel_weeks_derived) for each family."""
+    """Return (date_mask, dated, meets_or_person_override, rel_weeks_derived)."""
     year_start, year_end = tax_year(period)
     n_days = int((year_end - year_start).astype(int))
     day = np.arange(n_days)
@@ -220,13 +250,7 @@ def _family_work_day_info(family, period, parameters):
     rel_weeks = np.where(
         family_has_person_override, person_override_weeks, hours_based_weeks
     )
-
-    work_active = np.where(
-        dated[:, None],
-        date_mask & (meets_hours | family_has_person_override)[:, None],
-        (rel_weeks > 0)[:, None],
-    )
-    return work_active, dated, rel_weeks
+    return date_mask, dated, meets_hours | family_has_person_override, rel_weeks
 
 
 class mftc_paye_hours_per_week(Variable):
@@ -303,10 +327,13 @@ class mftc_work_first_day(Variable):
     documentation = (
         "ISO date such as 2024-07-31, or empty. Set this date, "
         "mftc_work_last_day, or both when the family meets the full-time "
-        "earner hours test for one unbroken part of the tax year. Only whole "
-        "weeks overlapping with dependent-child care days qualify for MFTC, "
-        "and each qualifying week is priced at the prescribed amount in force "
-        "on that week's last day."
+        "earner hours test for one unbroken spell of the tax year. Only whole "
+        "7-day weeks inside each statutory entitlement period overlapping with "
+        "dependent-child care days qualify for MFTC, and each qualifying week "
+        "is priced at the prescribed amount in force on that week's last day "
+        "(separated qualifying spells across a mid-year rate change are not "
+        "modelled separately; when an explicit week count is smaller than the "
+        "dated span, the earliest qualifying weeks in the span are priced)."
     )
     reference = (ACT + "DLM1518419.html", PART_M_ME + "#DLM1518571")
 
@@ -327,13 +354,15 @@ class mftc_full_time_weeks_income(Variable):
     default_value = -1.0
     label = "Family scheme income attributable to full-time weeks"
     documentation = (
-        "Person's family scheme income attributable to their full-time weeks "
-        "in the relationship period, excluding section MB 1(2) and (3) "
-        "amounts (s ME 3(3)(a)(i)). Sentinel -1 attributes employment_income "
-        "to the full-time weeks and spreads annual non-wage family scheme "
-        "income (self-employment, investment, and nz_superannuation) evenly "
-        "across the tax year under s MB 1(1)(c) (7 * weeks / days in the year "
-        "for part-year claims, 100% for 52 full-time weeks)."
+        "Person's wage/employment family scheme income attributable to their "
+        "full-time weeks in the relationship period, excluding section MB "
+        "1(2) and (3) amounts (s ME 3(3)(a)(i)). Sentinel -1 attributes "
+        "annual employment_income proportionally (weeks / 52). Annual "
+        "non-wage family scheme income (self-employment, investment, "
+        "nz_superannuation, and principal-caregiver s MB 11 child passive "
+        "income excess) is spread evenly across the tax year under s MB "
+        "1(1)(c) (7 * weeks / days in the year for part-year claims, 100% "
+        "for 52 full-time weeks)."
     )
     reference = (PART_M_ME + "#DLM1518575",)
     unit = NZD
@@ -401,7 +430,7 @@ class mftc_relationship_full_time_weeks(Variable):
 
     def formula(family, period, parameters):
         _check_modeled_period(period)
-        _, _, rel_weeks = _family_work_day_info(family, period, parameters)
+        _, _, _, rel_weeks = _family_work_day_info(family, period, parameters)
         return rel_weeks
 
 
@@ -427,19 +456,24 @@ class mftc_entitlement_weeks(Variable):
 
     def formula(family, period, parameters):
         _check_modeled_period(period)
-        work_mask, _, derived_rel = _family_work_day_info(family, period, parameters)
+        date_mask, dated, work_qualified, derived_rel = _family_work_day_info(
+            family, period, parameters
+        )
         raw_rel = _flat_float64(family, "mftc_relationship_full_time_weeks", period)
-        rel_weeks = np.where(raw_rel == -1.0, derived_rel, raw_rel)
+        has_rel_override = raw_rel != -1.0
+        rel_weeks = np.where(has_rel_override, raw_rel, derived_rel)
         _validate_weeks(rel_weeks, "mftc_relationship_full_time_weeks")
-        care_mask = _family_care_day_mask(family, period)
-        overlap_mask = care_mask & (work_mask | (rel_weeks > 0)[:, None])
-        # When work dates are provided, require overlap with work_mask strictly.
-        first, last = _known_work_days(family, period)
-        dated = ~np.isnat(first) | ~np.isnat(last)
-        effective_mask = np.where(dated[:, None], care_mask & work_mask, overlap_mask)
+        care_mask, care_starts = _family_care_day_mask(family, period)
+        work_active = np.where(
+            dated[:, None],
+            date_mask
+            & (work_qualified | (has_rel_override & (rel_weeks > 0)))[:, None],
+            (rel_weeks > 0)[:, None],
+        )
+        effective_mask = care_mask & work_active
         overlap_weeks = np.array(
             [
-                len(_run_week_end_indices(effective_mask[i]))
+                len(_run_week_end_indices(effective_mask[i], care_starts[i]))
                 for i in range(family.count)
             ],
             dtype=np.float64,
@@ -455,16 +489,16 @@ class mftc_net_family_scheme_income(Variable):
     documentation = (
         "Annual net family scheme income under sections ME 1(3)(b) and ME 3 "
         "for one relationship period covering the tax year. For each "
-        "caregiver, attributes wages to full-time weeks and spreads annual "
-        "non-wage family scheme income (self-employment, investment, and "
-        "nz_superannuation) evenly over the tax year under s MB 1(1)(c), "
-        "annualises the combined full-time-week income by 52 / full-time "
-        "weeks (s ME 3(3)(a)(i)), subtracts Schedule 1 income tax on that "
-        "adjusted income (s ME 3(3)(c)(i)), adds s MB 1(2) amounts received, "
-        "and subtracts s MB 1(3) amounts paid, then sums across caregivers "
-        "(child passive income over the s MB 11 exemption is not added "
-        "automatically; supply mftc_full_time_weeks_income or "
-        "mftc_net_family_scheme_income directly if applicable)."
+        "caregiver, attributes wages to full-time weeks (proportionally from "
+        "annual employment_income unless mftc_full_time_weeks_income is set) "
+        "and spreads annual non-wage family scheme income (self-employment, "
+        "investment, nz_superannuation, and the family's s MB 11 dependent "
+        "child passive income excess allocated to the first qualifying "
+        "caregiver) evenly over the tax year under s MB 1(1)(c), annualises "
+        "the combined full-time-week income by 52 / full-time weeks "
+        "(s ME 3(3)(a)(i)), subtracts Schedule 1 income tax on that adjusted "
+        "income (s ME 3(3)(c)(i)), adds s MB 1(2) amounts received, and "
+        "subtracts s MB 1(3) amounts paid, then sums across caregivers."
     )
     reference = (PART_M_ME + "#DLM1518571", PART_M_ME + "#DLM1518575")
     unit = NZD
@@ -474,7 +508,7 @@ class mftc_net_family_scheme_income(Variable):
         year_start, year_end = tax_year(period)
         n_days = float(int((year_end - year_start).astype(int)))
 
-        _, _, derived_rel = _family_work_day_info(family, period, parameters)
+        _, _, _, derived_rel = _family_work_day_info(family, period, parameters)
         raw_rel = _flat_float64(family, "mftc_relationship_full_time_weeks", period)
         rel_weeks = np.where(raw_rel == -1.0, derived_rel, raw_rel)
         _validate_weeks(rel_weeks, "mftc_relationship_full_time_weeks")
@@ -487,16 +521,35 @@ class mftc_net_family_scheme_income(Variable):
         fsi = _calc_float64(members, "family_scheme_income", period)
         wages = _calc_float64(members, "employment_income", period)
         nzs = _calc_float64(members, "nz_superannuation", period)
-        annual_non_wage = (fsi - wages) + nzs
-        # Under s MB 1(1)(c), annual non-wage income is spread evenly across
-        # the tax year (7 * weeks / n_days for part-year, 100% for 52 weeks).
+
+        child_passive_family = (
+            np.asarray(
+                child_passive_cents(family, period, parameters, care_payment=False),
+                dtype=np.float64,
+            )
+            / 100.0
+        )
+        child_passive_person = np.zeros(members.count, dtype=np.float64)
+        assigned = np.zeros(family.count, dtype=bool)
+        for idx in range(members.count):
+            if is_caregiver[idx]:
+                fid = int(family.members_entity_id[idx])
+                if not assigned[fid]:
+                    child_passive_person[idx] = child_passive_family[fid]
+                    assigned[fid] = True
+
+        annual_non_wage = (fsi - wages) + nzs + child_passive_person
         non_wage_share = np.where(
             person_weeks >= float(WEEKS_IN_YEAR),
             1.0,
             (7.0 * person_weeks) / n_days,
         )
-        default_ft_income = wages + annual_non_wage * non_wage_share
-        ft_income = np.where(raw_ft_income == -1.0, default_ft_income, raw_ft_income)
+        ft_wages = np.where(
+            raw_ft_income == -1.0,
+            wages * (person_weeks / float(WEEKS_IN_YEAR)),
+            raw_ft_income,
+        )
+        ft_income = ft_wages + annual_non_wage * non_wage_share
 
         with np.errstate(divide="ignore", invalid="ignore"):
             adjusted_income = np.where(
@@ -576,19 +629,22 @@ class minimum_family_tax_credit(Variable):
     def formula(family, period, parameters):
         _check_modeled_period(period)
 
-        work_mask, dated, derived_rel = _family_work_day_info(
+        date_mask, dated, work_qualified, derived_rel = _family_work_day_info(
             family, period, parameters
         )
         raw_rel = _flat_float64(family, "mftc_relationship_full_time_weeks", period)
-        rel_weeks = np.where(raw_rel == -1.0, derived_rel, raw_rel)
+        has_rel_override = raw_rel != -1.0
+        rel_weeks = np.where(has_rel_override, raw_rel, derived_rel)
         _validate_weeks(rel_weeks, "mftc_relationship_full_time_weeks")
 
-        care_mask = _family_care_day_mask(family, period)
-        effective_mask = np.where(
+        care_mask, care_starts = _family_care_day_mask(family, period)
+        work_active = np.where(
             dated[:, None],
-            care_mask & work_mask,
-            care_mask & (rel_weeks > 0)[:, None],
+            date_mask
+            & (work_qualified | (has_rel_override & (rel_weeks > 0)))[:, None],
+            (rel_weeks > 0)[:, None],
         )
+        effective_mask = care_mask & work_active
 
         raw_ent = _flat_float64(family, "mftc_entitlement_weeks", period)
         has_ent_override = raw_ent != -1.0
@@ -610,7 +666,7 @@ class minimum_family_tax_credit(Variable):
         for i in range(family.count):
             if barred[i] or rel_weeks[i] <= 0 or not np.isfinite(net_fsi[i]):
                 continue
-            week_ends = _run_week_end_indices(effective_mask[i])
+            week_ends = _run_week_end_indices(effective_mask[i], care_starts[i])
             max_weeks = min(len(week_ends), int(rel_weeks[i]))
             if has_ent_override[i]:
                 n_weeks = min(int(raw_ent[i]), max_weeks)

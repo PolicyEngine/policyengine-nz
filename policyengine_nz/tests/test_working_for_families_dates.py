@@ -319,6 +319,13 @@ SOURCES = {
             "2026-04-01",
             order(2025, 260, "5(1)"),
         ),
+        (
+            "2027-04-01",
+            (
+                "Income Tax (Minimum Family Tax Credit) Order 2026 (SL 2026/340)",
+                "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/340/en/latest/",
+            ),
+        ),
     ],
     "minimum_family_tax_credit.full_time_hours.single": [
         (
@@ -376,7 +383,7 @@ def test_every_parameter_is_checked():
         if hasattr(leaf, "values_list")
     }
     assert leaves == set(SOURCES)
-    assert sum(len(rows) for rows in SOURCES.values()) == 41
+    assert sum(len(rows) for rows in SOURCES.values()) == 42
 
 
 def test_the_best_start_cohort_description_names_the_due_date():
