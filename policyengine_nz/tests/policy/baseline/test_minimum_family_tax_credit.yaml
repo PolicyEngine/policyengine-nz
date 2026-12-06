@@ -1,0 +1,265 @@
+- name: MFTC sole parent 20 PAYE hours 52 weeks $28,000 wages (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 32
+        employment_income: 28000
+        mftc_paye_hours_per_week: 20
+      child:
+        age: 10
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    mftc_net_family_scheme_income: 24192
+    minimum_family_tax_credit: 12412
+
+- name: MFTC couple 16 and 14 PAYE hours 52 weeks $17,000 and $14,000 (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      p1:
+        age: 34
+        employment_income: 17000
+        mftc_paye_hours_per_week: 16
+      p2:
+        age: 33
+        employment_income: 14000
+        mftc_paye_hours_per_week: 14
+      child:
+        age: 8
+    families:
+      family:
+        parents: [p1, p2]
+        children: [child]
+  output:
+    mftc_net_family_scheme_income: 27647
+    minimum_family_tax_credit: 8957
+
+- name: MFTC couple 15 and 14 PAYE hours below 30-hour threshold (2026-27)
+  period: 2027
+  input:
+    people:
+      p1:
+        age: 34
+        employment_income: 17000
+        mftc_paye_hours_per_week: 15
+      p2:
+        age: 33
+        employment_income: 14000
+        mftc_paye_hours_per_week: 14
+      child:
+        age: 8
+    families:
+      family:
+        parents: [p1, p2]
+        children: [child]
+  output:
+    minimum_family_tax_credit: 0
+
+- name: MFTC part-year 26 full-time weeks with s MB 1(2) and (3) amounts (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 30
+        mftc_full_time_weeks: 26
+        mftc_full_time_weeks_income: 13500
+        mftc_mb1_amount_received: 1000
+        mftc_mb1_amount_paid: 200
+      child:
+        age: 6
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    mftc_net_family_scheme_income: 24167
+    minimum_family_tax_credit: 6218.50
+
+- name: MFTC boundary net family scheme income $36,603 gives $1 (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 30
+        mftc_paye_hours_per_week: 20
+      child:
+        age: 6
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        mftc_net_family_scheme_income: 36603
+  output:
+    minimum_family_tax_credit: 1
+
+- name: MFTC boundary net family scheme income $36,604 gives $0 (2026-27)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 30
+        mftc_paye_hours_per_week: 20
+      child:
+        age: 6
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        mftc_net_family_scheme_income: 36604
+  output:
+    minimum_family_tax_credit: 0
+
+- name: MFTC boundary net family scheme income $36,605 floors at $0 (2026-27)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 30
+        mftc_paye_hours_per_week: 20
+      child:
+        age: 6
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        mftc_net_family_scheme_income: 36605
+  output:
+    minimum_family_tax_credit: 0
+
+- name: MFTC sole parent 52 full-time weeks but child care only 26 entitlement weeks (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 32
+        employment_income: 28000
+        mftc_paye_hours_per_week: 20
+      child:
+        age: 10
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        mftc_entitlement_weeks: 26
+  output:
+    mftc_net_family_scheme_income: 24192
+    minimum_family_tax_credit: 6206
+
+- name: MFTC sole parent 19 PAYE hours below 20-hour threshold (2026-27)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 32
+        employment_income: 28000
+        mftc_paye_hours_per_week: 19
+      child:
+        age: 10
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    minimum_family_tax_credit: 0
+
+- name: MFTC barred by main benefit receipt under s MC 6(b)(i) (2026-27)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 32
+        employment_income: 28000
+        mftc_paye_hours_per_week: 20
+        mftc_excluded_payment: true
+      child:
+        age: 10
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    minimum_family_tax_credit: 0
+
+- name: MFTC excluded close-company major shareholder employment under s ME 2(1)(c) (2026-27)
+  period: 2027
+  input:
+    people:
+      parent:
+        age: 32
+        employment_income: 28000
+        mftc_paye_hours_per_week: 20
+        mftc_excluded_paye_employment: true
+      child:
+        age: 10
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+  output:
+    minimum_family_tax_credit: 0
+
+- name: MFTC parental leave deemed hours give 52 full-time weeks under s MA 7(2)(c) (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 32
+        mftc_deemed_hours_per_week: 20
+      child:
+        age: 1
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        mftc_net_family_scheme_income: 24192
+  output:
+    minimum_family_tax_credit: 12412
+
+- name: MFTC sole parent receiving NZ Super is not barred under s MC 6(b) (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 66
+        receiving_nz_super: true
+        mftc_paye_hours_per_week: 20
+      child:
+        age: 12
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        mftc_net_family_scheme_income: 30000
+  output:
+    minimum_family_tax_credit: 6604
+
+- name: MFTC 18-year-old qualifying dependant with Commissioner-determined 26 weeks (2026-27)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 45
+        employment_income: 28000
+        mftc_paye_hours_per_week: 20
+      child:
+        child_birth_date: "2008-05-01"
+        wff_qualifying_18_year_old: true
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+        mftc_entitlement_weeks: 26
+  output:
+    minimum_family_tax_credit: 6206
