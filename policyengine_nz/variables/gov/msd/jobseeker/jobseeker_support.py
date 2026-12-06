@@ -226,6 +226,99 @@ class jobseeker_weekly_assessable_income(Variable):
     ]
 
 
+class jobseeker_partner_ineligible(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Partner is in a Schedule 4 Part 1 clause 3 period of non-entitlement"
+    documentation = (
+        "Whether the beneficiary's partner is in a period of non-entitlement "
+        "or ineligibility under sections 225 to 229 (voluntary unemployment "
+        "or misconduct), sections 234 to 238 (sanctions), or because of a "
+        "strike under clause 3(c) and section 26(b). Checked before clause "
+        "1(j) so couples do not take both clause 3 and the sections 245-247 "
+        "split; ignored if the partner has their own benefit or NZ Super."
+    )
+    reference = [
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6783160/",
+    ]
+
+
+class jobseeker_partner_ineligible_weeks(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    default_value = float(WEEKS_IN_YEAR)
+    label = "Weeks in the year the partner is ineligible under clause 3"
+    documentation = (
+        "Number of weeks (0 to 52) in the period during which the partner's "
+        "Schedule 4 Part 1 clause 3 non-entitlement period applies (for "
+        "example, 13 weeks for a section 225 voluntary-unemployment bar "
+        "under section 227(1)(c), or 52 weeks for a full-year strike). "
+        "Clause 3 applies for these weeks (paid wholly to the beneficiary "
+        "under Income Test 4), and the ordinary clause 1 rate applies for "
+        "the remaining weeks of the year. Defaults to 52 when "
+        "jobseeker_partner_ineligible is true."
+    )
+    reference = [
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6783597/",
+    ]
+
+
+class jobseeker_housekeeper_increase_weekly(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Assessed weekly housekeeper increase (before clause 2 cap)"
+    documentation = (
+        "Weekly housekeeper increase assessed by MSD for the beneficiary "
+        "under Schedule 4 Part 1 clause 2. The Act and Regulations name no "
+        "qualifying cases for a new increase; Schedule 1 clauses 4 and "
+        "5(5)-(6) save increases already in place under the Social Security "
+        "Act 1964 at the 26 November 2018 changeover (at most $179.44 a week "
+        "at changeover), and clause 2 may be repealed if the Regulatory "
+        "Systems (Social Security) Amendment Bill (No 2) passes."
+    )
+    reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
+    unit = NZD
+
+
+class jobseeker_weekly_housekeeper_increase(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Capped weekly housekeeper increase (clause 2)"
+    documentation = (
+        "Weekly housekeeper increase capped at the Schedule 4 Part 1 clause 2 "
+        "maximum (floored at zero). Open statutory point: the Act does not "
+        "settle whether Income Test 1, 3 or 4 reduces a clause 2 increase; "
+        "the model adds this capped increase to the beneficiary's applicable "
+        "weekly rate before applying the income test."
+    )
+    reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
+    unit = NZD
+
+    def formula_2022_04_01(person, period, parameters):
+        age = entity_values(person, "age", period)
+        receiving = np.asarray(
+            entity_values(person, "receiving_jobseeker_support", period), dtype=bool
+        ) & (age >= MINIMUM_AGE)
+        raw = np.asarray(
+            entity_values(person, "jobseeker_housekeeper_increase_weekly", period),
+            dtype=np.float64,
+        )
+        max_increase = float(
+            parameters(
+                period
+            ).gov.msd.jobseeker.payment_rates.supplements.housekeeper_increase_maximum
+        )
+        with np.errstate(invalid="ignore"):
+            capped = np.minimum(np.fmax(0.0, raw), max_increase)
+        return where(receiving, capped, 0.0)
+
+
 class jobseeker_support(Variable):
     value_type = float
     entity = Person
@@ -368,10 +461,54 @@ class jobseeker_support(Variable):
         raw_income = np.asarray(unit("jobseeker_weekly_assessable_income", period))
         if raw_income.shape == (person.count, 1):
             raw_income = raw_income[:, 0]
-        income = np.floor(raw_income)
+        with np.errstate(invalid="ignore"):
+            income = np.floor(raw_income)
         test_1 = tests.income_test_1.calc(income)
         test_3 = tests.income_test_3.calc(income)
         test_4 = tests.income_test_4.calc(income)
+
+        housekeeper = np.asarray(
+            entity_values(person, "jobseeker_weekly_housekeeper_increase", period),
+            dtype=np.float64,
+        )
+
+        # Schedule 4 Part 1 clause 3: partner in a period of non-entitlement
+        # (ss 225-229, ss 234-238, or strike under cl 3(c) / s 26(b)). Runs
+        # before clause 1(j) only when the partner has no own benefit/super,
+        # chooses cl 3(ii) on the claimant's own dependent children, applies
+        # Income Test 4, and pays wholly to the beneficiary for those weeks.
+        partner_ineligible = np.asarray(
+            entity_values(person, "jobseeker_partner_ineligible", period), dtype=bool
+        )
+        cl3_active = partnered & partner_ineligible & ~own_benefit_couple
+        raw_cl3_weeks = np.asarray(
+            entity_values(person, "jobseeker_partner_ineligible_weeks", period),
+            dtype=np.float64,
+        )
+        with np.errstate(invalid="ignore"):
+            invalid_weeks = cl3_active & (
+                ~np.isfinite(raw_cl3_weeks)
+                | (raw_cl3_weeks < 0.0)
+                | (raw_cl3_weeks > float(WEEKS_IN_YEAR))
+            )
+        if np.any(invalid_weeks):
+            raise ValueError(
+                "jobseeker_partner_ineligible_weeks must be a finite number "
+                f"between 0 and {WEEKS_IN_YEAR}."
+            )
+        cl3_weeks = np.where(cl3_active, raw_cl3_weeks, 0.0)
+        other_weeks = float(WEEKS_IN_YEAR) - cl3_weeks
+        cl3_rate = where(
+            own_child,
+            rates.partner_ineligible_with_children,
+            rates.partner_ineligible,
+        )
+        cl3_weekly_grant = where(
+            receiving & cl3_active,
+            np.fmax(0, cl3_rate + housekeeper - test_4),
+            0,
+        )
+
         clauses = [
             # 1(g) and 1(h)
             (
@@ -441,12 +578,14 @@ class jobseeker_support(Variable):
         )
         reduction = select(conditions, [test for _, _, test in clauses], default=test_3)
         # fmax pays nothing where the income is NaN.
-        grant = where(receiving, np.fmax(0, weekly_rate - reduction), 0)
+        grant = where(receiving, np.fmax(0, weekly_rate + housekeeper - reduction), 0)
 
         # Under regulation 191(2), MSD pays a clause 1(j) couple rate half to the
-        # beneficiary and half to the partner. The model pays a clause 1(g) or 1(h)
-        # rate wholly to its recipient.
-        partner_share = where(partnered & ~own_benefit_couple, grant / 2, 0)
-        from_partner = where(with_partner, partner_sum(partner_share), 0)
-        weekly_payment = grant - partner_share + from_partner
-        return weekly_payment * WEEKS_IN_YEAR
+        # beneficiary and half to the partner. The model pays a clause 1(g), 1(h),
+        # or clause 3 rate wholly to its recipient.
+        partner_share_annual = where(
+            partnered & ~own_benefit_couple, (grant / 2) * other_weeks, 0
+        )
+        from_partner_annual = where(with_partner, partner_sum(partner_share_annual), 0)
+        cl1_annual = grant * other_weeks - partner_share_annual + from_partner_annual
+        return cl3_weekly_grant * cl3_weeks + cl1_annual

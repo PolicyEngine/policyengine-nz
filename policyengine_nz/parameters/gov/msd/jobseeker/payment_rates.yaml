@@ -186,3 +186,46 @@ rates:
       2024-04-01: {value: 317.55, metadata: {reference: [*order_2024]}}
       2025-04-01: {value: 324.61, metadata: {reference: [*order_2025]}}
       2026-04-01: {value: 334.70, metadata: {reference: [*order_2026]}}
+  partner_ineligible:
+    description: Weekly rate, before Income Test 4, for a partnered beneficiary with no dependent children during a period of partner non-entitlement under sections 225 to 229, 234 to 238, or because of a strike (clause 3(i))
+    metadata:
+      unit: currency-NZD
+      label: Partner ineligible weekly rate (no dependent children)
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 3(i)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 268.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 287.35, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 300.73, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 307.42, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 316.97, metadata: {reference: [*order_2026]}}
+  partner_ineligible_with_children:
+    description: Weekly rate, before Income Test 4, for a partnered beneficiary with one or more dependent children of their own during a period of partner non-entitlement under sections 225 to 229, 234 to 238, or because of a strike (clause 3(ii))
+    metadata:
+      unit: currency-NZD
+      label: Partner ineligible weekly rate (with dependent children)
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 3(ii)
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 283.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 303.43, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 317.55, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 324.61, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 334.70, metadata: {reference: [*order_2026]}}
+supplements:
+  housekeeper_increase_maximum:
+    description: Maximum weekly increase in respect of a housekeeper (Schedule 4 Part 1 clause 2). The Act and Regulations name no qualifying cases for a new increase; Schedule 1 clauses 4 and 5(5)-(6) save increases in place under the Social Security Act 1964 at 26 November 2018 (up to $179.44 a week at changeover). May be repealed if the Regulatory Systems (Social Security) Amendment Bill (No 2) passes
+    metadata:
+      unit: currency-NZD
+      label: Maximum housekeeper increase weekly rate
+      reference:
+        - title: Social Security Act 2018, Schedule 4 Part 1 clause 2
+          href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/
+    values:
+      2022-04-01: {value: 268.00, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 287.35, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 300.73, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 307.42, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 316.97, metadata: {reference: [*order_2026]}}
