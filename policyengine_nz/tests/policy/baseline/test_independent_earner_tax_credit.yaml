@@ -1,0 +1,138 @@
+- name: IETC below $24,000 minimum income (2025-26)
+  period: 2026
+  input:
+    employment_income: 23999.99
+  output:
+    independent_earner_tax_credit: 0
+
+- name: IETC at $24,000 minimum income (2025-26)
+  period: 2026
+  input:
+    employment_income: 24000
+  output:
+    independent_earner_tax_credit: 520
+
+- name: IETC just below first complete dollar of abatement at $66,000.99 (2025-26)
+  period: 2026
+  input:
+    employment_income: 66000.99
+  output:
+    independent_earner_tax_credit: 520
+
+- name: IETC at first complete dollar of abatement $66,001.01 (2025-26)
+  period: 2026
+  absolute_error_margin: 0.01
+  input:
+    employment_income: 66001.01
+  output:
+    independent_earner_tax_credit: 519.87
+
+- name: IETC at $69,999 (2025-26)
+  period: 2026
+  absolute_error_margin: 0.01
+  input:
+    employment_income: 69999
+  output:
+    independent_earner_tax_credit: 0.13
+
+- name: IETC fully abated at $70,000 (2025-26)
+  period: 2026
+  input:
+    employment_income: 70000
+  output:
+    independent_earner_tax_credit: 0
+
+- name: IETC full year in 2026-27 (period 2027)
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    employment_income: 66001.01
+  output:
+    independent_earner_tax_credit: 519.87
+
+- name: IETC part-year 6 months at $30,000 (2025-26)
+  period: 2026
+  input:
+    employment_income: 30000
+    independent_earner_tax_credit_credit_period_months: 6
+  output:
+    independent_earner_tax_credit: 260
+
+- name: IETC part-year 6 months at $67,000 (2025-26)
+  period: 2026
+  input:
+    employment_income: 67000
+    independent_earner_tax_credit_credit_period_months: 6
+  output:
+    independent_earner_tax_credit: 195
+
+- name: IETC excluded by NZ Superannuation by default (2025-26)
+  period: 2026
+  input:
+    age: 66
+    employment_income: 30000
+    receiving_nz_super: true
+  output:
+    independent_earner_tax_credit: 0
+
+- name: IETC part-year override with Jobseeker Support flag (2025-26)
+  period: 2026
+  input:
+    age: 30
+    employment_income: 30000
+    receiving_jobseeker_support: true
+    independent_earner_tax_credit_credit_period_months: 6
+  output:
+    independent_earner_tax_credit: 260
+
+- name: IETC net income includes NZ Superannuation under #33 (2026-27)
+  period: 2027
+  input:
+    age: 66
+    employment_income: 55000
+    nz_superannuation: 16831.62
+    receiving_nz_super: true
+    independent_earner_tax_credit_credit_period_months: 6
+  output:
+    independent_earner_tax_credit: 0
+
+- name: Income tax after credits subtracts IETC at $30,000 (2025-26)
+  period: 2026
+  absolute_error_margin: 0.01
+  input:
+    employment_income: 30000
+  output:
+    income_tax: 4158
+    independent_earner_tax_credit: 520
+    income_tax_after_credits: 3638
+
+- name: IETC 2024-25 split year at $45,000 (ss LC 14 and LC 15)
+  period: 2025
+  absolute_error_margin: 0.01
+  input:
+    employment_income: 45000
+  output:
+    independent_earner_tax_credit: 476.90
+
+- name: IETC 2024-25 split year at $50,000 floors LC 14 part at zero
+  period: 2025
+  absolute_error_margin: 0.01
+  input:
+    employment_income: 50000
+  output:
+    independent_earner_tax_credit: 347.62
+
+- name: IETC 2023-24 uses $44,000 threshold
+  period: 2024
+  absolute_error_margin: 0.01
+  input:
+    employment_income: 44001.99
+  output:
+    independent_earner_tax_credit: 519.87
+
+- name: IETC 2023-24 fully abated at $48,000
+  period: 2024
+  input:
+    employment_income: 48000
+  output:
+    independent_earner_tax_credit: 0
