@@ -3,6 +3,7 @@
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
+from policyengine_nz.working_for_families import entity_values
 
 # The youngest age in section 25(4). No formula tests entitlement, but a grant to
 # a person below this age, such as one whose age is unset and reads as 0, pays
@@ -254,7 +255,9 @@ class jobseeker_support(Variable):
 
     def formula(person, period, parameters):
         # Check eligibility
-        receiving_jobseeker = person("receiving_jobseeker_support", period)
+        receiving_jobseeker = np.asarray(
+            entity_values(person, "receiving_jobseeker_support", period), dtype=bool
+        )
         age = person("age", period)
         has_partner = person("has_partner", period)
         is_sole_parent = person("is_sole_parent", period)
@@ -286,7 +289,9 @@ class jobseeker_support(Variable):
 
     def formula_2022_04_01(person, period, parameters):
         age = person("age", period)
-        receiving = person("receiving_jobseeker_support", period) & (age >= MINIMUM_AGE)
+        receiving = np.asarray(
+            entity_values(person, "receiving_jobseeker_support", period), dtype=bool
+        ) & (age >= MINIMUM_AGE)
         sole_parent = person("is_sole_parent", period)
         partnered = person("has_partner", period) & ~sole_parent
 
@@ -315,7 +320,9 @@ class jobseeker_support(Variable):
         # A partner's own grant is a fact about the award, whatever the amount.
         msd = parameters(period).gov.msd
         super_age = msd.superannuation.payment_rates.eligibility.age_threshold
-        receiving_super = person("receiving_nz_super", period) & (age >= super_age)
+        receiving_super = np.asarray(
+            entity_values(person, "receiving_nz_super", period), dtype=bool
+        ) & (age >= super_age)
         linked_benefit = with_partner & (partner_sum(receiving) > 0)
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a

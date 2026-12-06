@@ -2,6 +2,8 @@
 
 from datetime import date
 
+from policyengine_core.data_storage.store_history import next_sequence_number
+
 from policyengine_nz.model_api import (
     MONTHS_IN_YEAR,
     NZD,
@@ -11,6 +13,9 @@ from policyengine_nz.model_api import (
     Variable,
     np,
     where,
+)
+from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
+    sum_currency_float64,
 )
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
@@ -82,6 +87,13 @@ def _wff_parent_exclusion(person, period):
     return is_parent & (family_wff > 0)
 
 
+def _record_dependency(person, variable_name: str, period) -> None:
+    """Record a Core store-history dependency when a pre-April-2022 formula cannot run."""
+    history = getattr(person.simulation, "_store_history", None)
+    if history is not None:
+        history.record_store(variable_name, period, next_sequence_number())
+
+
 def _benefit_exclusion(person, period):
     """Return True for anyone receiving Jobseeker Support, NZ Super, or veteran's pension.
 
@@ -92,21 +104,26 @@ def _benefit_exclusion(person, period):
       grant ($0 payable) does not exclude the person, plus the
       ``receiving_veterans_pension`` flag.
     - For period 2022 (before benefit rates begin on 1 April 2022), checks
-      the grant flags, any explicitly supplied positive ``jobseeker_support``
-      or ``nz_superannuation`` payment, and ``receiving_veterans_pension``.
+      both the grant flags and any explicitly supplied positive
+      ``jobseeker_support`` or ``nz_superannuation`` payment per person (so
+      an explicit payment for one person never suppresses another person's
+      flag), plus ``receiving_veterans_pension``, while recording store-history
+      dependencies so branch overrides invalidate cached 2022 results.
     """
     veterans = _flat_bool(person, "receiving_veterans_pension", period)
     if period.start.date < BENEFIT_RATES_START:
-        js_received = (
-            _flat_float64(person, "jobseeker_support", period) > 0
-            if has_explicit_input(person, "jobseeker_support", period)
-            else _flat_bool(person, "receiving_jobseeker_support", period)
-        )
-        nzs_received = (
-            _flat_float64(person, "nz_superannuation", period) > 0
-            if has_explicit_input(person, "nz_superannuation", period)
-            else _flat_bool(person, "receiving_nz_super", period)
-        )
+        _record_dependency(person, "jobseeker_support", period)
+        _record_dependency(person, "nz_superannuation", period)
+        js_received = _flat_bool(person, "receiving_jobseeker_support", period)
+        if has_explicit_input(person, "jobseeker_support", period):
+            js_received = js_received | (
+                _flat_float64(person, "jobseeker_support", period) > 0
+            )
+        nzs_received = _flat_bool(person, "receiving_nz_super", period)
+        if has_explicit_input(person, "nz_superannuation", period):
+            nzs_received = nzs_received | (
+                _flat_float64(person, "nz_superannuation", period) > 0
+            )
         return js_received | nzs_received | veterans
     paid = (_flat_float64(person, "jobseeker_support", period) > 0) | (
         _flat_float64(person, "nz_superannuation", period) > 0
@@ -123,99 +140,69 @@ def _has_ietc_exclusion(person, period):
     return _benefit_exclusion(person, period) | _wff_parent_exclusion(person, period)
 
 
-def _raw_entity_values(population, name, period):
-    return np.asarray(entity_values(population, name, period))
-
-
-def _cent_parts(population, name, period):
-    """Split a Core currency variable into exact integer cents and sub-cent residual.
-
-    Recovers cent amounts from Core's float32 storage via ``calculation_amount``
-    without rounding sub-cent quantities, and returns ``(cents_int, residual)``
-    in float64 so sums of cent-denominated components (such as $10,000 +
-    $10,000.06 + $3,999.94 = $24,000.00) suffer neither float32 nor IEEE-754
-    float64 binary-addition drift. Core's float32 storage loses cent precision
-    on individual components above ~$131,072; pass ``taxable_income`` directly
-    when large offsetting income and loss components require exact-cent netting.
-    """
-    raw = _raw_entity_values(population, name, period)
+def _taxable_income_float64(person, period):
+    """Read taxable_income in float64, recovering exact cents from Core's float32."""
+    raw = np.asarray(entity_values(person, "taxable_income", period))
     vals = np.asarray(calculation_amount(raw), dtype=np.float64)
-    finite = np.isfinite(vals)
-    rounded_cents = np.where(finite, np.round(vals * 100.0), 0.0)
-    exact_cent = finite & (np.abs(vals) <= 1e13) & (np.round(vals, 2) == vals)
-    cents_int = np.where(exact_cent, rounded_cents, 0.0)
-    residual = np.where(exact_cent, 0.0, vals)
-    return cents_int, residual
-
-
-def _sum_currency_float64(population, names, period):
-    cents_total = np.zeros(population.count, dtype=np.float64)
-    residual_total = np.zeros(population.count, dtype=np.float64)
-    for name in names:
-        cents, residual = _cent_parts(population, name, period)
-        cents_total = cents_total + cents
-        residual_total = residual_total + residual
-    return (cents_total / 100.0) + residual_total
+    return np.maximum(vals, 0.0)
 
 
 def _net_income_float64(person, period, positive_credit_period):
     """Return annual net income in float64 without float32 or binary-sum drift.
 
-    When taxable_income is supplied explicitly, read it directly (recovering
-    exact cents from float32 storage). Otherwise, register a Core dependency on
-    ``taxable_income`` whenever it is safe to evaluate (so a forked branch that
-    later overrides ``taxable_income`` invalidates cached IETC results), and
-    sum the modelled income components via exact integer cents plus any
-    sub-cent residual before flooring at zero. In period 2022 (before benefit
-    rates begin on 1 April 2022), a flagged benefit recipient whose credit
-    period is 0 does not block unrelated earners in the same simulation.
+    From 1 April 2022 (period 2023 onwards), reads ``taxable_income`` directly
+    (which sums components via exact integer cents in float64 and preserves
+    reforms that modify ``taxable_income``) and recovers exact cents from
+    Core's float32 storage. In period 2022 (before benefit rates begin on
+    1 April 2022), reads ``taxable_income`` directly when no benefit flags or
+    explicit benefit payments are present; otherwise sums the modelled and
+    explicitly supplied income components (including ``jobseeker_support_tax``)
+    while recording store-history dependencies so branch overrides invalidate
+    cached results, and allows a flagged recipient whose credit period is 0 to
+    coexist with unrelated earners.
     """
-    if has_explicit_input(person, "taxable_income", period):
-        return np.maximum(
-            _sum_currency_float64(person, ("taxable_income",), period), 0.0
+    if period.start.date >= BENEFIT_RATES_START or has_explicit_input(
+        person, "taxable_income", period
+    ):
+        return _taxable_income_float64(person, period)
+
+    _record_dependency(person, "taxable_income", period)
+    _record_dependency(person, "jobseeker_support", period)
+    _record_dependency(person, "nz_superannuation", period)
+    _record_dependency(person, "jobseeker_support_tax", period)
+    js_flag = _flat_bool(person, "receiving_jobseeker_support", period)
+    nzs_flag = _flat_bool(person, "receiving_nz_super", period)
+    has_js = has_explicit_input(person, "jobseeker_support", period)
+    has_nzs = has_explicit_input(person, "nz_superannuation", period)
+    has_js_tax = has_explicit_input(person, "jobseeker_support_tax", period)
+    unmodeled_benefit = (js_flag & (not has_js)) | (nzs_flag & (not has_nzs))
+    if np.any(unmodeled_benefit & positive_credit_period):
+        raise ValueError(
+            "NZ Superannuation and Jobseeker Support are modelled from 1 April "
+            f"2022, so net income for period {period} cannot include them for "
+            "a recipient with a positive IETC credit period."
         )
+    explicit_benefit_names = tuple(
+        name
+        for name, present in (
+            ("nz_superannuation", has_nzs),
+            ("jobseeker_support", has_js),
+            ("jobseeker_support_tax", has_js_tax),
+        )
+        if present
+    )
+    if not np.any(js_flag | nzs_flag) and not explicit_benefit_names:
+        return _taxable_income_float64(person, period)
 
     other_names = (
         "employment_income",
         "self_employment_income",
         "investment_income",
     )
-    if period.start.date < BENEFIT_RATES_START:
-        js_flag = _flat_bool(person, "receiving_jobseeker_support", period)
-        nzs_flag = _flat_bool(person, "receiving_nz_super", period)
-        has_js = has_explicit_input(person, "jobseeker_support", period)
-        has_nzs = has_explicit_input(person, "nz_superannuation", period)
-        unmodeled_benefit = (js_flag & (not has_js)) | (nzs_flag & (not has_nzs))
-        if np.any(unmodeled_benefit & positive_credit_period):
-            raise ValueError(
-                "NZ Superannuation and Jobseeker Support are modelled from 1 April "
-                f"2022, so net income for period {period} cannot include them for "
-                "a recipient with a positive IETC credit period."
-            )
-        if not np.any(js_flag | nzs_flag):
-            person("taxable_income", period)
-        explicit_benefit_names = tuple(
-            name
-            for name, present in (
-                ("nz_superannuation", has_nzs),
-                ("jobseeker_support", has_js),
-            )
-            if present
-        )
-        return np.maximum(
-            _sum_currency_float64(person, other_names + explicit_benefit_names, period),
-            0.0,
-        )
-
-    # Register taxable_income in Core's store history so branch overrides
-    # invalidate cached IETC and income_tax_after_credits values.
-    person("taxable_income", period)
-    all_names = other_names + (
-        "nz_superannuation",
-        "jobseeker_support",
-        "jobseeker_support_tax",
+    return np.maximum(
+        sum_currency_float64(person, other_names + explicit_benefit_names, period),
+        0.0,
     )
-    return np.maximum(_sum_currency_float64(person, all_names, period), 0.0)
 
 
 def _validate_bounds(values, upper, name):

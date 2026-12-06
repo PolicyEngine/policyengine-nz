@@ -1,6 +1,7 @@
 """New Zealand Superannuation payment calculation."""
 
 from policyengine_nz.model_api import *
+from policyengine_nz.working_for_families import entity_values
 
 
 class receiving_nz_super(Variable):
@@ -45,7 +46,9 @@ class nz_superannuation(Variable):
     unit = NZD
 
     def formula(person, period, parameters):
-        receiving_super = person("receiving_nz_super", period)
+        receiving_super = np.asarray(
+            entity_values(person, "receiving_nz_super", period), dtype=bool
+        )
         age = person("age", period)
         has_partner = person("has_partner", period)
         living_alone = person("living_alone", period)

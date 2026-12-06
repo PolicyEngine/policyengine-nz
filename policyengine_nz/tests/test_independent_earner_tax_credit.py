@@ -2,7 +2,9 @@
 
 import numpy as np
 import pytest
+from policyengine_core.reforms import Reform
 from policyengine_core.simulations import Simulation
+from policyengine_core.variables import Variable
 
 from policyengine_nz import NewZealandTaxBenefitSystem
 
@@ -454,8 +456,8 @@ def test_ietc_column_shaped_benefit_flags_stay_1d():
     sim_2026 = _sim(
         {
             "people": {
-                "a": {"employment_income": {"2026": 30_000}},
-                "b": {"employment_income": {"2026": 30_000}},
+                "a": {"age": {"2026": 30}, "employment_income": {"2026": 30_000}},
+                "b": {"age": {"2026": 30}, "employment_income": {"2026": 30_000}},
             }
         }
     )
@@ -464,3 +466,141 @@ def test_ietc_column_shaped_benefit_flags_stay_1d():
     assert vals_2026.shape == (2,)
     assert vals_2026[0] == pytest.approx(0.0, abs=1e-6)
     assert vals_2026[1] == pytest.approx(520.0, abs=1e-4)
+
+    sim_js_2026 = _sim(
+        {
+            "people": {
+                "a": {"age": {"2026": 30}, "employment_income": {"2026": 30_000}},
+                "b": {"age": {"2026": 30}, "employment_income": {"2026": 30_000}},
+            }
+        }
+    )
+    sim_js_2026.set_input(
+        "receiving_jobseeker_support", 2026, np.array([[True], [False]])
+    )
+    vals_js_2026 = sim_js_2026.calculate("independent_earner_tax_credit", 2026)
+    assert vals_js_2026.shape == (2,)
+    assert vals_js_2026[0] == pytest.approx(0.0, abs=1e-6)
+    assert vals_js_2026[1] == pytest.approx(520.0, abs=1e-4)
+    assert sim_js_2026.calculate("income_tax_after_credits", 2026).shape == (2,)
+
+    sim_nzs_2026 = _sim(
+        {
+            "people": {
+                "a": {"age": {"2026": 66}, "employment_income": {"2026": 30_000}},
+                "b": {"age": {"2026": 66}, "employment_income": {"2026": 30_000}},
+            }
+        }
+    )
+    sim_nzs_2026.set_input("receiving_nz_super", 2026, np.array([[True], [False]]))
+    vals_nzs_2026 = sim_nzs_2026.calculate("independent_earner_tax_credit", 2026)
+    assert vals_nzs_2026.shape == (2,)
+    assert vals_nzs_2026[0] == pytest.approx(0.0, abs=1e-6)
+    assert vals_nzs_2026[1] == pytest.approx(520.0, abs=1e-4)
+    assert sim_nzs_2026.calculate("income_tax_after_credits", 2026).shape == (2,)
+
+
+def test_ietc_2022_branch_overrides_invalidate_cache():
+    parent = _sim(
+        {
+            "people": {
+                "recipient": {
+                    "employment_income": {"2022": 30_000},
+                    "receiving_jobseeker_support": {"2022": True},
+                },
+                "earner": {"employment_income": {"2022": 30_000}},
+            }
+        }
+    )
+    assert parent.calculate("independent_earner_tax_credit", 2022) == pytest.approx(
+        [0.0, 520.0], abs=1e-4
+    )
+
+    b_ti = parent.get_branch("override_ti")
+    b_ti.set_input("taxable_income", 2022, np.array([30_000.0, 70_000.0]))
+    assert b_ti.calculate("independent_earner_tax_credit", 2022) == pytest.approx(
+        [0.0, 0.0], abs=1e-6
+    )
+
+    parent_clean = _sim({"people": {"p": {"employment_income": {"2022": 30_000}}}})
+    assert parent_clean.calculate("independent_earner_tax_credit", 2022)[
+        0
+    ] == pytest.approx(520.0, abs=1e-4)
+    assert parent_clean.calculate("income_tax_after_credits", 2022)[0] == pytest.approx(
+        3_750.0, abs=1e-2
+    )
+    b_nzs = parent_clean.get_branch("add_nzs")
+    b_nzs.set_input("nz_superannuation", 2022, np.array([10_000.0]))
+    assert b_nzs.calculate("independent_earner_tax_credit", 2022)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert b_nzs.calculate("income_tax_after_credits", 2022)[0] == pytest.approx(
+        4_270.0, abs=1e-2
+    )
+    b_js = parent_clean.get_branch("add_js")
+    b_js.set_input("jobseeker_support", 2022, np.array([10_000.0]))
+    assert b_js.calculate("independent_earner_tax_credit", 2022)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+
+
+def test_ietc_follows_taxable_income_reform():
+    class RaiseTaxableIncome(Reform):
+        def apply(self):
+            class taxable_income(Variable):
+                def formula(person, period, parameters):
+                    return person("employment_income", period) + 40_000.0
+
+            self.update_variable(taxable_income)
+
+    system = RaiseTaxableIncome(NewZealandTaxBenefitSystem())
+    sim = Simulation(
+        tax_benefit_system=system,
+        situation={"people": {"p": {"employment_income": {"2026": 30_000}}}},
+    )
+    assert sim.calculate("taxable_income", 2026)[0] == pytest.approx(70_000.0, abs=1e-2)
+    assert sim.calculate("independent_earner_tax_credit", 2026)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert sim.calculate("income_tax_after_credits", 2026)[0] == pytest.approx(
+        sim.calculate("income_tax", 2026)[0], abs=1e-2
+    )
+
+
+def test_ietc_2022_mixed_explicit_payment_and_flag_and_js_tax():
+    sim_mixed = _sim(
+        {
+            "people": {
+                "paid": {
+                    "employment_income": {"2022": 30_000},
+                    "jobseeker_support": {"2022": 10_000},
+                },
+                "flagged": {
+                    "employment_income": {"2022": 30_000},
+                    "receiving_jobseeker_support": {"2022": True},
+                },
+            }
+        }
+    )
+    assert sim_mixed.calculate("independent_earner_tax_credit", 2022) == pytest.approx(
+        [0.0, 0.0], abs=1e-6
+    )
+
+    # Part-year 2022 claim with explicit jobseeker_support + jobseeker_support_tax:
+    # $36,000 wages + $7,000 JS + $2,000 JS tax = $45,000 -> $1,000 over $44,000
+    # threshold -> $520 - $130 = $390 full-year -> $195 for 6 months.
+    sim_part = _sim(
+        {
+            "people": {
+                "p": {
+                    "employment_income": {"2022": 36_000},
+                    "jobseeker_support": {"2022": 7_000},
+                    "jobseeker_support_tax": {"2022": 2_000},
+                    "independent_earner_tax_credit_credit_period_months": {"2022": 6},
+                }
+            }
+        }
+    )
+    assert sim_part.calculate("independent_earner_tax_credit", 2022)[
+        0
+    ] == pytest.approx(195.0, abs=1e-4)
