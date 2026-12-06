@@ -1,6 +1,7 @@
 """Income tax calculation for New Zealand residents."""
 
 from policyengine_nz.model_api import *
+from policyengine_nz.working_for_families import entity_values
 
 
 class income_tax(Variable):
@@ -34,7 +35,7 @@ class income_tax(Variable):
     unit = NZD
 
     def formula(person, period, parameters):
-        taxable_income = person("taxable_income", period)
+        taxable_income = entity_values(person, "taxable_income", period)
         schedule = parameters(period).gov.ird.income_tax.schedule
         if len(schedule.thresholds) == 0:
             raise ValueError(

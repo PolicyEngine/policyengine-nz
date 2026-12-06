@@ -1,0 +1,92 @@
+description: Independent earner tax credit (IETC) parameters under subpart LC of the Income Tax Act 2007.
+metadata:
+  label: Independent earner tax credit
+  reference:
+    - &lc13
+      title: Income Tax Act 2007, s LC 13
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1517891/#DLM1949201
+    - &tbm2024
+      title: Taxation (Budget Measures) Act 2024, s 26
+      href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/#LMS964793
+    - &lc14
+      title: Income Tax Act 2007, s LC 14 (2024-25 tax year, 1 April to 30 July 2024)
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1517891/#LMS967327
+    - &lc15
+      title: Income Tax Act 2007, s LC 15 (2024-25 tax year, 31 July 2024 to 31 March 2025)
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1517891/#LMS967330
+
+amount:
+  description: Maximum full-year independent earner tax credit amount.
+  metadata:
+    unit: currency-NZD
+    period: year
+    label: Independent earner tax credit full-year amount
+    reference:
+      - *lc13
+  values:
+    2021-04-01: 520
+
+minimum_income:
+  description: Minimum annual net income required to qualify for the independent earner tax credit.
+  metadata:
+    unit: currency-NZD
+    period: year
+    label: Independent earner tax credit minimum net income
+    reference:
+      - *lc13
+  values:
+    2021-04-01: 24000
+
+abatement_threshold:
+  description: Annual net income threshold above which the independent earner tax credit abates.
+  metadata:
+    unit: currency-NZD
+    period: year
+    label: Independent earner tax credit abatement threshold
+    reference:
+      - *lc13
+      - *tbm2024
+  values:
+    2021-04-01: 44000
+    2024-07-31: 66000
+
+abatement_rate:
+  description: Abatement rate applied to each complete dollar of annual net income over the abatement threshold.
+  metadata:
+    unit: /1
+    label: Independent earner tax credit abatement rate
+    reference:
+      - *lc13
+  values:
+    2021-04-01: 0.13
+
+transition_2025:
+  description: Statutory split-year day counts for the 2024-25 tax year (period 2025) under sections LC 14 and LC 15.
+  lc14_days:
+    description: Days in the s LC 14 period (1 April 2024 to 30 July 2024 inclusive).
+    metadata:
+      unit: /1
+      label: IETC 2024-25 s LC 14 period days
+      reference:
+        - *lc14
+    values:
+      2024-04-01: 121
+  lc15_days:
+    description: Days in the s LC 15 period (31 July 2024 to 31 March 2025 inclusive).
+    metadata:
+      unit: /1
+      label: IETC 2024-25 s LC 15 period days
+      reference:
+        - *lc15
+    values:
+      2024-04-01: 244
+  year_days:
+    description: Statutory denominator in days for the 2024-25 tax year under ss LC 14(2) and LC 15(2).
+    metadata:
+      unit: /1
+      label: IETC 2024-25 statutory year days
+      reference:
+        - *lc14
+        - *lc15
+    values:
+      2024-04-01: 365
