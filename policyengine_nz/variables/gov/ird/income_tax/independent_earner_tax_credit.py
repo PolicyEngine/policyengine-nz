@@ -84,6 +84,7 @@ def _wff_parent_exclusion(person, period):
             (_flat_family_float64(person, "family_tax_credit", period) > 0)
             | (_flat_family_float64(person, "in_work_tax_credit", period) > 0)
             | (_flat_family_float64(person, "best_start", period) > 0)
+            | (_flat_family_float64(person, "minimum_family_tax_credit", period) > 0)
         )
     return is_caregiver & has_wff
 
@@ -107,8 +108,8 @@ def _benefit_exclusion(person, period):
 def _has_ietc_exclusion(person, period):
     """Return True when a modelled year-level IETC exclusion holds.
 
-    Assumes the person is resident in New Zealand and receives no minimum
-    family tax credit or overseas equivalent.
+    Assumes the person is resident in New Zealand and receives no overseas
+    equivalent payment.
     """
     return _benefit_exclusion(person, period) | _wff_parent_exclusion(person, period)
 
@@ -256,8 +257,8 @@ class independent_earner_tax_credit(Variable):
         "fixed 121/365 and 244/365 weights and prorates the combined result "
         "by whole months). Excludes positive Jobseeker Support, positive NZ "
         "Superannuation, receiving_veterans_pension, and WFF caregivers in "
-        "families with positive modelled WFF credits; assumes NZ residence "
-        "and no minimum family tax credit or overseas equivalent. Modeled "
+        "families with positive modelled WFF credits (FTC, IWTC, Best Start, "
+        "or MFTC); assumes NZ residence and no overseas equivalent. Modeled "
         "from period 2023 (the 2022-23 tax year, starting 1 April 2022) "
         "onwards, matching nz_superannuation and jobseeker_support."
     )

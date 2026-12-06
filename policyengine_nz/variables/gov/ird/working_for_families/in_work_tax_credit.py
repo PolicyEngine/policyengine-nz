@@ -25,10 +25,10 @@ class work_hours_per_week(Variable):
     definition_period = YEAR
     label = "Work hours per week"
     documentation = (
-        "Average hours worked per week. No credit reads it, since section MD "
-        "9 sets no hours test for the In-Work Tax Credit. It is kept for the "
-        "full-time earner test of the Minimum Family Tax Credit (section MA "
-        "7), which the model does not yet compute."
+        "Average hours worked per week. Section MD 9 sets no hours test for "
+        "the In-Work Tax Credit; this input is used as the default weekly "
+        "PAYE hours for the full-time earner test of the Minimum Family Tax "
+        "Credit (section MA 7) when mftc_paye_hours_per_week is unset."
     )
     reference = ACT + "DLM1518419.html"
 

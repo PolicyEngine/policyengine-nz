@@ -281,6 +281,75 @@ SOURCES = {
     "family_scheme_income.child_passive_income_exemption": [
         ("2021-04-01", in_force_2021("MB 11(2)", "DLM3661995", REMEDIAL_2011)),
     ],
+    "minimum_family_tax_credit.prescribed_amount": [
+        (
+            "2021-04-01",
+            (
+                "Taxation (Annual Rates for 2020-21, Feasibility Expenditure, and Remedial Matters) Act 2021, s 10(1)",
+                ACTS + "2021/1/en/latest/",
+            ),
+        ),
+        (
+            "2021-07-01",
+            (
+                "Taxation (Budget 2021 and Remedial Measures) Act 2021, s 4",
+                ACTS + "2021/19/en/latest/",
+            ),
+        ),
+        (
+            "2022-04-01",
+            (
+                "Taxation (Annual Rates for 2021-22, GST, and Remedial Matters) Act 2022, s 12(1)",
+                ACTS + "2021/52/en/latest/",
+            ),
+        ),
+        (
+            "2023-04-01",
+            (
+                "Income Tax (Minimum Family Tax Credit) Order 2022 (SL 2022/296), cl 5(1)",
+                "https://www.legislation.govt.nz/regulation/public/2022/296/en/latest/",
+            ),
+        ),
+        (
+            "2024-04-01",
+            (
+                "Taxation (Annual Rates for 2023-24, Multinational Tax, and Remedial Matters) Act 2024, s 10(1)",
+                ACTS + "2024/3/en/latest/",
+            ),
+        ),
+        (
+            "2024-07-31",
+            (
+                "Taxation (Budget Measures) Act 2024, s 28",
+                ACTS + "2024/19/en/latest/",
+            ),
+        ),
+        (
+            "2026-04-01",
+            (
+                "Income Tax (Tax Credit) Order 2025 (SL 2025/260), cl 5(1)",
+                "https://www.legislation.govt.nz/regulation/public/2025/260/en/latest/",
+            ),
+        ),
+    ],
+    "minimum_family_tax_credit.full_time_hours.single": [
+        (
+            "2021-04-01",
+            (
+                "Income Tax Act 2007, s MA 7(1)(a)",
+                ACTS + "2007/97/en/latest/parts/DLM1518405/#DLM1518419",
+            ),
+        ),
+    ],
+    "minimum_family_tax_credit.full_time_hours.couple": [
+        (
+            "2021-04-01",
+            (
+                "Income Tax Act 2007, s MA 7(1)(b)",
+                ACTS + "2007/97/en/latest/parts/DLM1518405/#DLM1518419",
+            ),
+        ),
+    ],
 }
 
 
@@ -319,7 +388,7 @@ def test_every_parameter_is_checked():
         if hasattr(leaf, "values_list")
     }
     assert leaves == set(SOURCES)
-    assert sum(len(rows) for rows in SOURCES.values()) == 32
+    assert sum(len(rows) for rows in SOURCES.values()) == 41
 
 
 def test_the_best_start_cohort_description_names_the_due_date():
