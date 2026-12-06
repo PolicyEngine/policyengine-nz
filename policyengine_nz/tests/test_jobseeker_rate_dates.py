@@ -12,6 +12,7 @@ from policyengine_nz.system import NewZealandTaxBenefitSystem
 SYSTEM = NewZealandTaxBenefitSystem()
 JOBSEEKER = SYSTEM.parameters.gov.msd.jobseeker
 RATES = JOBSEEKER.payment_rates.rates
+SUPPLEMENTS = JOBSEEKER.payment_rates.supplements
 INCOME_TESTS = JOBSEEKER.income_test
 
 ACT_SCHEDULE_4 = (
@@ -53,6 +54,21 @@ WEEKLY_RATES = {
     "couple_with_children": (
         "clause 1(j)(ii)",
         [566.00, 606.86, 635.10, 649.22, 669.40],
+    ),
+    "partner_ineligible": (
+        "clause 3(i)",
+        [268.00, 287.35, 300.73, 307.42, 316.97],
+    ),
+    "partner_ineligible_with_children": (
+        "clause 3(ii)",
+        [283.00, 303.43, 317.55, 324.61, 334.70],
+    ),
+}
+
+SUPPLEMENT_RATES = {
+    "housekeeper_increase_maximum": (
+        "clause 2",
+        [268.00, 287.35, 300.73, 307.42, 316.97],
     ),
 }
 
@@ -155,3 +171,22 @@ def test_clause_1_formula_starts_1_april_2022():
     variable = SYSTEM.variables["jobseeker_support"]
     assert variable.get_formula("2022-04-01") is not variable.get_formula("2022-03-31")
     assert variable.get_formula("2022-04-01") is variable.get_formula("2027-03-31")
+
+
+@pytest.mark.parametrize("name", sorted(SUPPLEMENT_RATES))
+def test_supplement_rate_dates_and_sources(name):
+    parameter = getattr(SUPPLEMENTS, name)
+    clause, amounts = SUPPLEMENT_RATES[name]
+    assert first_instant(parameter) == "2022-04-01"
+    assert parameter.metadata["reference"] == [
+        {
+            "title": f"Social Security Act 2018, Schedule 4 Part 1 {clause}",
+            "href": ACT_SCHEDULE_4,
+        }
+    ]
+    values = {value.instant_str: value for value in parameter.values_list}
+    assert sorted(values) == [f"{year}-04-01" for year in YEARS]
+    for year, amount in zip(YEARS, amounts):
+        assert parameter(f"{year}-04-01") == pytest.approx(amount)
+        assert parameter(f"{year + 1}-03-31") == pytest.approx(amount)
+        assert values[f"{year}-04-01"].metadata["reference"] == [order_reference(year)]

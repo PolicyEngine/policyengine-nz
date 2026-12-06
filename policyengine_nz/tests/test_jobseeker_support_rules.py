@@ -250,6 +250,14 @@ BRANCHES = {
     ),
     "couple_both_eligible": ([316.97], PARTNERED),
     "couple_with_children": ([334.70], {**PARTNERED, **UNDER_14}),
+    "partner_ineligible": (
+        [316.97],
+        {**PARTNERED, "jobseeker_partner_ineligible": True},
+    ),
+    "partner_ineligible_with_children": (
+        [334.70],
+        {**PARTNERED, "jobseeker_partner_ineligible": True, **UNDER_14},
+    ),
 }
 
 
@@ -649,3 +657,177 @@ def test_month_and_sum(system):
     assert month.tolist() == pytest.approx([annual / 12], abs=0.01)
     total = simulation.calculate_add("jobseeker_support", PERIOD)
     assert total.tolist() == pytest.approx([annual], abs=0.01)
+
+
+# Issue #17: Schedule 4 Part 1 clause 3 (partner ineligible) and clause 2
+# (housekeeper increase).
+
+
+@pytest.mark.parametrize(
+    ("period", "has_child", "weekly_income", "expected_weekly"),
+    [
+        # Case 1: no children, no income -> $316.97/wk ($4,120.61 over 13 wks).
+        ("2027", False, 0.0, 316.97),
+        # Case 2: one dependent child -> $334.70/wk ($4,351.10 over 13 wks).
+        ("2027", True, 0.0, 334.70),
+        # Case 3: $300/wk income -> $316.97 - $49 = $267.97/wk ($3,483.61 over 13 wks).
+        ("2027", False, 300.0, 267.97),
+        # Case 4: $161/wk couple income -> $316.97 - $0.35 = $316.62/wk ($4,116.06 over 13 wks).
+        ("2027", False, 161.0, 316.62),
+        # Case 5: strike, $200/wk couple income -> $316.97 - $14 = $302.97/wk.
+        ("2027", False, 200.0, 302.97),
+        # Case 7: 2025-26 rates (SL 2025/9) -> $307.42 and $324.61.
+        ("2026", False, 0.0, 307.42),
+        ("2026", True, 0.0, 324.61),
+    ],
+)
+def test_clause_3_partner_ineligible_rates_and_income_test_4(
+    system, period, has_child, weekly_income, expected_weekly
+):
+    people = {
+        "claimant": {
+            "age": 30,
+            "receiving_jobseeker_support": True,
+            "has_partner": True,
+            "jobseeker_partner_ineligible": True,
+        },
+        "partner": {"age": 30, "has_partner": True},
+    }
+    unit = {"adults": ["claimant", "partner"]}
+    if has_child:
+        people["child"] = {"age": 4}
+        unit["children"] = ["child"]
+    if weekly_income:
+        unit["jobseeker_weekly_assessable_income"] = weekly_income
+    sim = _simulation(system, people, {"unit": unit}, period=period)
+    annual = sim.calculate("jobseeker_support", period)
+    # Full 52 weeks under clause 3: claimant gets 52 × expected_weekly, partner gets $0.
+    assert annual[0] == pytest.approx(52 * expected_weekly, abs=0.05)
+    assert annual[1] == pytest.approx(0.0, abs=1e-6)
+    # 13-week equivalent matches exact statutory 13-week totals.
+    assert (annual[0] / 52.0) * 13.0 == pytest.approx(13 * expected_weekly, abs=0.02)
+
+
+def test_clause_3_part_year_13_weeks_then_39_weeks_clause_1_j(system):
+    """Issue #17 test case 9: 13 weeks cl 3(i) + 39 weeks cl 1(j)(i) reg 191(2) split."""
+    people = {
+        "claimant": {
+            "age": 30,
+            "receiving_jobseeker_support": True,
+            "has_partner": True,
+            "jobseeker_partner_ineligible": True,
+            "jobseeker_partner_ineligible_weeks": 13,
+        },
+        "partner": {"age": 30, "has_partner": True},
+    }
+    sim = _simulation(system, people, {"unit": {"adults": ["claimant", "partner"]}})
+    annual = sim.calculate("jobseeker_support", PERIOD)
+    # Claimant: 13 × $316.97 ($4,120.61) + 39 × $316.97 ($12,361.83) = $16,482.44.
+    # Partner: $0 during 13 ineligible weeks + 39 × $316.97 ($12,361.83).
+    assert annual[0] == pytest.approx(16_482.44, abs=0.05)
+    assert annual[1] == pytest.approx(12_361.83, abs=0.05)
+
+
+def test_clause_3_uses_claimants_own_dependent_children_not_partners(system):
+    """Clause 3(ii) counts only the claimant's own dependent children (not partner's alone)."""
+    people = {
+        "claimant": {
+            "age": 30,
+            "receiving_jobseeker_support": True,
+            "has_partner": True,
+            "jobseeker_partner_ineligible": True,
+            "jobseeker_dependent_child_status": "NONE",
+        },
+        "partner": {
+            "age": 30,
+            "has_partner": True,
+            "jobseeker_dependent_child_status": "YOUNGEST_UNDER_14",
+        },
+    }
+    sim = _simulation(system, people, {"unit": {"adults": ["claimant", "partner"]}})
+    annual = sim.calculate("jobseeker_support", PERIOD)
+    # Claimant has no own dependent child -> cl 3(i) ($316.97/wk), not cl 3(ii) ($334.70/wk).
+    assert annual[0] == pytest.approx(52 * 316.97, abs=0.05)
+    assert annual[1] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_clause_3_does_not_apply_without_ineligible_flag_or_with_own_benefit(system):
+    """Issue #17 test case 6 and mutual exclusivity with clause 1(g)."""
+    # Case 6: partner not ineligible -> cl 1(j)(i) $633.94 split 50/50.
+    sim_j = _simulation(
+        system,
+        {
+            "claimant": {
+                "age": 30,
+                "receiving_jobseeker_support": True,
+                "has_partner": True,
+            },
+            "partner": {"age": 30, "has_partner": True},
+        },
+        {"unit": {"adults": ["claimant", "partner"]}},
+    )
+    assert sim_j.calculate("jobseeker_support", PERIOD).tolist() == pytest.approx(
+        [52 * 316.97, 52 * 316.97], abs=0.05
+    )
+
+    # Partner has own grant -> cl 1(g) takes precedence even if flag is set.
+    sim_g = _simulation(
+        system,
+        {
+            "claimant": {
+                "age": 30,
+                "receiving_jobseeker_support": True,
+                "has_partner": True,
+                "jobseeker_partner_ineligible": True,
+            },
+            "partner": {
+                "age": 30,
+                "receiving_jobseeker_support": True,
+                "has_partner": True,
+            },
+        },
+        {"unit": {"adults": ["claimant", "partner"]}},
+    )
+    assert sim_g.calculate("jobseeker_support", PERIOD).tolist() == pytest.approx(
+        [52 * 316.97, 52 * 316.97], abs=0.05
+    )
+
+
+@pytest.mark.parametrize("bad_weeks", [-1.0, 53.0, float("nan"), float("inf")])
+def test_clause_3_rejects_out_of_range_weeks(system, bad_weeks):
+    with pytest.raises(ValueError, match="jobseeker_partner_ineligible_weeks"):
+        sim = _simulation(
+            system,
+            {
+                "claimant": {
+                    "age": 30,
+                    "receiving_jobseeker_support": True,
+                    "has_partner": True,
+                    "jobseeker_partner_ineligible": True,
+                    "jobseeker_partner_ineligible_weeks": bad_weeks,
+                }
+            },
+            {"unit": {"adults": ["claimant"]}},
+        )
+        sim.calculate("jobseeker_support", PERIOD)
+
+
+def test_clause_2_housekeeper_increase_cap(system):
+    """Issue #17 test case 8: $350 capped at $316.97; $200 unchanged; negative floored at $0."""
+    for assessed, expected_capped in [(350.0, 316.97), (200.0, 200.0), (-10.0, 0.0)]:
+        sim = _simulation(
+            system,
+            {
+                "adult": {
+                    **GRANT,
+                    "jobseeker_housekeeper_increase_weekly": assessed,
+                }
+            },
+            {"unit": {"adults": ["adult"]}},
+        )
+        assert sim.calculate("jobseeker_weekly_housekeeper_increase", PERIOD)[
+            0
+        ] == pytest.approx(expected_capped, abs=0.01)
+        assert sim.calculate("jobseeker_support", PERIOD)[0] == pytest.approx(
+            52 * (372.55 + expected_capped), abs=0.05
+        )
