@@ -1,0 +1,1 @@
+Add New Zealand Superannuation special rates: long-term residential care partner rates (ss 17-18), hospitalisation >13 weeks rate with s 19(4A)/(7)/(8)/(9) partner increase and cap, and Schedule 1 Part 2 saved couple rates with Income Test 3 (`Closes #19`).
