@@ -49,9 +49,13 @@ class nz_superannuation(Variable):
         receiving_super = np.asarray(
             entity_values(person, "receiving_nz_super", period), dtype=bool
         )
-        age = person("age", period)
-        has_partner = person("has_partner", period)
-        living_alone = person("living_alone", period)
+        age = entity_values(person, "age", period)
+        has_partner = np.asarray(
+            entity_values(person, "has_partner", period), dtype=bool
+        )
+        living_alone = np.asarray(
+            entity_values(person, "living_alone", period), dtype=bool
+        )
         p = parameters(period).gov.msd.superannuation.payment_rates
 
         rate = where(

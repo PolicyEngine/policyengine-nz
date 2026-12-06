@@ -258,9 +258,13 @@ class jobseeker_support(Variable):
         receiving_jobseeker = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
         )
-        age = person("age", period)
-        has_partner = person("has_partner", period)
-        is_sole_parent = person("is_sole_parent", period)
+        age = entity_values(person, "age", period)
+        has_partner = np.asarray(
+            entity_values(person, "has_partner", period), dtype=bool
+        )
+        is_sole_parent = np.asarray(
+            entity_values(person, "is_sole_parent", period), dtype=bool
+        )
 
         # Get payment rates
         p = parameters(period).gov.msd.jobseeker.payment_rates.rates
@@ -288,12 +292,17 @@ class jobseeker_support(Variable):
         return where(receiving_jobseeker, annual_amount, 0)
 
     def formula_2022_04_01(person, period, parameters):
-        age = person("age", period)
+        age = entity_values(person, "age", period)
         receiving = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
         ) & (age >= MINIMUM_AGE)
-        sole_parent = person("is_sole_parent", period)
-        partnered = person("has_partner", period) & ~sole_parent
+        sole_parent = np.asarray(
+            entity_values(person, "is_sole_parent", period), dtype=bool
+        )
+        has_partner = np.asarray(
+            entity_values(person, "has_partner", period), dtype=bool
+        )
+        partnered = has_partner & ~sole_parent
 
         # Link partners only in a benefit unit of exactly two adults, both
         # partnered and in one household. Sums over a role keep a place for a
@@ -312,7 +321,9 @@ class jobseeker_support(Variable):
             & (partner_sum(household) == household)
         )
 
-        own_child = person("jobseeker_has_dependent_child", period)
+        own_child = np.asarray(
+            entity_values(person, "jobseeker_has_dependent_child", period), dtype=bool
+        )
         has_child = (
             sole_parent | own_child | (with_partner & (partner_sum(own_child) > 0))
         )
@@ -328,10 +339,17 @@ class jobseeker_support(Variable):
         # A linked partner's award decides before either input. Section 18 bars a
         # main benefit together with NZ Superannuation or a veteran's pension.
         partner_on_benefit = linked_benefit | (
-            person("jobseeker_partner_has_main_benefit", period) & ~linked_super
+            np.asarray(
+                entity_values(person, "jobseeker_partner_has_main_benefit", period),
+                dtype=bool,
+            )
+            & ~linked_super
         )
-        partner_on_super = linked_super | person(
-            "jobseeker_partner_has_super_or_veterans_pension", period
+        partner_on_super = linked_super | np.asarray(
+            entity_values(
+                person, "jobseeker_partner_has_super_or_veterans_pension", period
+            ),
+            dtype=bool,
         )
         own_benefit_couple = partnered & (partner_on_benefit | partner_on_super)
 
@@ -343,7 +361,10 @@ class jobseeker_support(Variable):
         rates = msd.jobseeker.payment_rates.rates
         tests = msd.jobseeker.income_test
         # The income tests count whole dollars.
-        income = np.floor(unit("jobseeker_weekly_assessable_income", period))
+        raw_income = np.asarray(unit("jobseeker_weekly_assessable_income", period))
+        if raw_income.shape == (person.count, 1):
+            raw_income = raw_income[:, 0]
+        income = np.floor(raw_income)
         test_1 = tests.income_test_1.calc(income)
         test_3 = tests.income_test_3.calc(income)
         test_4 = tests.income_test_4.calc(income)
@@ -375,15 +396,24 @@ class jobseeker_support(Variable):
             ),
             # 1(e)
             (
-                has_child & person("jobseeker_youngest_child_14_or_over", period),
+                has_child
+                & np.asarray(
+                    entity_values(
+                        person, "jobseeker_youngest_child_14_or_over", period
+                    ),
+                    dtype=bool,
+                ),
                 rates.single_youngest_child_14_or_over,
                 test_1,
             ),
             # 1(a)
             (
                 (age < 20)
-                & person("jobseeker_lives_with_parent", period)
-                & ~person("has_partner", period),
+                & np.asarray(
+                    entity_values(person, "jobseeker_lives_with_parent", period),
+                    dtype=bool,
+                )
+                & ~has_partner,
                 rates.single_under_20_living_with_parent,
                 test_3,
             ),
@@ -393,7 +423,9 @@ class jobseeker_support(Variable):
             (age < 25, rates.single_18_24, test_3),
             # 1(c)
             (
-                person("jobseeker_2013_transfer", period),
+                np.asarray(
+                    entity_values(person, "jobseeker_2013_transfer", period), dtype=bool
+                ),
                 rates.single_2013_transfer,
                 test_1,
             ),

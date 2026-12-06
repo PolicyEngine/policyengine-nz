@@ -484,3 +484,96 @@ def test_ietc_follows_taxable_income_reform():
     assert sim.calculate("income_tax_after_credits", 2026)[0] == pytest.approx(
         sim.calculate("income_tax", 2026)[0], abs=1e-2
     )
+
+
+def test_ietc_nan_best_start_does_not_hide_positive_ftc_and_iwtc():
+    class NanBestStart(Reform):
+        def apply(self):
+            class best_start(Variable):
+                def formula(family, period, parameters):
+                    return np.full(family.count, np.nan)
+
+            self.update_variable(best_start)
+
+    sim = Simulation(
+        tax_benefit_system=NanBestStart(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "parent": {"age": {"2027": 35}, "employment_income": {"2027": 30_000}},
+                "child": {"age": {"2027": 5}},
+            },
+            "families": {
+                "f": {
+                    "parents": ["parent"],
+                    "children": ["child"],
+                }
+            },
+        },
+    )
+    assert sim.calculate("family_tax_credit", 2027)[0] > 0
+    assert sim.calculate("in_work_tax_credit", 2027)[0] > 0
+    assert np.isnan(sim.calculate("best_start", 2027)[0])
+    assert sim.calculate("independent_earner_tax_credit", 2027)[0] == pytest.approx(
+        0.0, abs=1e-6
+    )
+
+
+def test_ietc_column_shaped_nz_super_and_jobseeker_income_stay_1d():
+    sim_nzs = _sim(
+        {
+            "people": {
+                "a": {"employment_income": {"2026": 30_000}},
+                "b": {"employment_income": {"2026": 30_000}},
+            }
+        }
+    )
+    sim_nzs.set_input("receiving_nz_super", 2026, np.array([[True], [False]]))
+    sim_nzs.set_input("age", 2026, np.array([[66], [66]]))
+    sim_nzs.set_input("has_partner", 2026, np.array([[False], [False]]))
+    sim_nzs.set_input("living_alone", 2026, np.array([[True], [False]]))
+    vals_nzs = sim_nzs.calculate("independent_earner_tax_credit", 2026)
+    assert vals_nzs.shape == (2,)
+    assert vals_nzs[0] == pytest.approx(0.0, abs=1e-6)
+    assert vals_nzs[1] == pytest.approx(520.0, abs=1e-4)
+
+    sim_js = _sim(
+        {
+            "people": {
+                "nil_rate": {
+                    "age": {"2026": 30},
+                    "employment_income": {"2026": 30_000},
+                    "receiving_jobseeker_support": {"2026": True},
+                },
+                "paid": {
+                    "age": {"2026": 30},
+                    "employment_income": {"2026": 30_000},
+                    "receiving_jobseeker_support": {"2026": True},
+                },
+            },
+            "benefit_units": {
+                "bu_nil": {"adults": ["nil_rate"]},
+                "bu_paid": {"adults": ["paid"]},
+            },
+        }
+    )
+    sim_js.set_input(
+        "jobseeker_weekly_assessable_income", 2026, np.array([[1_000.0], [0.0]])
+    )
+    vals_js = sim_js.calculate("independent_earner_tax_credit", 2026)
+    assert vals_js.shape == (2,)
+    assert vals_js[0] == pytest.approx(520.0, abs=1e-4)
+    assert vals_js[1] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_ietc_cent_denominated_threshold_reform_exact_dollar_boundary():
+    system = NewZealandTaxBenefitSystem()
+    system.parameters.gov.ird.income_tax.independent_earner_tax_credit.abatement_threshold.update(
+        start="2025-04-01", value=65_535.01
+    )
+    sim = Simulation(
+        tax_benefit_system=system,
+        situation={"people": {"p": {"taxable_income": {"2026": 65_536.01}}}},
+    )
+    assert sim.calculate("independent_earner_tax_credit", 2026)[0] == pytest.approx(
+        519.87, abs=1e-4
+    )

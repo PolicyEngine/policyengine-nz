@@ -78,12 +78,12 @@ def _wff_parent_exclusion(person, period):
     )
     if not np.any(is_caregiver):
         return np.zeros(person.count, dtype=bool)
-    family_wff = (
-        _flat_family_float64(person, "family_tax_credit", period)
-        + _flat_family_float64(person, "in_work_tax_credit", period)
-        + _flat_family_float64(person, "best_start", period)
+    has_wff = (
+        (_flat_family_float64(person, "family_tax_credit", period) > 0)
+        | (_flat_family_float64(person, "in_work_tax_credit", period) > 0)
+        | (_flat_family_float64(person, "best_start", period) > 0)
     )
-    return is_caregiver & (family_wff > 0)
+    return is_caregiver & has_wff
 
 
 def _benefit_exclusion(person, period):
@@ -130,8 +130,22 @@ def _validate_bounds(values, upper, name):
 
 def _full_year_credit(net_income, amount, min_income, threshold, rate):
     net = np.asarray(net_income, dtype=np.float64)
+    thresh = float(threshold)
     eligible = np.isfinite(net) & (net >= float(min_income))
-    complete_dollars_over = np.floor(np.maximum(net - float(threshold), 0.0))
+    thresh_cent = (
+        np.isfinite(thresh) and abs(thresh) <= 1e13 and round(thresh, 2) == thresh
+    )
+    net_cent = np.isfinite(net) & (np.abs(net) <= 1e13) & (np.round(net, 2) == net)
+    if thresh_cent:
+        thresh_cents = round(thresh * 100.0)
+        excess = np.where(
+            net_cent,
+            (np.round(net * 100.0) - thresh_cents) / 100.0,
+            net - thresh,
+        )
+    else:
+        excess = net - thresh
+    complete_dollars_over = np.floor(np.maximum(excess, 0.0))
     return np.where(
         eligible,
         np.maximum(float(amount) - float(rate) * complete_dollars_over, 0.0),
