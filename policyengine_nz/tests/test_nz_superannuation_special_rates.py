@@ -311,9 +311,10 @@ def test_hospital_s19_9_couple_cap(system):
     assert float(amounts[0] + amounts[1]) == pytest.approx(51_182.56, abs=0.05)
 
 
-# Cases 13-16: Schedule 1 Part 2 saved couple rates & Income Test 3.
+# Cases 13-16: Schedule 1 Part 2 saved couple rates & Income Test 3 (split 50/50 under reg 191).
 def test_saved_couple_rates_and_income_test_3(system):
-    # Case 13: Pt 2 cl 1(b), partner aged 60 earning $15,600 ($300/wk) -> 52 × $835.16 = $43,428.32.
+    # Case 13: Pt 2 cl 1(b), partner aged 60 earning $15,600 ($300/wk) ->
+    # $43,428.32 across the couple, split 50/50 ($21,714.16 each) under reg 191.
     sim13 = _sim(
         system,
         {
@@ -331,11 +332,12 @@ def test_saved_couple_rates_and_income_test_3(system):
         },
         benefit_units={"u": {"adults": ["recipient", "partner"]}},
     )
-    assert sim13.calculate("nz_superannuation", PERIOD)[0] == pytest.approx(
-        43_428.32, abs=0.05
-    )
+    amounts13 = sim13.calculate("nz_superannuation", PERIOD)
+    assert amounts13.tolist() == pytest.approx([21_714.16, 21_714.16], abs=0.05)
+    assert float(amounts13.sum()) == pytest.approx(43_428.32, abs=0.05)
 
-    # Case 14: Pt 2 cl 1(b), couple income exactly $160/wk -> $0 reduction -> 52 × $933.16 = $48,524.32.
+    # Case 14: Pt 2 cl 1(b), couple income exactly $160/wk -> $0 reduction ->
+    # $48,524.32 combined ($24,262.16 each under reg 191).
     sim14 = _sim(
         system,
         {
@@ -345,14 +347,20 @@ def test_saved_couple_rates_and_income_test_3(system):
                 "has_partner": True,
                 "nz_super_saved_couple_rate_eligible": True,
                 "nz_super_saved_couple_weekly_income": 160.0,
-            }
+            },
+            "partner": {
+                "age": 60,
+                "has_partner": True,
+            },
         },
+        benefit_units={"u": {"adults": ["recipient", "partner"]}},
     )
-    assert sim14.calculate("nz_superannuation", PERIOD)[0] == pytest.approx(
-        48_524.32, abs=0.05
-    )
+    amounts14 = sim14.calculate("nz_superannuation", PERIOD)
+    assert amounts14.tolist() == pytest.approx([24_262.16, 24_262.16], abs=0.05)
+    assert float(amounts14.sum()) == pytest.approx(48_524.32, abs=0.05)
 
-    # Case 15: Pt 2 cl 1(a) pre-1991 alternative, no income -> 52 × $984.28 = $51,182.56.
+    # Case 15: Pt 2 cl 1(a) pre-1991 alternative, no income ->
+    # $51,182.56 combined ($25,591.28 each under reg 191).
     sim15 = _sim(
         system,
         {
@@ -362,14 +370,20 @@ def test_saved_couple_rates_and_income_test_3(system):
                 "has_partner": True,
                 "nz_super_saved_couple_rate_eligible": True,
                 "nz_super_saved_couple_pre_1991": True,
-            }
+            },
+            "partner": {
+                "age": 60,
+                "has_partner": True,
+            },
         },
+        benefit_units={"u": {"adults": ["recipient", "partner"]}},
     )
-    assert sim15.calculate("nz_superannuation", PERIOD)[0] == pytest.approx(
-        51_182.56, abs=0.05
-    )
+    amounts15 = sim15.calculate("nz_superannuation", PERIOD)
+    assert amounts15.tolist() == pytest.approx([25_591.28, 25_591.28], abs=0.05)
+    assert float(amounts15.sum()) == pytest.approx(51_182.56, abs=0.05)
 
-    # Case 16: Saved-rate election in effect, but partner now entitled to NZ Super -> 52 × $492.14.
+    # Case 16: Saved-rate election in effect, but partner now entitled to NZ Super
+    # (or linked veteran's pension) -> barred under Sch 1AA cl 7(2)(a) -> 52 × $492.14.
     sim16 = _sim(
         system,
         {
@@ -383,6 +397,95 @@ def test_saved_couple_rates_and_income_test_3(system):
         },
     )
     assert sim16.calculate("nz_superannuation", PERIOD)[0] == pytest.approx(
+        25_591.28, abs=0.05
+    )
+
+    sim16_vp = _sim(
+        system,
+        {
+            "recipient": {
+                "age": 70,
+                "receiving_nz_super": True,
+                "has_partner": True,
+                "nz_super_saved_couple_rate_eligible": True,
+            },
+            "partner": {
+                "age": 68,
+                "has_partner": True,
+                "receiving_veterans_pension": True,
+            },
+        },
+        benefit_units={"u": {"adults": ["recipient", "partner"]}},
+    )
+    assert sim16_vp.calculate("nz_superannuation", PERIOD)[0] == pytest.approx(
+        25_591.28, abs=0.05
+    )
+
+
+def test_hospital_s19_9_cap_both_hospitalised_and_s19_7c_funded_care(system):
+    # Two hospitalised recipients with $550/wk s 19(4A) awards each -> combined
+    # capped at $984.28/wk ($51,182.56/yr) under s 19(9).
+    sim_both = _sim(
+        system,
+        {
+            "a": {
+                "age": 70,
+                "receiving_nz_super": True,
+                "has_partner": True,
+                "nz_super_hospital_weeks": 20,
+                "nz_super_hospital_approved_weekly_rate": 550.0,
+            },
+            "b": {
+                "age": 70,
+                "receiving_nz_super": True,
+                "has_partner": True,
+                "nz_super_hospital_weeks": 20,
+                "nz_super_hospital_approved_weekly_rate": 550.0,
+            },
+        },
+        benefit_units={"u": {"adults": ["a", "b"]}},
+    )
+    amounts_both = sim_both.calculate("nz_superannuation", PERIOD)
+    assert float(amounts_both.sum()) == pytest.approx(51_182.56, abs=0.05)
+
+    # Partnered patient with unlinked partner and $600/wk award -> capped at $492.14/wk.
+    sim_unlinked = _sim(
+        system,
+        {
+            "a": {
+                "age": 70,
+                "receiving_nz_super": True,
+                "has_partner": True,
+                "nz_super_hospital_weeks": 20,
+                "nz_super_hospital_approved_weekly_rate": 600.0,
+            }
+        },
+    )
+    assert sim_unlinked.calculate("nz_superannuation", PERIOD)[0] == pytest.approx(
+        25_591.28, abs=0.05
+    )
+
+    # Partner hospitalised >13w but exempt under s 19(5) gets no s 19(7) increase (s 19(7C)).
+    sim_7c = _sim(
+        system,
+        {
+            "patient": {
+                "age": 70,
+                "receiving_nz_super": True,
+                "has_partner": True,
+                "nz_super_hospital_weeks": 20,
+            },
+            "partner": {
+                "age": 70,
+                "receiving_nz_super": True,
+                "has_partner": True,
+                "nz_super_hospital_weeks": 20,
+                "nz_super_hospital_funded_contracted_care": True,
+            },
+        },
+        benefit_units={"u": {"adults": ["patient", "partner"]}},
+    )
+    assert sim_7c.calculate("nz_superannuation", PERIOD)[1] == pytest.approx(
         25_591.28, abs=0.05
     )
 

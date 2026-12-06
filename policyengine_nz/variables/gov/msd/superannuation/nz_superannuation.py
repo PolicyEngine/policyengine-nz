@@ -4,6 +4,9 @@ from policyengine_core.taxscales import MarginalRateTaxScale
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
+from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
+    sum_currency_float64,
+)
 from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
     grossed_up_tax,
 )
@@ -221,7 +224,7 @@ class nz_super_saved_couple_weekly_income(Variable):
 
 
 def _hospital_reduced_mask(person, period, parameters):
-    """Return (eligible, has_partner, with_partner, partner_sum, hospital_reduced)."""
+    """Return (eligible, has_partner, with_partner, partner_sum, hospital_reduced, over_13_weeks)."""
     receiving_super = np.asarray(
         entity_values(person, "receiving_nz_super", period), dtype=bool
     )
@@ -235,16 +238,16 @@ def _hospital_reduced_mask(person, period, parameters):
 
     unit = person.benefit_unit
     adult = person.has_role(BenefitUnit.ADULT)
-    household = person.household.members_entity_id
 
     def partner_sum(values):
         return unit.sum(values, role=BenefitUnit.ADULT) - values
 
+    # Link partners in a two-adult benefit unit where both are partnered,
+    # preserving linkage even when one spouse resides in hospital/care.
     with_partner = (
         adult
         & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
         & (unit.sum(has_partner, role=BenefitUnit.ADULT) == 2)
-        & (partner_sum(household) == household)
     )
 
     with np.errstate(invalid="ignore"):
@@ -286,7 +289,14 @@ def _hospital_reduced_mask(person, period, parameters):
         & ~funded_care
         & (over_threshold | returned_short_absence)
     )
-    return eligible, has_partner, with_partner, partner_sum, hospital_reduced
+    return (
+        eligible,
+        has_partner,
+        with_partner,
+        partner_sum,
+        hospital_reduced,
+        over_threshold,
+    )
 
 
 class nz_superannuation_hospital_net(Variable):
@@ -304,7 +314,7 @@ class nz_superannuation_hospital_net(Variable):
     unit = NZD
 
     def formula(person, period, parameters):
-        _, _, _, _, hospital_reduced = _hospital_reduced_mask(
+        _, _, _, _, hospital_reduced, _ = _hospital_reduced_mask(
             person, period, parameters
         )
         approved = np.asarray(
@@ -314,7 +324,8 @@ class nz_superannuation_hospital_net(Variable):
         sr = parameters(period).gov.msd.superannuation.special_rates
         net_annual = float(sr.hospital.reduced_weekly_net_rate) * WEEKS_IN_YEAR
         with np.errstate(invalid="ignore"):
-            on_statutory_cl3 = hospital_reduced & (approved < 0.0)
+            has_approved = hospital_reduced & np.isfinite(approved) & (approved >= 0.0)
+            on_statutory_cl3 = hospital_reduced & ~has_approved
         return where(on_statutory_cl3, net_annual, 0.0)
 
 
@@ -334,14 +345,16 @@ class nz_superannuation(Variable):
         "two start dates. The rates start on 1 April 2022, so the first bare "
         "year is 2023. A period that starts before 1 April 2022 raises an error. "
         "Applies section 19 hospital rates first (grossing up the Schedule 1 "
-        "Part 1 clause 3 after-tax weekly amount on the personal income tax "
-        "schedule so after-tax income equals the statutory net rate, while "
+        "Part 1 clause 3 after-tax weekly amount on the annual personal income "
+        "tax schedule so after-tax income equals the statutory net rate, while "
         "exposing the net amount in nz_superannuation_hospital_net; capping "
-        "combined couple payments under section 19(9) by reducing any section "
-        "19(4A) award first and then the partner's section 19(7) increase), "
-        "then sections 17-18 long-term residential care partner rates, then "
-        "Schedule 1 Part 2 saved couple rates after Income Test 3, then "
-        "ordinary Schedule 1 Part 1 clause 1 rates."
+        "payments under section 19(9) by reducing any section 19(4A) award "
+        "first and then the partner's section 19(7) increase), then sections "
+        "17-18 long-term residential care partner rates, then Schedule 1 Part "
+        "2 saved couple rates after Income Test 3 (split 50/50 between the "
+        "qualifying recipient and linked partner under Social Security "
+        "Regulations 2018 regulation 191), then ordinary Schedule 1 Part 1 "
+        "clause 1 rates."
     )
     reference = (
         "https://www.legislation.govt.nz/act/public/2001/84/en/latest/sections/DLM115004/",
@@ -358,6 +371,7 @@ class nz_superannuation(Variable):
             with_partner,
             partner_sum,
             hospital_reduced,
+            over_13_weeks,
         ) = _hospital_reduced_mask(person, period, parameters)
         living_alone = np.asarray(
             entity_values(person, "living_alone", period), dtype=bool
@@ -379,11 +393,14 @@ class nz_superannuation(Variable):
             dtype=np.float64,
         )
         with np.errstate(invalid="ignore"):
-            has_approved = hospital_reduced & (approved_weekly >= 0.0)
-            needs_cl3_gross_up = hospital_reduced & ~has_approved
+            has_approved = (
+                hospital_reduced
+                & np.isfinite(approved_weekly)
+                & (approved_weekly >= 0.0)
+            )
 
         cl3_gross_weekly = 0.0
-        if np.any(needs_cl3_gross_up):
+        if np.any(hospital_reduced):
             schedule = parameters(period).gov.ird.income_tax.schedule
             if not isinstance(schedule, MarginalRateTaxScale):
                 raise TypeError(
@@ -418,10 +435,13 @@ class nz_superannuation(Variable):
             entity_values(person, "nz_super_saved_couple_rate_eligible", period),
             dtype=bool,
         )
+        receiving_vp = np.asarray(
+            entity_values(person, "receiving_veterans_pension", period), dtype=bool
+        )
         partner_entitled = np.asarray(
             entity_values(person, "nz_super_partner_entitled_to_super", period),
             dtype=bool,
-        ) | (with_partner & (partner_sum(eligible) > 0))
+        ) | (with_partner & (partner_sum(eligible | receiving_vp) > 0))
         saved_active = (
             eligible
             & ~hospital_reduced
@@ -444,32 +464,35 @@ class nz_superannuation(Variable):
                 entity_values(person, "nz_super_saved_couple_weekly_income", period),
                 dtype=np.float64,
             )
-            own_annual = (
-                np.asarray(
-                    entity_values(person, "employment_income", period),
-                    dtype=np.float64,
+            with np.errstate(invalid="ignore"):
+                has_explicit_income = np.isfinite(raw_income) & (raw_income >= 0.0)
+            if np.all(has_explicit_income[saved_active]):
+                derived_weekly = np.zeros(person.count, dtype=np.float64)
+            else:
+                own_annual = sum_currency_float64(
+                    person,
+                    (
+                        "employment_income",
+                        "self_employment_income",
+                        "investment_income",
+                    ),
+                    period,
                 )
-                + np.asarray(
-                    entity_values(person, "self_employment_income", period),
-                    dtype=np.float64,
-                )
-                + np.asarray(
-                    entity_values(person, "investment_income", period),
-                    dtype=np.float64,
-                )
-            )
-            derived_weekly = (
-                own_annual + where(with_partner, partner_sum(own_annual), 0.0)
-            ) / WEEKS_IN_YEAR
+                with np.errstate(invalid="ignore"):
+                    derived_weekly = (
+                        own_annual + where(with_partner, partner_sum(own_annual), 0.0)
+                    ) / WEEKS_IN_YEAR
             with np.errstate(invalid="ignore"):
                 couple_weekly_income = where(
-                    raw_income >= 0.0, raw_income, derived_weekly
+                    has_explicit_income, raw_income, derived_weekly
                 )
                 floored_income = np.floor(np.maximum(0.0, couple_weekly_income))
             reduction = sr.saved_couple.income_test_3.calc(floored_income)
             saved_weekly = np.fmax(0.0, saved_gross - reduction)
 
         # 4. Section 19(7)-(7C) partner increase while spouse is hospitalised >13w.
+        # Section 19(7C) bars the increase whenever the partner has also been in
+        # hospital for more than 13 weeks (even if exempt under s 19(5)).
         partner_hospital_reduced = np.asarray(
             entity_values(person, "nz_super_partner_hospital_reduced", period),
             dtype=bool,
@@ -478,11 +501,20 @@ class nz_superannuation(Variable):
             eligible
             & has_partner
             & ~hospital_reduced
+            & ~over_13_weeks
             & ~care_partner
             & ~saved_active
             & partner_hospital_reduced
         )
         partner_increase = float(p.rates.single_living_alone) - couple_each
+
+        # Under Social Security Regulations 2018 reg 191, a Schedule 1 Part 2
+        # saved couple award is paid half to the qualifying recipient and half
+        # to their partner (each taxable in the recipient's own hands).
+        saved_partner_share = where(saved_active, saved_weekly / 2.0, 0.0)
+        saved_from_partner = where(
+            with_partner & ~eligible, partner_sum(saved_partner_share), 0.0
+        )
 
         weekly = where(
             hospital_reduced,
@@ -492,7 +524,7 @@ class nz_superannuation(Variable):
                 single_rate,
                 where(
                     saved_active,
-                    saved_weekly,
+                    saved_weekly - saved_partner_share,
                     where(
                         partner_increase_eligible,
                         couple_each + partner_increase,
@@ -501,29 +533,35 @@ class nz_superannuation(Variable):
                 ),
             ),
         )
-        weekly = where(eligible, weekly, 0.0)
+        weekly = where(eligible, weekly, 0.0) + saved_from_partner
 
         # 5. Section 19(9) cap: hospitalisation cannot leave a single person or
-        # couple with more than they would otherwise get. For a linked couple,
-        # reduce the patient's s 19(4A) award first (down to cl3_gross_weekly)
-        # and any remaining excess from the partner's s 19(7) increase.
+        # couple with more than they would otherwise get.
+        partner_any_hosp = with_partner & (partner_sum(hospital_reduced) > 0)
+        unlinked_hosp = hospital_reduced & ~with_partner
         weekly = where(
-            hospital_reduced & ~has_partner,
+            unlinked_hosp,
             np.minimum(weekly, ordinary_rate),
             weekly,
         )
-        couple_hosp_link = with_partner & (
-            (hospital_reduced & (partner_sum(partner_increase_eligible) > 0))
-            | (partner_increase_eligible & (partner_sum(hospital_reduced) > 0))
-        )
+        couple_hosp_link = with_partner & (hospital_reduced | partner_any_hosp)
         if np.any(couple_hosp_link):
             combined = weekly + partner_sum(weekly)
             ordinary_combined = where(eligible, ordinary_rate, 0.0) + partner_sum(
                 where(eligible, ordinary_rate, 0.0)
             )
             excess = np.fmax(0.0, combined - ordinary_combined)
+            both_hosp = hospital_reduced & partner_any_hosp
             patient_headroom = np.fmax(0.0, weekly - cl3_gross_weekly)
-            patient_trim = np.minimum(excess, patient_headroom)
+            total_headroom = patient_headroom + partner_sum(patient_headroom)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                both_trim = where(
+                    total_headroom > 0.0,
+                    excess * (patient_headroom / total_headroom),
+                    0.0,
+                )
+            single_patient_trim = np.minimum(excess, patient_headroom)
+            patient_trim = where(both_hosp, both_trim, single_patient_trim)
             partner_trim = np.fmax(0.0, excess - partner_sum(patient_trim))
             weekly = where(
                 couple_hosp_link & hospital_reduced,
