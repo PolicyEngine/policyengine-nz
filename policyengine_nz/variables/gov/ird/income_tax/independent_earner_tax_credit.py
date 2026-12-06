@@ -12,9 +12,6 @@ from policyengine_nz.model_api import (
     np,
     where,
 )
-from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
-    benefit_recipients,
-)
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
@@ -53,6 +50,10 @@ def _flat_float64(population, name, period):
     return np.asarray(entity_values(population, name, period), dtype=np.float64)
 
 
+def _flat_bool(population, name, period):
+    return np.asarray(entity_values(population, name, period), dtype=bool)
+
+
 def _flat_family_float64(person, name, period):
     values = np.asarray(person.family(name, period), dtype=np.float64)
     if values.shape == (person.count, 1):
@@ -82,26 +83,42 @@ def _wff_parent_exclusion(person, period):
 
 
 def _benefit_exclusion(person, period):
-    """Return True for anyone receiving Jobseeker Support or NZ Superannuation.
+    """Return True for anyone receiving Jobseeker Support, NZ Super, or veteran's pension.
 
-    From 1 April 2022 (period 2023 onwards), checks both the receipt flags and
-    positive modelled payment amounts so a linked partner receiving a couple
-    share of Jobseeker Support is also excluded under s LC 13(1)(a).
+    Under section LC 13(1)(a)-(b), exclusion turns on receiving a payment:
+    - From 1 April 2022 (period 2023 onwards), checks positive modelled or
+      supplied payment amounts for Jobseeker Support (including a linked
+      partner's couple share) and NZ Superannuation, so a nil-rate Jobseeker
+      grant ($0 payable) does not exclude the person, plus the
+      ``receiving_veterans_pension`` flag.
+    - For period 2022 (before benefit rates begin on 1 April 2022), checks
+      the grant flags, any explicitly supplied positive ``jobseeker_support``
+      or ``nz_superannuation`` payment, and ``receiving_veterans_pension``.
     """
-    flagged = np.asarray(benefit_recipients(person, period), dtype=bool)
+    veterans = _flat_bool(person, "receiving_veterans_pension", period)
     if period.start.date < BENEFIT_RATES_START:
-        return flagged
+        js_received = (
+            _flat_float64(person, "jobseeker_support", period) > 0
+            if has_explicit_input(person, "jobseeker_support", period)
+            else _flat_bool(person, "receiving_jobseeker_support", period)
+        )
+        nzs_received = (
+            _flat_float64(person, "nz_superannuation", period) > 0
+            if has_explicit_input(person, "nz_superannuation", period)
+            else _flat_bool(person, "receiving_nz_super", period)
+        )
+        return js_received | nzs_received | veterans
     paid = (_flat_float64(person, "jobseeker_support", period) > 0) | (
         _flat_float64(person, "nz_superannuation", period) > 0
     )
-    return flagged | paid
+    return paid | veterans
 
 
 def _has_ietc_exclusion(person, period):
     """Return True when a modelled year-level IETC exclusion holds.
 
-    Assumes the person is resident in New Zealand and receives no veteran's
-    pension, minimum family tax credit, or overseas equivalent.
+    Assumes the person is resident in New Zealand and receives no minimum
+    family tax credit or overseas equivalent.
     """
     return _benefit_exclusion(person, period) | _wff_parent_exclusion(person, period)
 
@@ -117,7 +134,9 @@ def _cent_parts(population, name, period):
     without rounding sub-cent quantities, and returns ``(cents_int, residual)``
     in float64 so sums of cent-denominated components (such as $10,000 +
     $10,000.06 + $3,999.94 = $24,000.00) suffer neither float32 nor IEEE-754
-    float64 binary-addition drift.
+    float64 binary-addition drift. Core's float32 storage loses cent precision
+    on individual components above ~$131,072; pass ``taxable_income`` directly
+    when large offsetting income and loss components require exact-cent netting.
     """
     raw = _raw_entity_values(population, name, period)
     vals = np.asarray(calculation_amount(raw), dtype=np.float64)
@@ -143,12 +162,13 @@ def _net_income_float64(person, period, positive_credit_period):
     """Return annual net income in float64 without float32 or binary-sum drift.
 
     When taxable_income is supplied explicitly, read it directly (recovering
-    exact cents from float32 storage). Otherwise sum the modelled income
-    components via exact integer cents plus any sub-cent residual before
-    flooring at zero so components like $10,000 + $10,000.06 + $3,999.94 equal
-    $24,000.00 exactly. In period 2022 (before benefit rates begin on 1 April
-    2022), a flagged benefit recipient whose credit period is 0 does not block
-    unrelated earners in the same simulation.
+    exact cents from float32 storage). Otherwise, register a Core dependency on
+    ``taxable_income`` whenever it is safe to evaluate (so a forked branch that
+    later overrides ``taxable_income`` invalidates cached IETC results), and
+    sum the modelled income components via exact integer cents plus any
+    sub-cent residual before flooring at zero. In period 2022 (before benefit
+    rates begin on 1 April 2022), a flagged benefit recipient whose credit
+    period is 0 does not block unrelated earners in the same simulation.
     """
     if has_explicit_input(person, "taxable_income", period):
         return np.maximum(
@@ -161,15 +181,35 @@ def _net_income_float64(person, period, positive_credit_period):
         "investment_income",
     )
     if period.start.date < BENEFIT_RATES_START:
-        flagged = np.asarray(benefit_recipients(person, period), dtype=bool)
-        if np.any(flagged & positive_credit_period):
+        js_flag = _flat_bool(person, "receiving_jobseeker_support", period)
+        nzs_flag = _flat_bool(person, "receiving_nz_super", period)
+        has_js = has_explicit_input(person, "jobseeker_support", period)
+        has_nzs = has_explicit_input(person, "nz_superannuation", period)
+        unmodeled_benefit = (js_flag & (not has_js)) | (nzs_flag & (not has_nzs))
+        if np.any(unmodeled_benefit & positive_credit_period):
             raise ValueError(
                 "NZ Superannuation and Jobseeker Support are modelled from 1 April "
                 f"2022, so net income for period {period} cannot include them for "
                 "a recipient with a positive IETC credit period."
             )
-        return np.maximum(_sum_currency_float64(person, other_names, period), 0.0)
+        if not np.any(js_flag | nzs_flag):
+            person("taxable_income", period)
+        explicit_benefit_names = tuple(
+            name
+            for name, present in (
+                ("nz_superannuation", has_nzs),
+                ("jobseeker_support", has_js),
+            )
+            if present
+        )
+        return np.maximum(
+            _sum_currency_float64(person, other_names + explicit_benefit_names, period),
+            0.0,
+        )
 
+    # Register taxable_income in Core's store history so branch overrides
+    # invalidate cached IETC and income_tax_after_credits values.
+    person("taxable_income", period)
     all_names = other_names + (
         "nz_superannuation",
         "jobseeker_support",
@@ -208,12 +248,13 @@ class independent_earner_tax_credit_credit_period_months(Variable):
     documentation = (
         "Whole months in the tax year during which the person qualifies for "
         "the independent earner tax credit (section LC 13(6)). Defaults to 12 "
-        "when no modelled year-level exclusion holds (Jobseeker Support "
-        "including a linked partner's couple share, NZ Superannuation, or a "
-        "parent in a family with positive modelled Working for Families "
-        "credits) and 0 when an exclusion holds. Set explicitly to override "
-        "for part-year benefit receipt or residence (sentinel -1 defers to "
-        "the exclusion-based default; values are stored in float32 by Core)."
+        "when no modelled year-level exclusion holds (positive Jobseeker "
+        "Support including a linked partner's couple share, positive NZ "
+        "Superannuation, receiving_veterans_pension, or a parent in a family "
+        "with positive modelled Working for Families credits) and 0 when an "
+        "exclusion holds. Set explicitly to override for part-year benefit "
+        "receipt or residence (sentinel -1 defers to the exclusion-based "
+        "default; values are stored in float32 by Core)."
     )
     reference = (PART_L + "#DLM1949201",)
 
@@ -282,15 +323,24 @@ class independent_earner_tax_credit(Variable):
         "Income Tax Act 2007 (and split-year transitional sections LC 14 and "
         "LC 15 for the 2024-25 tax year, period 2025). Bare year N refers to "
         "the tax year ending on 31 March N (matching income_tax and Working "
-        "for Families); non-January-1 year periods raise an error, and Core "
-        "answers a monthly request by dividing that calendar year's annual "
-        "credit by 12. For 2024-25, the formula follows the statutory text of "
-        "ss LC 14(6) and LC 15(6) (prorating each part by eligible whole days "
-        "divided by 365, each floored at zero) rather than Inland Revenue's "
-        "simplified 2025 IR3 worksheet (which applies fixed 121/365 and "
-        "244/365 weights and prorates the combined result by whole months). "
-        "Assumes NZ residence and no veteran's pension, minimum family tax "
-        "credit, or overseas equivalent. Modeled from period 2022 onwards."
+        "for Families); non-January-1 year periods raise on cold evaluation "
+        "(note that once bare year N is cached, Core's policyengine-core#526 "
+        "cache key aliases same-month periods such as year:N-01-02 or "
+        "month:N-01:12 to N before the formula runs), and Core answers a "
+        "monthly request by dividing that calendar year's annual credit by "
+        "12. Component incomes stored in Core's float32 are recovered to "
+        "exact cents up to ~$131,072 per component; for larger offsetting "
+        "income and loss components that need exact-cent netting, supply "
+        "taxable_income directly. For 2024-25, the formula follows the "
+        "statutory text of ss LC 14(6) and LC 15(6) (prorating each part by "
+        "eligible whole days divided by 365, each floored at zero) rather "
+        "than Inland Revenue's simplified 2025 IR3 worksheet (which applies "
+        "fixed 121/365 and 244/365 weights and prorates the combined result "
+        "by whole months). Excludes positive Jobseeker Support, positive NZ "
+        "Superannuation, receiving_veterans_pension, and parents in families "
+        "with positive modelled WFF credits; assumes NZ residence and no "
+        "minimum family tax credit or overseas equivalent. Modeled from "
+        "period 2022 onwards."
     )
     reference = (
         PART_L + "#DLM1949201",
