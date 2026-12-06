@@ -598,7 +598,12 @@ def test_given_days_set_the_in_work_tax_credit_weeks(
         "in_work_tax_credit_last_day": last,
     }
     amounts = _amounts(system, [parent], [CHILD], inputs)
-    assert amounts == _close(7_921, 7_670 * weeks / 52, 0)
+    # Jobseeker Support ($19,372.60) plus its s 350 tax ($2,785.70) adds
+    # $22,158.30 to family_scheme_income alongside $30,000 wages ($52,158.30
+    # total -> 7,258 complete dollars over $44,900 × 0.275 = $1,995.95
+    # abatement, leaving $5,925.05 FTC).
+    expected_ftc = 5_925.05 if parent.get("receiving_jobseeker_support") else 7_921
+    assert amounts == _close(expected_ftc, 7_670 * weeks / 52, 0)
 
 
 @pytest.mark.parametrize(
@@ -662,8 +667,13 @@ def test_one_familys_statuses_leave_another_familys_defaults(system):
 def test_an_excluded_payment_bars_the_couple_from_one_credit(system, status):
     partner = {**PARTNER, status: True}
     worker = {**WORKER, "has_partner": True}
-    assert _amounts(system, [worker, partner], [CHILD]) == _close(7_921, 0, 0)
-    # A child's own payment does not.
+    # When the partner receives Jobseeker Support (couple rate $16,482.44 plus
+    # s 350 tax $2,172.90 = $18,655.34), combined family_income is $48,655.34
+    # (3,755 complete dollars over $44,900 × 0.275 = $1,032.625 abatement,
+    # leaving $6,888.375 FTC).
+    expected_ftc = 6_888.375 if status == "receiving_jobseeker_support" else 7_921
+    assert _amounts(system, [worker, partner], [CHILD]) == _close(expected_ftc, 0, 0)
+    # A child's own payment does not bar the credit or enter family_income.
     child = {**CHILD, status: True}
     assert _amounts(system, [worker, PARTNER], [child]) == _close(7_921, 7_670, 0)
 

@@ -551,7 +551,6 @@ class mftc_net_family_scheme_income(Variable):
         raw_ft_income = _calc_float64(members, "mftc_full_time_weeks_income", period)
         fsi = _calc_float64(members, "family_scheme_income", period)
         wages = _calc_float64(members, "employment_income", period)
-        nzs = _calc_float64(members, "nz_superannuation", period)
 
         child_passive_family = (
             np.asarray(
@@ -581,7 +580,7 @@ class mftc_net_family_scheme_income(Variable):
                 0.0,
             )
 
-        annual_non_wage = (fsi - wages) + nzs + child_passive_person
+        annual_non_wage = (fsi - wages) + child_passive_person
         non_wage_share = np.where(
             person_weeks >= float(WEEKS_IN_YEAR),
             1.0,

@@ -2,6 +2,9 @@
 
 from policyengine_nz.model_api import *
 
+from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
+    benefit_recipients,
+)
 from policyengine_nz.working_for_families import (
     add_cents,
     caregivers,
@@ -95,22 +98,38 @@ class family_scheme_income(Variable):
     label = "Family scheme income from modelled sources"
     documentation = (
         "Employment income, plus self-employment and investment income each "
-        "floored at zero, each rounded to the nearest cent and added in whole "
-        "cents. Section MB 3(2) ignores an "
-        "activity that makes a net loss, so a loss cannot offset other income "
-        "or a partner's income. The model treats a person's self-employment as "
-        "one activity and their investments as another, unless "
-        "self_employment_activity_losses or investment_activity_losses gives "
-        "the losses of separate activities. Main benefits, NZ Superannuation "
-        "and other family scheme income are not yet included."
+        "floored at zero, plus (from 1 April 2022) NZ Superannuation (section "
+        "CF 1(1)(e)) and Jobseeker Support (section CF 1(1)(c)) together with "
+        "jobseeker_support_tax (Social Security Act 2018 section 351(b)(iv)), "
+        "each rounded to the nearest cent and added in whole cents. Section "
+        "MB 3(2) ignores an activity that makes a net loss, so a loss cannot "
+        "offset other income or a partner's income. The model treats a "
+        "person's self-employment as one activity and their investments as "
+        "another, unless self_employment_activity_losses or "
+        "investment_activity_losses gives the losses of separate activities. "
+        "The benefit rates start on 1 April 2022; for a period starting "
+        "earlier, family_scheme_income leaves out both benefits and raises an "
+        "error when receiving_nz_super or receiving_jobseeker_support marks "
+        "anyone as a recipient. Protected months (sections MD 14 and MG 4) "
+        "are not modelled. Other unmodelled main benefits and section MB "
+        "adjustments are not yet included."
     )
     reference = (
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518454.html",
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518463.html",
+        "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1512819.html",
+        "https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783844.html",
     )
     unit = NZD
 
     def formula(person, period, parameters):
+        if np.any(benefit_recipients(person, period)):
+            raise ValueError(
+                "NZ Superannuation and Jobseeker Support are modelled from 1 April "
+                f"2022, so family scheme income for period {period} cannot include them. "
+                "Use a period that starts on or after 1 April 2022, such as 2023."
+            )
+
         def amount(name):
             return whole_cents(entity_values(person, name, period))
 
@@ -122,6 +141,31 @@ class family_scheme_income(Variable):
         employment = amount("employment_income")
         return stored(
             add_cents(employment, positive(business), positive(investment)), 100
+        )
+
+    def formula_2022_04_01(person, period, parameters):
+        def amount(name):
+            return whole_cents(entity_values(person, name, period))
+
+        business = add_cents(
+            amount("self_employment_income"),
+            positive(amount("self_employment_activity_losses")),
+        )
+        investment = investment_cents(person, period)
+        employment = amount("employment_income")
+        nz_super = amount("nz_superannuation")
+        jobseeker = amount("jobseeker_support")
+        jobseeker_tax = amount("jobseeker_support_tax")
+        return stored(
+            add_cents(
+                employment,
+                positive(business),
+                positive(investment),
+                nz_super,
+                jobseeker,
+                jobseeker_tax,
+            ),
+            100,
         )
 
 

@@ -1,0 +1,1 @@
+Include NZ Superannuation, Jobseeker Support, and Jobseeker Support tax in `family_scheme_income` from 1 April 2022 for Working for Families income testing (ITA 2007 ss MB 1(1), CF 1(1)(c), CF 1(1)(e); SSA 2018 s 351(b)(iv)).
