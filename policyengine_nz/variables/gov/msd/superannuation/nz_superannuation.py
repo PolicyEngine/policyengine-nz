@@ -238,16 +238,19 @@ def _hospital_reduced_mask(person, period, parameters):
 
     unit = person.benefit_unit
     adult = person.has_role(BenefitUnit.ADULT)
+    household = person.household.members_entity_id
 
     def partner_sum(values):
         return unit.sum(values, role=BenefitUnit.ADULT) - values
 
-    # Link partners in a two-adult benefit unit where both are partnered,
-    # preserving linkage even when one spouse resides in hospital/care.
+    # Link partners only in a two-adult benefit unit where both are partnered
+    # and in the same household (matching jobseeker_support; omitting
+    # benefit_units puts unrelated households into one default benefit unit).
     with_partner = (
         adult
         & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
         & (unit.sum(has_partner, role=BenefitUnit.ADULT) == 2)
+        & (partner_sum(household) == household)
     )
 
     with np.errstate(invalid="ignore"):

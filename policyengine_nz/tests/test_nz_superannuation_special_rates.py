@@ -490,6 +490,28 @@ def test_hospital_s19_9_cap_both_hospitalised_and_s19_7c_funded_care(system):
     )
 
 
+def test_unrelated_adults_in_separate_households_are_not_linked_without_shared_household(
+    system,
+):
+    """Omitting benefit_units puts unrelated households in one default unit; do not link them."""
+    situation = {
+        "people": {"a": {}, "b": {}},
+        "households": {
+            "h1": {"members": ["a"]},
+            "h2": {"members": ["b"]},
+        },
+    }
+    sim = Simulation(tax_benefit_system=system, situation=situation)
+    sim.set_input("age", PERIOD, np.array([70.0, 70.0]))
+    sim.set_input("receiving_nz_super", PERIOD, np.array([True, True]))
+    sim.set_input("has_partner", PERIOD, np.array([True, True]))
+    sim.set_input("nz_super_hospital_weeks", PERIOD, np.array([20.0, 0.0]))
+    # Adult b in h2 is NOT adult a's spouse -> stays at ordinary $25,591.28 (not $33,663.24).
+    assert sim.calculate("nz_superannuation", PERIOD)[1] == pytest.approx(
+        25_591.28, abs=0.05
+    )
+
+
 # Case 17: Parameter dates across 31 March and 1 April 2026 (and full 2022-2026 series).
 @pytest.mark.parametrize(
     ("day", "cl1a", "cl1b", "cl3_net"),
