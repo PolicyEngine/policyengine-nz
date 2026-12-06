@@ -198,15 +198,18 @@ def test_an_area_outside_1_to_4_gives_no_supplement(system, area):
 
 
 @pytest.mark.parametrize(
-    "variable",
+    ("variable", "year", "expected"),
     [
-        "accommodation_supplement_weekly_base_rate",
-        "accommodation_supplement_cash_assets",
+        ("accommodation_supplement_weekly_base_rate", "2022", -1),
+        ("accommodation_supplement_weekly_base_rate", "2026", 361.32),
+        ("accommodation_supplement_cash_assets", "2026", -1),
     ],
 )
-def test_not_assessed_is_minus_one(system, variable):
+def test_defaults_for_unassessed_base_rate_and_cash_assets(
+    system, variable, year, expected
+):
     simulation = SimulationBuilder().build_default_simulation(system, count=1)
-    assert simulation.calculate(variable, "2026").tolist() == [-1]
+    assert simulation.calculate(variable, year).tolist() == pytest.approx([expected])
 
 
 # A renter in Area 1 pays $320 a week, has a base rate of $400 and lets a
@@ -315,18 +318,615 @@ def test_unbounded_costs_and_base_rate_give_no_supplement(system):
     assert simulation.calculate(AMOUNT, "2026")[0] == 0
 
 
-def test_every_variable_is_annual_and_only_the_amount_is_a_flow(system):
+def test_every_variable_is_annual_and_only_annual_amounts_are_flows(system):
     variables = {
         name: variable
         for name, variable in system.variables.items()
-        if name.startswith("accommodation_supplement_")
+        if name.startswith("accommodation_supplement")
     }
-    assert set(variables) == {*INPUTS, AMOUNT, ASSETS_TEST}
+    flows = {AMOUNT, "accommodation_supplement"}
+    assert set(variables) == {
+        *INPUTS,
+        *flows,
+        ASSETS_TEST,
+        "accommodation_supplement_weekly_before_abatement",
+        "accommodation_supplement_beneficiary_status",
+        "accommodation_supplement_is_beneficiary",
+        "accommodation_supplement_assessed_weekly_base_rate",
+        "accommodation_supplement_assessed_weekly_income",
+        "accommodation_supplement_weekly_assessable_income",
+        "accommodation_supplement_relevant_weekly_income",
+        "accommodation_supplement_weekly_income_level",
+        "accommodation_supplement_weekly_income_reduction",
+        "accommodation_supplement_is_excluded_by_pension_income",
+    }
     for name, variable in variables.items():
         assert variable.definition_period == YEAR, name
-        flow = name == AMOUNT
+        flow = name in flows
         expected = QuantityType.FLOW if flow else QuantityType.STOCK
         assert variable.quantity_type == expected, name
+
+
+def test_per_person_overrides_preserve_calculated_values_for_others(system):
+    simulation = SimulationBuilder().build_default_simulation(system, count=2)
+    base_inputs = {
+        "accommodation_supplement_area": [2, 2],
+        "accommodation_supplement_weekly_costs": [200.0, 200.0],
+        "accommodation_supplement_cash_assets": [2000.0, 2000.0],
+        "age": [35, 30],
+        "receiving_jobseeker_support": [False, True],
+        "employment_income": [41600.0, 0.0],
+        "accommodation_supplement_beneficiary_status": ["BENEFICIARY", "AUTOMATIC"],
+        "accommodation_supplement_assessed_weekly_base_rate": [400.0, -1.0],
+    }
+    for variable, values in base_inputs.items():
+        simulation.set_input(variable, "2027", np.array(values))
+    assert simulation.calculate(
+        "accommodation_supplement_is_beneficiary", "2027"
+    ).tolist() == [
+        True,
+        True,
+    ]
+    assert simulation.calculate(
+        "accommodation_supplement_weekly_base_rate", "2027"
+    ).tolist() == pytest.approx([400.0, 372.55], abs=0.01)
+    assert simulation.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([3640.0, 3900.0])
+
+    income_sim = SimulationBuilder().build_default_simulation(system, count=2)
+    income_inputs = {
+        "accommodation_supplement_area": [2, 2],
+        "accommodation_supplement_weekly_costs": [200.0, 200.0],
+        "accommodation_supplement_cash_assets": [2000.0, 2000.0],
+        "age": [65, 65],
+        "receiving_nz_super": [True, True],
+        "employment_income": [41600.0, 41600.0],
+        "accommodation_supplement_assessed_weekly_income": [0.0, -1.0],
+    }
+    for variable, values in income_inputs.items():
+        income_sim.set_input(variable, "2027", np.array(values))
+    assert income_sim.calculate(
+        "accommodation_supplement_weekly_assessable_income", "2027"
+    ).tolist() == pytest.approx([0.0, 800.0])
+    assert income_sim.calculate(
+        "accommodation_supplement_is_excluded_by_pension_income", "2027"
+    ).tolist() == [False, True]
+    assert income_sim.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([1872.0, 0.0])
+
+
+def test_non_beneficiary_override_clears_paid_benefit_bases_while_keeping_assessed(
+    system,
+):
+    sim = SimulationBuilder().build_default_simulation(system, count=5)
+    inputs = {
+        "accommodation_supplement_area": [2, 2, 2, 2, 2],
+        "accommodation_supplement_weekly_costs": [200.0, 200.0, 200.0, 200.0, 200.0],
+        "accommodation_supplement_cash_assets": [
+            2000.0,
+            2000.0,
+            2000.0,
+            2000.0,
+            2000.0,
+        ],
+        "age": [35, 65, 65, 35, 65],
+        "receiving_jobseeker_support": [True, False, False, True, False],
+        "jobseeker_2013_transfer": [True, False, False, True, False],
+        "receiving_nz_super": [False, True, True, False, True],
+        "accommodation_supplement_beneficiary_status": [
+            "NON_BENEFICIARY",
+            "NON_BENEFICIARY",
+            "NON_BENEFICIARY",
+            "AUTOMATIC",
+            "BENEFICIARY",
+        ],
+        "accommodation_supplement_assessed_weekly_base_rate": [
+            -1.0,
+            -1.0,
+            410.0,
+            -1.0,
+            -1.0,
+        ],
+    }
+    for variable, values in inputs.items():
+        sim.set_input(variable, "2027", np.array(values))
+    assert sim.calculate(
+        "accommodation_supplement_is_beneficiary", "2027"
+    ).tolist() == [False, False, False, True, True]
+    assert sim.calculate(
+        "accommodation_supplement_weekly_base_rate", "2027"
+    ).tolist() == pytest.approx([372.55, 372.55, 410.0, 384.52, 595.57], abs=0.01)
+    assert sim.calculate("accommodation_supplement", "2027").tolist() == pytest.approx(
+        [3900.0, 3900.0, 3588.0, 3796.0, 1872.0]
+    )
+
+
+def test_linked_excluded_children_and_child_flag_fallback_stay_consistent(system):
+    from policyengine_core.simulations import Simulation
+
+    # A linked five-year-old marked excluded leaves Schedule 4 base, cut-out and
+    # cap childless while keeping total children for cash assets and deeming.
+    linked_excluded = Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                "adult": {
+                    "age": {"2027": 30},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 700},
+                    "accommodation_supplement_cash_assets": {"2027": 10000},
+                    "accommodation_supplement_excluded_children": {"2027": 1},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "benefit_units": {"unit": {"adults": ["adult"], "children": ["child"]}},
+        },
+    )
+    assert linked_excluded.calculate(
+        "accommodation_supplement_weekly_base_rate", "2027"
+    )[0] == pytest.approx(372.55, abs=0.01)
+    assert linked_excluded.calculate(
+        "accommodation_supplement_weekly_income_level", "2027"
+    )[0] == pytest.approx(693.0)
+    assert linked_excluded.calculate(
+        "accommodation_supplement_meets_cash_assets_test", "2027"
+    ).tolist() == [True, False]
+    assert linked_excluded.calculate("accommodation_supplement", "2027")[
+        0
+    ] == pytest.approx(52 * 165.0)
+
+    # A linked five-year-old marked excluded also keeps the $5,400 deeming
+    # threshold while reducing Schedule 4 base, income cut-out and cap.
+    deeming_excluded = Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                "adult": {
+                    "age": {"2027": 30},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 700},
+                    "accommodation_supplement_cash_assets": {"2027": 5500},
+                    "accommodation_supplement_assessed_weekly_income": {"2027": 693},
+                    "accommodation_supplement_excluded_children": {"2027": 1},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "benefit_units": {"unit": {"adults": ["adult"], "children": ["child"]}},
+        },
+    )
+    assert deeming_excluded.calculate(
+        "accommodation_supplement_weekly_income_reduction", "2027"
+    )[0] == pytest.approx(0.25)
+
+    # With only jobseeker_has_dependent_child set, cap selection uses the same
+    # included-child fallback as the base rate, income cut-out and assets test.
+    flag_only = Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                "adult": {
+                    "age": {"2027": 30},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 700},
+                    "accommodation_supplement_cash_assets": {"2027": 10000},
+                    "jobseeker_has_dependent_child": {"2027": True},
+                },
+            },
+            "benefit_units": {"unit": {"adults": ["adult"]}},
+        },
+    )
+    assert flag_only.calculate("accommodation_supplement_weekly_base_rate", "2027")[
+        0
+    ] == pytest.approx(673.8469, abs=0.01)
+    assert flag_only.calculate("accommodation_supplement_weekly_income_level", "2027")[
+        0
+    ] == pytest.approx(906.0)
+    assert flag_only.calculate("accommodation_supplement", "2027")[0] == pytest.approx(
+        52 * 235.0
+    )
+
+
+def test_partnered_beneficiary_ftc_ignores_adult_members_in_child_role(system):
+    from policyengine_core.simulations import Simulation
+
+    def _run(child_ages, excluded=0, count_override=0):
+        people = {
+            "p1": {
+                "age": {"2027": 35},
+                "receiving_jobseeker_support": {"2027": True},
+                "has_partner": {"2027": True},
+                "accommodation_supplement_area": {"2027": 2},
+                "accommodation_supplement_weekly_costs": {"2027": 300},
+                "accommodation_supplement_cash_assets": {"2027": 2000},
+                "accommodation_supplement_excluded_children": {"2027": excluded},
+                "accommodation_supplement_dependent_children": {"2027": count_override},
+            },
+            "p2": {
+                "age": {"2027": 35},
+                "receiving_jobseeker_support": {"2027": True},
+                "has_partner": {"2027": True},
+            },
+        }
+        child_ids = []
+        for idx, child_age in enumerate(child_ages):
+            cid = f"c{idx}"
+            people[cid] = {"age": {"2027": child_age}}
+            child_ids.append(cid)
+        return Simulation(
+            tax_benefit_system=system,
+            situation={
+                "people": people,
+                "benefit_units": {
+                    "unit": {"adults": ["p1", "p2"], "children": child_ids}
+                },
+            },
+        )
+
+    with_18yo = _run([5, 18])
+    assert with_18yo.calculate("accommodation_supplement_weekly_base_rate", "2027")[
+        0
+    ] == pytest.approx(821.7269, abs=0.01)
+    assert with_18yo.calculate("accommodation_supplement", "2027")[0] == pytest.approx(
+        3484.0
+    )
+
+    with_17yo = _run([5, 17])
+    assert with_17yo.calculate("accommodation_supplement_weekly_base_rate", "2027")[
+        0
+    ] == pytest.approx(669.40, abs=0.01)
+    assert with_17yo.calculate("accommodation_supplement", "2027")[0] == pytest.approx(
+        4836.0
+    )
+
+    with_excluded_16yo_and_count = _run([16], excluded=1, count_override=2)
+    assert with_excluded_16yo_and_count.calculate(
+        "accommodation_supplement_weekly_base_rate", "2027"
+    )[0] == pytest.approx(821.7269, abs=0.01)
+
+
+def test_cent_and_float64_precision_across_income_pension_and_payable(system):
+    # Offsetting annual inputs within Core's [-$131,072, $131,072] 32-bit exact
+    # cent range preserve exact vs 1-cent-below $36,088 ($694/week) boundaries.
+    inc_sim = SimulationBuilder().build_default_simulation(system, count=4)
+    inc_inputs = {
+        "accommodation_supplement_area": [2, 2, 2, 2],
+        "accommodation_supplement_weekly_costs": [198.90, 198.90, 198.90, 198.90],
+        "accommodation_supplement_cash_assets": [2000.0, 2000.0, 2000.0, 2000.0],
+        "age": [30, 30, 30, 30],
+        "employment_income": [100_000.01, 100_000.02, 131_071.99, 131_072.00],
+        "self_employment_income": [-63_912.02, -63_912.02, -94_984.00, -94_984.00],
+    }
+    for variable, values in inc_inputs.items():
+        inc_sim.set_input(variable, "2027", np.array(values))
+    assert inc_sim.calculate(
+        "accommodation_supplement_weekly_income_reduction", "2027"
+    ).tolist() == pytest.approx([0.0, 0.25, 0.0, 0.25])
+    assert inc_sim.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([3900.0, 3848.0, 3900.0, 3848.0])
+
+    # Explicit weekly assessable income overrides ($694.0) stay authoritative
+    # even when the calculated float64 weekly income rounds to the same float32.
+    for direct_weekly, expected_reduction, expected_payable in (
+        (None, 0.0, 3900.0),
+        (694.0, 0.25, 3848.0),
+    ):
+        tie_sim = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, values in {
+            "accommodation_supplement_area": [2],
+            "accommodation_supplement_weekly_costs": [198.90],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "age": [30],
+            "employment_income": [0.999999],
+            "self_employment_income": [36087.0],
+        }.items():
+            tie_sim.set_input(variable, "2027", np.array(values))
+        if direct_weekly is not None:
+            tie_sim.set_input(
+                "accommodation_supplement_weekly_assessable_income",
+                "2027",
+                np.array([direct_weekly]),
+            )
+        assert tie_sim.calculate(
+            "accommodation_supplement_weekly_income_reduction", "2027"
+        ).tolist() == pytest.approx([expected_reduction])
+        assert tie_sim.calculate(
+            "accommodation_supplement", "2027"
+        ).tolist() == pytest.approx([expected_payable])
+
+    # Pension test excludes distinguishable float32 amounts just above $740.81
+    # while accepting annual amounts equal to 52 * $740.81.
+    pen_sim = SimulationBuilder().build_default_simulation(system, count=4)
+    pen_inputs = {
+        "age": [65, 65, 65, 65],
+        "receiving_nz_super": [True, True, True, True],
+        "accommodation_supplement_area": [1, 1, 1, 1],
+        "accommodation_supplement_weekly_costs": [250.0, 250.0, 250.0, 250.0],
+        "accommodation_supplement_cash_assets": [2000.0, 2000.0, 2000.0, 2000.0],
+        "employment_income": [38_522.12, 0.0, 0.0, 0.0],
+        "accommodation_supplement_assessed_weekly_income": [
+            -1.0,
+            740.81,
+            740.81006,
+            740.82,
+        ],
+    }
+    for variable, values in pen_inputs.items():
+        pen_sim.set_input(variable, "2027", np.array(values))
+    assert pen_sim.calculate(
+        "accommodation_supplement_is_excluded_by_pension_income", "2027"
+    ).tolist() == [False, False, True, True]
+
+    # Unrounded weekly gross before regulation 19 ceiling preserves $141 above
+    # $140 without bumping exact integer results like $28 from float64 noise.
+    pay_sim = SimulationBuilder().build_default_simulation(system, count=2)
+    pay_inputs = {
+        "accommodation_supplement_area": [1, 1],
+        "accommodation_supplement_weekly_costs": [300.0, 130.33],
+        "accommodation_supplement_cash_assets": [2000.0, 2000.0],
+        "accommodation_supplement_assessed_weekly_base_rate": [399.99997, 361.32],
+    }
+    for variable, values in pay_inputs.items():
+        pay_sim.set_input(variable, "2027", np.array(values))
+    assert pay_sim.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([7332.0, 1456.0])
+
+    # Explicit $140 gross overrides keep $7,280 in every formula period (including
+    # on a fresh inheriting branch and on a branch overriding calculated gross),
+    # while uncached runs without an explicit input still keep $7,332.
+    for period in ("2019", "2027", "2028"):
+        override_sim = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, value in {
+            "accommodation_supplement_area": [1],
+            "accommodation_supplement_weekly_costs": [300.0],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "accommodation_supplement_assessed_weekly_base_rate": [399.99997],
+            "accommodation_supplement_weekly_before_abatement": [140.0],
+        }.items():
+            override_sim.set_input(variable, period, np.array(value))
+        branch = override_sim.get_branch("inherited_override")
+        assert (
+            branch.get_holder("accommodation_supplement").get_array(
+                period, branch.branch_name
+            )
+            is None
+        )
+        assert branch.calculate("accommodation_supplement", period).tolist() == (
+            pytest.approx([7280.0])
+        )
+        assert override_sim.calculate("accommodation_supplement", period).tolist() == (
+            pytest.approx([7280.0])
+        )
+
+        # Parent calculates derived float32 $140 gross without caching payable,
+        # then branch sets an explicit $140.0 gross input.
+        derived_parent = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, value in {
+            "accommodation_supplement_area": [1],
+            "accommodation_supplement_weekly_costs": [300.0],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "accommodation_supplement_assessed_weekly_base_rate": [399.99997],
+        }.items():
+            derived_parent.set_input(variable, period, np.array(value))
+        assert derived_parent.calculate(
+            "accommodation_supplement_weekly_before_abatement", period
+        ).tolist() == pytest.approx([140.0])
+        branch_override = derived_parent.get_branch("direct_gross_override")
+        branch_override.set_input(
+            "accommodation_supplement_weekly_before_abatement",
+            period,
+            np.array([140.0]),
+        )
+        assert (
+            branch_override.get_holder("accommodation_supplement").get_array(
+                period, branch_override.branch_name
+            )
+            is None
+        )
+        assert branch_override.calculate(
+            "accommodation_supplement", period
+        ).tolist() == pytest.approx([7280.0])
+        assert derived_parent.calculate(
+            "accommodation_supplement", period
+        ).tolist() == pytest.approx([7332.0])
+
+        # Skipping storage of accommodation_supplement_weekly_before_abatement
+        # still recovers float64 gross ($7,332) unless explicitly overridden.
+        uncached_sim = SimulationBuilder().build_default_simulation(system, count=1)
+        for variable, value in {
+            "accommodation_supplement_area": [1],
+            "accommodation_supplement_weekly_costs": [300.0],
+            "accommodation_supplement_cash_assets": [2000.0],
+            "accommodation_supplement_assessed_weekly_base_rate": [399.99997],
+        }.items():
+            uncached_sim.set_input(variable, period, np.array(value))
+        prior_blacklist = system.cache_blacklist
+        try:
+            system.cache_blacklist = {
+                "accommodation_supplement_weekly_before_abatement"
+            }
+            uncached_sim.opt_out_cache = True
+            assert uncached_sim.calculate(
+                "accommodation_supplement", period
+            ).tolist() == pytest.approx([7332.0])
+            assert (
+                uncached_sim.get_holder(
+                    "accommodation_supplement_weekly_before_abatement"
+                ).get_array(period, uncached_sim.branch_name)
+                is None
+            )
+        finally:
+            system.cache_blacklist = prior_blacklist
+
+
+def test_partnered_sole_parent_and_mixed_beneficiary_couples(system):
+    from policyengine_core.simulations import Simulation
+
+    # Excluded linked child keeps partnered is_sole_parent out of clause 6 for
+    # both non-beneficiaries and paid Jobseeker recipients.
+    def _sole_parent_couple(paid, sole_parent):
+        return Simulation(
+            tax_benefit_system=system,
+            situation={
+                "people": {
+                    "p1": {
+                        "age": {"2027": 30},
+                        "has_partner": {"2027": True},
+                        "is_sole_parent": {"2027": sole_parent},
+                        "receiving_jobseeker_support": {"2027": paid},
+                        "accommodation_supplement_area": {"2027": 2},
+                        "accommodation_supplement_weekly_costs": {"2027": 300},
+                        "accommodation_supplement_cash_assets": {"2027": 2000},
+                        "accommodation_supplement_excluded_children": {"2027": 1},
+                        "accommodation_supplement_assessed_weekly_income": {
+                            "2027": 0 if paid else 1000
+                        },
+                    },
+                    "p2": {
+                        "age": {"2027": 30},
+                        "has_partner": {"2027": True},
+                        "receiving_jobseeker_support": {"2027": paid},
+                    },
+                    "child": {"age": {"2027": 5}},
+                },
+                "benefit_units": {
+                    "unit": {"adults": ["p1", "p2"], "children": ["child"]}
+                },
+            },
+        )
+
+    nb_excluded = _sole_parent_couple(paid=False, sole_parent=True)
+    assert nb_excluded.calculate(
+        "accommodation_supplement_weekly_income_level", "2027"
+    )[0] == pytest.approx(1066.0)
+    assert nb_excluded.calculate(
+        "accommodation_supplement_weekly_income_reduction", "2027"
+    )[0] == pytest.approx(0.0)
+    assert nb_excluded.calculate("accommodation_supplement", "2027")[
+        0
+    ] == pytest.approx(5200.0)
+
+    paid_excluded = _sole_parent_couple(paid=True, sole_parent=True)
+    assert paid_excluded.calculate("accommodation_supplement_weekly_base_rate", "2027")[
+        0
+    ] == pytest.approx(633.94, abs=0.01)
+    assert paid_excluded.calculate("accommodation_supplement", "2027")[
+        0
+    ] == pytest.approx(5200.0)
+
+    # A NON_BENEFICIARY override on one partner gives the automatic paid Jobseeker
+    # partner their clause 1(g)(i) $316.97 rate ($8,060 payable) and gives the
+    # overridden partner the couple non-beneficiary rate ($633.94 / $5,200).
+    mixed_couple = Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                "auto": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 300},
+                    "accommodation_supplement_cash_assets": {"2027": 2000},
+                },
+                "overridden": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "accommodation_supplement_beneficiary_status": {
+                        "2027": "NON_BENEFICIARY"
+                    },
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 300},
+                    "accommodation_supplement_cash_assets": {"2027": 2000},
+                },
+            },
+            "benefit_units": {"unit": {"adults": ["auto", "overridden"]}},
+        },
+    )
+    assert mixed_couple.calculate(
+        "accommodation_supplement_is_beneficiary", "2027"
+    ).tolist() == [True, False]
+    assert mixed_couple.calculate(
+        "accommodation_supplement_weekly_base_rate", "2027"
+    ).tolist() == pytest.approx([316.97, 633.94], abs=0.01)
+    assert mixed_couple.calculate(
+        "accommodation_supplement", "2027"
+    ).tolist() == pytest.approx([8060.0, 5200.0])
+
+    # Uncached automatic status keeps the unknown-partner fallback (-1 / $0)
+    # when a linked partner has a positive grant with zero annual payment,
+    # whereas an explicit direct [True, False] override still gives $8,060.
+    def _unpaid_grant_couple(explicit_bool=None):
+        uncached_couple = Simulation(
+            tax_benefit_system=system,
+            situation={
+                "people": {
+                    "paid": {
+                        "age": {"2027": 35},
+                        "has_partner": {"2027": True},
+                        "receiving_jobseeker_support": {"2027": True},
+                        "jobseeker_support": {"2027": 10000},
+                        "accommodation_supplement_area": {"2027": 1},
+                        "accommodation_supplement_weekly_costs": {"2027": 300},
+                        "accommodation_supplement_cash_assets": {"2027": 2000},
+                    },
+                    "unpaid": {
+                        "age": {"2027": 35},
+                        "has_partner": {"2027": True},
+                        "receiving_jobseeker_support": {"2027": True},
+                        "jobseeker_support": {"2027": 0},
+                        "accommodation_supplement_area": {"2027": 1},
+                        "accommodation_supplement_weekly_costs": {"2027": 300},
+                        "accommodation_supplement_cash_assets": {"2027": 2000},
+                    },
+                },
+                "benefit_units": {"unit": {"adults": ["paid", "unpaid"]}},
+            },
+        )
+        if explicit_bool is not None:
+            uncached_couple.set_input(
+                "accommodation_supplement_is_beneficiary",
+                "2027",
+                np.array(explicit_bool),
+            )
+        return uncached_couple
+
+    for is_uncached in (False, True):
+        prior_blacklist = system.cache_blacklist
+        try:
+            if is_uncached:
+                system.cache_blacklist = {"accommodation_supplement_is_beneficiary"}
+            auto_unpaid = _unpaid_grant_couple()
+            auto_unpaid.opt_out_cache = is_uncached
+            assert auto_unpaid.calculate(
+                "accommodation_supplement_weekly_base_rate", "2027"
+            )[0] == pytest.approx(-1.0)
+            assert auto_unpaid.calculate("accommodation_supplement", "2027")[
+                0
+            ] == pytest.approx(0.0)
+            if is_uncached:
+                assert (
+                    auto_unpaid.get_holder(
+                        "accommodation_supplement_is_beneficiary"
+                    ).get_array("2027", auto_unpaid.branch_name)
+                    is None
+                )
+
+            direct_unpaid = _unpaid_grant_couple(explicit_bool=[True, False])
+            direct_unpaid.opt_out_cache = is_uncached
+            assert direct_unpaid.calculate(
+                "accommodation_supplement_weekly_base_rate", "2027"
+            ).tolist() == pytest.approx([316.97, 633.94], abs=0.01)
+            assert direct_unpaid.calculate(
+                "accommodation_supplement", "2027"
+            ).tolist() == pytest.approx([8060.0, 5200.0])
+        finally:
+            system.cache_blacklist = prior_blacklist
 
 
 # The documentation states the rules a caller needs to set the inputs.
@@ -348,6 +948,10 @@ def test_every_variable_is_annual_and_only_the_amount_is_a_flow(system):
         (ASSETS_TEST, "26 November 2018"),
         ("accommodation_supplement_cash_assets", "section 67(c)"),
         ("accommodation_supplement_weekly_costs", "section 68(1)"),
+        (
+            "accommodation_supplement_weekly_assessable_income",
+            "preserving whole cents between -$131,072 and $131,072",
+        ),
         ("accommodation_supplement_weekly_costs", "the total of both members' costs"),
     ],
 )

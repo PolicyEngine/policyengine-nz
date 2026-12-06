@@ -1,0 +1,45 @@
+description: Weekly Accommodation Supplement income limits for NZ Super and veteran's pension recipients
+metadata:
+  label: Schedule 5 Part 2 income limits
+  reference:
+    - &schedule_5
+      title: Social Security Act 2018 as at 1 April 2026, Schedule 5 Part 2
+      href: https://www.legislation.govt.nz/act/public/2018/32/en/2026-04-01/sections/DLM6784893/
+    - &order_2026
+      title: Social Security (Rates of Benefits and Allowances) Order 2026 (SL 2026/36), clause 7(1) and Schedule 2 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/36/en/latest/sections/LMS1574014/
+single_16_or_17:
+  description: Clause 5 limit for a single person aged 16 or 17 without dependent children
+  metadata:
+    unit: currency-NZD
+  values:
+    2025-04-01: {value: 625.16, metadata: {reference: [*order_2026]}}
+    2026-04-01: {value: 644.59, metadata: {reference: [*schedule_5]}}
+single:
+  description: Clause 6 limit for any other single person without dependent children
+  metadata:
+    unit: currency-NZD
+  values:
+    2025-04-01: {value: 718.48, metadata: {reference: [*order_2026]}}
+    2026-04-01: {value: 740.81, metadata: {reference: [*schedule_5]}}
+partnered:
+  description: Clause 7 limit for a person in a relationship, with or without dependent children
+  metadata:
+    unit: currency-NZD
+  values:
+    2025-04-01: {value: 1043.60, metadata: {reference: [*order_2026]}}
+    2026-04-01: {value: 1076.04, metadata: {reference: [*schedule_5]}}
+sole_parent_one_child:
+  description: Clause 8 limit for a sole parent with one dependent child
+  metadata:
+    unit: currency-NZD
+  values:
+    2025-04-01: {value: 871.86, metadata: {reference: [*order_2026]}}
+    2026-04-01: {value: 898.96, metadata: {reference: [*schedule_5]}}
+sole_parent_multiple_children:
+  description: Clause 9 limit for any other sole parent
+  metadata:
+    unit: currency-NZD
+  values:
+    2025-04-01: {value: 918.54, metadata: {reference: [*order_2026]}}
+    2026-04-01: {value: 947.09, metadata: {reference: [*schedule_5]}}

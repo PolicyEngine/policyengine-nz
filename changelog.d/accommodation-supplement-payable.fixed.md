@@ -1,0 +1,1 @@
+Calculate the payable Accommodation Supplement with regulation 17 base rates, regulation 18 income reductions, and regulation 19 weekly rounding. Apply the cash assets test and the section 67(e) income exclusion for NZ Super and veteran's pension recipients.
