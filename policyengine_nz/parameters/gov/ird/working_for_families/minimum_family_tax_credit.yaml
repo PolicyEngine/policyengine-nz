@@ -1,0 +1,99 @@
+description: Minimum Family Tax Credit parameters under subpart ME and section MA 7 of the Income Tax Act 2007.
+metadata:
+  label: Minimum Family Tax Credit
+  reference:
+    - &me1
+      title: Income Tax Act 2007, s ME 1
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1518569/#DLM1518571
+    - &ma7
+      title: Income Tax Act 2007, s MA 7
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1518405/#DLM1518419
+
+prescribed_amount:
+  description: Annual net family income threshold (prescribed amount) for the Minimum Family Tax Credit under section ME 1(3)(a).
+  metadata:
+    unit: currency-NZD
+    period: year
+    label: Minimum Family Tax Credit prescribed amount
+    reference:
+      - *me1
+  values:
+    2021-04-01:
+      value: 30576
+      metadata:
+        reference:
+          - title: Taxation (COVID-19 Resurgence Support Payments and Other Matters) Act 2021, s 10(1)
+            href: https://www.legislation.govt.nz/act/public/2021/1/en/latest/
+    2021-07-01:
+      value: 31096
+      metadata:
+        reference:
+          - title: Taxation (Budget 2021 and Remedial Measures) Act 2021, s 4
+            href: https://www.legislation.govt.nz/act/public/2021/19/en/latest/
+    2022-04-01:
+      value: 32864
+      metadata:
+        reference:
+          - title: Taxation (COVID-19 Support Payments and Working for Families Tax Credits) Act 2021, section 12(1)
+            href: https://www.legislation.govt.nz/act/public/2021/52/en/latest/
+    2023-04-01:
+      value: 34216
+      metadata:
+        reference:
+          - title: Income Tax (Tax Credit) Order 2022 (SL 2022/296), clause 5(1)
+            href: https://www.legislation.govt.nz/regulation/public/2022/0296/latest/whole.html
+    2024-04-01:
+      value: 35204
+      metadata:
+        reference:
+          - title: Social Security (Benefits Adjustment) and Income Tax (Minimum Family Tax Credit) Amendment Act 2024, s 10(1)
+            href: https://www.legislation.govt.nz/act/public/2024/3/en/latest/
+    2024-07-31:
+      value: 35316
+      metadata:
+        reference:
+          - title: Taxation (Budget Measures) Act 2024, section 28
+            href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/
+    2026-04-01:
+      value: 36604
+      metadata:
+        reference:
+          - title: Income Tax (Tax Credit) Order 2025 (SL 2025/260), clause 5(1)
+            href: https://www.legislation.govt.nz/regulation/public/2025/0260/latest/whole.html
+    2027-04-01:
+      value: 37411
+      metadata:
+        reference:
+          - title: Income Tax (Minimum Family Tax Credit) Order 2026 (SL 2026/340)
+            href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/340/en/latest/
+
+full_time_hours:
+  description: Minimum weekly qualifying PAYE (plus s MA 7(2) deemed) hours required to be a full-time earner under section MA 7(1).
+  single:
+    description: Weekly hours threshold for a person without a spouse, civil union partner, or de facto partner (s MA 7(1)(a)).
+    metadata:
+      unit: /1
+      label: MFTC full-time weekly hours (single)
+      reference:
+        - *ma7
+    values:
+      2021-04-01:
+        value: 20
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, s MA 7(1)(a)
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1518405/#DLM1518419
+  couple:
+    description: Combined weekly hours threshold for a couple (s MA 7(1)(b)).
+    metadata:
+      unit: /1
+      label: MFTC full-time weekly hours (couple)
+      reference:
+        - *ma7
+    values:
+      2021-04-01:
+        value: 30
+        metadata:
+          reference:
+            - title: Income Tax Act 2007, s MA 7(1)(b)
+              href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1518405/#DLM1518419

@@ -281,6 +281,70 @@ SOURCES = {
     "family_scheme_income.child_passive_income_exemption": [
         ("2021-04-01", in_force_2021("MB 11(2)", "DLM3661995", REMEDIAL_2011)),
     ],
+    "minimum_family_tax_credit.prescribed_amount": [
+        (
+            "2021-04-01",
+            (
+                "Taxation (COVID-19 Resurgence Support Payments and Other Matters) Act 2021, s 10(1)",
+                ACTS + "2021/1/en/latest/",
+            ),
+        ),
+        (
+            "2021-07-01",
+            (
+                "Taxation (Budget 2021 and Remedial Measures) Act 2021, s 4",
+                ACTS + "2021/19/en/latest/",
+            ),
+        ),
+        (
+            "2022-04-01",
+            covid_2021("12(1)"),
+        ),
+        (
+            "2023-04-01",
+            order(2022, 296, "5(1)"),
+        ),
+        (
+            "2024-04-01",
+            (
+                "Social Security (Benefits Adjustment) and Income Tax (Minimum Family Tax Credit) Amendment Act 2024, s 10(1)",
+                ACTS + "2024/3/en/latest/",
+            ),
+        ),
+        (
+            "2024-07-31",
+            budget(2024, 28),
+        ),
+        (
+            "2026-04-01",
+            order(2025, 260, "5(1)"),
+        ),
+        (
+            "2027-04-01",
+            (
+                "Income Tax (Minimum Family Tax Credit) Order 2026 (SL 2026/340)",
+                "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/340/en/latest/",
+            ),
+        ),
+    ],
+    "minimum_family_tax_credit.full_time_hours.single": [
+        (
+            "2021-04-01",
+            (
+                "Income Tax Act 2007, s MA 7(1)(a)",
+                ACTS + "2007/97/en/latest/parts/DLM1518405/#DLM1518419",
+            ),
+        ),
+    ],
+    "minimum_family_tax_credit.full_time_hours.couple": [
+        (
+            "2021-04-01",
+            (
+                "Income Tax Act 2007, s MA 7(1)(b)",
+                ACTS + "2007/97/en/latest/parts/DLM1518405/#DLM1518419",
+            ),
+        ),
+    ],
 }
 
 
@@ -319,7 +383,7 @@ def test_every_parameter_is_checked():
         if hasattr(leaf, "values_list")
     }
     assert leaves == set(SOURCES)
-    assert sum(len(rows) for rows in SOURCES.values()) == 32
+    assert sum(len(rows) for rows in SOURCES.values()) == 42
 
 
 def test_the_best_start_cohort_description_names_the_due_date():
