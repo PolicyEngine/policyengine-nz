@@ -1,5 +1,6 @@
 """Tests for the Independent Earner Tax Credit (s LC 13, ss LC 14-15, s LA 2)."""
 
+import numpy as np
 import pytest
 from policyengine_core.simulations import Simulation
 
@@ -30,6 +31,72 @@ def test_ietc_2026_2027_thresholds(period, income, expected):
     assert sim.calculate("independent_earner_tax_credit", period)[0] == pytest.approx(
         expected, abs=1e-4
     )
+
+
+def test_ietc_exact_24000_sum_across_income_components_avoids_float32_drop():
+    sim = _sim(
+        {
+            "people": {
+                "p": {
+                    "employment_income": {"2026": 10_000.0},
+                    "self_employment_income": {"2026": 10_000.06},
+                    "investment_income": {"2026": 3_999.94},
+                }
+            }
+        }
+    )
+    assert sim.calculate("independent_earner_tax_credit", 2026)[0] == pytest.approx(
+        520.0, abs=1e-4
+    )
+
+    sim_abate = _sim(
+        {
+            "people": {
+                "p": {
+                    "employment_income": {"2026": 33_000.06},
+                    "self_employment_income": {"2026": 33_000.94},
+                }
+            }
+        }
+    )
+    assert sim_abate.calculate("independent_earner_tax_credit", 2026)[
+        0
+    ] == pytest.approx(519.87, abs=1e-4)
+
+
+def test_ietc_excludes_linked_partner_receiving_jobseeker_couple_share():
+    sim = _sim(
+        {
+            "people": {
+                "claimant": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                },
+                "partner": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2027": 30_000},
+                },
+            },
+            "benefit_units": {
+                "bu": {
+                    "adults": ["claimant", "partner"],
+                    "jobseeker_weekly_assessable_income": {"2027": 0},
+                }
+            },
+            "households": {
+                "hh": {
+                    "members": ["claimant", "partner"],
+                }
+            },
+        }
+    )
+    js = sim.calculate("jobseeker_support", 2027)
+    assert js[1] > 0
+    ietc = sim.calculate("independent_earner_tax_credit", 2027)
+    assert ietc[0] == pytest.approx(0.0, abs=1e-6)
+    assert ietc[1] == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -79,6 +146,28 @@ def test_ietc_multi_person_vectorized_and_mixed_month_override():
     assert vals[1] == pytest.approx(390.0, abs=1e-4)
 
 
+def test_ietc_column_shaped_override_stays_1d():
+    sim = _sim(
+        {
+            "people": {
+                "a": {"employment_income": {"2026": 30_000}},
+                "b": {"employment_income": {"2026": 67_000}},
+            }
+        }
+    )
+    sim.set_input(
+        "independent_earner_tax_credit_credit_period_months",
+        2026,
+        np.array([[6.0], [-1.0]]),
+    )
+    vals = sim.calculate("independent_earner_tax_credit", 2026)
+    assert vals.shape == (2,)
+    assert vals[0] == pytest.approx(260.0, abs=1e-4)
+    assert vals[1] == pytest.approx(390.0, abs=1e-4)
+    after = sim.calculate("income_tax_after_credits", 2026)
+    assert after.shape == (2,)
+
+
 def test_ietc_couple_with_child_excluded_by_wff_but_not_adult_child():
     sim = _sim(
         {
@@ -108,7 +197,7 @@ def test_ietc_couple_with_child_excluded_by_wff_but_not_adult_child():
     assert vals[3] == pytest.approx(520.0, abs=1e-4)
 
 
-def test_ietc_split_year_2025_exact_and_day_overrides():
+def test_ietc_split_year_2025_statutory_days_vs_ir3_worksheet():
     sim_45 = _sim({"people": {"p": {"employment_income": {"2025": 45_000}}}})
     assert sim_45.calculate("independent_earner_tax_credit", 2025)[0] == pytest.approx(
         390.0 * 121.0 / 365.0 + 520.0 * 244.0 / 365.0, abs=1e-4
@@ -117,6 +206,27 @@ def test_ietc_split_year_2025_exact_and_day_overrides():
     sim_50 = _sim({"people": {"p": {"employment_income": {"2025": 50_000}}}})
     assert sim_50.calculate("independent_earner_tax_credit", 2025)[0] == pytest.approx(
         520.0 * 244.0 / 365.0, abs=1e-4
+    )
+
+    # Statutory ss LC 14(6) & LC 15(6) day proration (April-Dec: 121 + 154 = 275 days -> $391.78,
+    # vs IR3 guide 9-month simplified worksheet $390.00).
+    sim_9mo = _sim(
+        {
+            "people": {
+                "p": {
+                    "employment_income": {"2025": 44_000},
+                    "independent_earner_tax_credit_lc14_credit_period_days": {
+                        "2025": 121
+                    },
+                    "independent_earner_tax_credit_lc15_credit_period_days": {
+                        "2025": 154
+                    },
+                }
+            }
+        }
+    )
+    assert sim_9mo.calculate("independent_earner_tax_credit", 2025)[0] == pytest.approx(
+        520.0 * 275.0 / 365.0, abs=1e-4
     )
 
     sim_part = _sim(
@@ -140,13 +250,36 @@ def test_ietc_split_year_2025_exact_and_day_overrides():
     ] == pytest.approx(520.0 * 100.0 / 365.0, abs=1e-4)
 
 
-def test_ietc_before_modeled_start_raises():
+def test_ietc_2022_flagged_recipient_does_not_block_unrelated_earner():
+    sim = _sim(
+        {
+            "people": {
+                "recipient": {
+                    "employment_income": {"2022": 30_000},
+                    "receiving_jobseeker_support": {"2022": True},
+                },
+                "earner": {
+                    "employment_income": {"2022": 30_000},
+                },
+            }
+        }
+    )
+    vals = sim.calculate("independent_earner_tax_credit", 2022)
+    assert vals[0] == pytest.approx(0.0, abs=1e-6)
+    assert vals[1] == pytest.approx(520.0, abs=1e-4)
+
+
+def test_ietc_rejects_pre_2022_and_non_january_start_periods():
     sim = _sim({"people": {"p": {"employment_income": {"2021": 30_000}}}})
     with pytest.raises(ValueError, match="2021-22 tax year"):
         sim.calculate("independent_earner_tax_credit", 2021)
 
+    sim_apr = _sim({"people": {"p": {"employment_income": {"year:2024-04": 30_000}}}})
+    with pytest.raises(ValueError, match="starting on 1 January"):
+        sim_apr.calculate("independent_earner_tax_credit", "year:2024-04")
 
-def test_ietc_out_of_range_months_or_days_raise():
+
+def test_ietc_out_of_range_or_fractional_months_and_days_raise():
     sim_m = _sim(
         {
             "people": {

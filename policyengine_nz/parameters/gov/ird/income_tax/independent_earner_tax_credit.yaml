@@ -3,17 +3,17 @@ metadata:
   label: Independent earner tax credit
   reference:
     - &lc13
-      title: Income Tax Act 2007, s LC 13 (as at 7 May 2026)
-      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1517226.html
+      title: Income Tax Act 2007, s LC 13
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1517891/#DLM1949201
     - &tbm2024
       title: Taxation (Budget Measures) Act 2024, s 26
-      href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/LMS964781.html
+      href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/#LMS964793
     - &lc14
       title: Income Tax Act 2007, s LC 14 (2024-25 tax year, 1 April to 30 July 2024)
-      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS964785.html
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1517891/#LMS967327
     - &lc15
       title: Income Tax Act 2007, s LC 15 (2024-25 tax year, 31 July 2024 to 31 March 2025)
-      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/LMS964792.html
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1517891/#LMS967330
 
 amount:
   description: Maximum full-year independent earner tax credit amount.

@@ -2,54 +2,99 @@
 
 from datetime import date
 
-from policyengine_nz.model_api import *
+from policyengine_nz.model_api import (
+    MONTHS_IN_YEAR,
+    NZD,
+    YEAR,
+    Family,
+    Person,
+    Variable,
+    np,
+    where,
+)
 from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
     benefit_recipients,
 )
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    calculation_amount,
+    has_explicit_input,
+)
+from policyengine_nz.working_for_families import entity_values
 
-ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
-FIRST_MODELED_START = date(2021, 4, 1)
+PART_L = (
+    "https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1517891/"
+)
+FIRST_MODELED_YEAR = 2022
+BENEFIT_RATES_START = date(2022, 4, 1)
 LC14_PARAM_DATE = "2024-04-01"
 LC15_PARAM_DATE = "2024-07-31"
 
 
 def _check_modeled_period(period):
-    if period.start.date < FIRST_MODELED_START:
+    if (
+        period.unit != YEAR
+        or period.start.month != 1
+        or period.start.day != 1
+        or period.start.year < FIRST_MODELED_YEAR
+    ):
         raise ValueError(
-            f"Independent earner tax credit is modeled from the 2021-22 tax year "
-            f"(period 2022) onwards; got period {period}."
+            "Independent earner tax credit requires a bare tax-year period "
+            "starting on 1 January from 2022 (the 2021-22 tax year) onwards; "
+            f"got period {period}."
         )
 
 
 def _is_2025_split_year(period) -> bool:
-    """Return True when period represents the 2024-25 split tax year (ss LC 14 & LC 15)."""
-    return period.unit == YEAR and period.start.date in (
-        date(2025, 1, 1),
-        date(2024, 4, 1),
-    )
+    """Return True for period 2025 (the 2024-25 split tax year under ss LC 14 and LC 15)."""
+    return period.unit == YEAR and period.start.date == date(2025, 1, 1)
+
+
+def _flat_float64(population, name, period):
+    return np.asarray(entity_values(population, name, period), dtype=np.float64)
+
+
+def _flat_family_float64(person, name, period):
+    values = np.asarray(person.family(name, period), dtype=np.float64)
+    if values.shape == (person.count, 1):
+        values = values[:, 0]
+    return values
 
 
 def _wff_parent_exclusion(person, period):
     """Return True for a parent in a family with positive modelled WFF credits.
 
-    Section LC 13(1)(d) and (e) exclude a person who is (or whose partner is)
-    both entitled to and receiving a Working for Families tax credit. Because
-    the model has no separate WFF receipt flag, a positive modelled Family Tax
-    Credit, In-Work Tax Credit or Best Start amount stands in for entitlement
-    and receipt.
+    From 30 March 2025 (2025 No 9 s 105), s LC 13(1)(d) and (e) exclude a
+    person who is (or whose partner is) both entitled to and receiving a
+    Working for Families tax credit; before 30 March 2025, entitlement alone
+    triggered the exclusion. Because the model has no separate WFF receipt
+    input, positive modelled Family Tax Credit, In-Work Tax Credit or Best
+    Start stands in for that test in all modeled years.
     """
-    is_parent = person.has_role(Family.PARENT)
+    is_parent = np.asarray(person.has_role(Family.PARENT), dtype=bool)
     if not np.any(is_parent):
         return np.zeros(person.count, dtype=bool)
-    wff_period = period
-    if period.unit == YEAR and period.start.month == 4 and period.start.day == 1:
-        wff_period = f"{period.start.year + 1}"
     family_wff = (
-        person.family("family_tax_credit", wff_period)
-        + person.family("in_work_tax_credit", wff_period)
-        + person.family("best_start", wff_period)
+        _flat_family_float64(person, "family_tax_credit", period)
+        + _flat_family_float64(person, "in_work_tax_credit", period)
+        + _flat_family_float64(person, "best_start", period)
     )
     return is_parent & (family_wff > 0)
+
+
+def _benefit_exclusion(person, period):
+    """Return True for anyone receiving Jobseeker Support or NZ Superannuation.
+
+    From 1 April 2022 (period 2023 onwards), checks both the receipt flags and
+    positive modelled payment amounts so a linked partner receiving a couple
+    share of Jobseeker Support is also excluded under s LC 13(1)(a).
+    """
+    flagged = np.asarray(benefit_recipients(person, period), dtype=bool)
+    if period.start.date < BENEFIT_RATES_START:
+        return flagged
+    paid = (_flat_float64(person, "jobseeker_support", period) > 0) | (
+        _flat_float64(person, "nz_superannuation", period) > 0
+    )
+    return flagged | paid
 
 
 def _has_ietc_exclusion(person, period):
@@ -58,7 +103,79 @@ def _has_ietc_exclusion(person, period):
     Assumes the person is resident in New Zealand and receives no veteran's
     pension, minimum family tax credit, or overseas equivalent.
     """
-    return benefit_recipients(person, period) | _wff_parent_exclusion(person, period)
+    return _benefit_exclusion(person, period) | _wff_parent_exclusion(person, period)
+
+
+def _raw_entity_values(population, name, period):
+    return np.asarray(entity_values(population, name, period))
+
+
+def _cent_parts(population, name, period):
+    """Split a Core currency variable into exact integer cents and sub-cent residual.
+
+    Recovers cent amounts from Core's float32 storage via ``calculation_amount``
+    without rounding sub-cent quantities, and returns ``(cents_int, residual)``
+    in float64 so sums of cent-denominated components (such as $10,000 +
+    $10,000.06 + $3,999.94 = $24,000.00) suffer neither float32 nor IEEE-754
+    float64 binary-addition drift.
+    """
+    raw = _raw_entity_values(population, name, period)
+    vals = np.asarray(calculation_amount(raw), dtype=np.float64)
+    finite = np.isfinite(vals)
+    rounded_cents = np.where(finite, np.round(vals * 100.0), 0.0)
+    exact_cent = finite & (np.abs(vals) <= 1e13) & (np.round(vals, 2) == vals)
+    cents_int = np.where(exact_cent, rounded_cents, 0.0)
+    residual = np.where(exact_cent, 0.0, vals)
+    return cents_int, residual
+
+
+def _sum_currency_float64(population, names, period):
+    cents_total = np.zeros(population.count, dtype=np.float64)
+    residual_total = np.zeros(population.count, dtype=np.float64)
+    for name in names:
+        cents, residual = _cent_parts(population, name, period)
+        cents_total = cents_total + cents
+        residual_total = residual_total + residual
+    return (cents_total / 100.0) + residual_total
+
+
+def _net_income_float64(person, period, positive_credit_period):
+    """Return annual net income in float64 without float32 or binary-sum drift.
+
+    When taxable_income is supplied explicitly, read it directly (recovering
+    exact cents from float32 storage). Otherwise sum the modelled income
+    components via exact integer cents plus any sub-cent residual before
+    flooring at zero so components like $10,000 + $10,000.06 + $3,999.94 equal
+    $24,000.00 exactly. In period 2022 (before benefit rates begin on 1 April
+    2022), a flagged benefit recipient whose credit period is 0 does not block
+    unrelated earners in the same simulation.
+    """
+    if has_explicit_input(person, "taxable_income", period):
+        return np.maximum(
+            _sum_currency_float64(person, ("taxable_income",), period), 0.0
+        )
+
+    other_names = (
+        "employment_income",
+        "self_employment_income",
+        "investment_income",
+    )
+    if period.start.date < BENEFIT_RATES_START:
+        flagged = np.asarray(benefit_recipients(person, period), dtype=bool)
+        if np.any(flagged & positive_credit_period):
+            raise ValueError(
+                "NZ Superannuation and Jobseeker Support are modelled from 1 April "
+                f"2022, so net income for period {period} cannot include them for "
+                "a recipient with a positive IETC credit period."
+            )
+        return np.maximum(_sum_currency_float64(person, other_names, period), 0.0)
+
+    all_names = other_names + (
+        "nz_superannuation",
+        "jobseeker_support",
+        "jobseeker_support_tax",
+    )
+    return np.maximum(_sum_currency_float64(person, all_names, period), 0.0)
 
 
 def _validate_bounds(values, upper, name):
@@ -91,13 +208,14 @@ class independent_earner_tax_credit_credit_period_months(Variable):
     documentation = (
         "Whole months in the tax year during which the person qualifies for "
         "the independent earner tax credit (section LC 13(6)). Defaults to 12 "
-        "when no modelled year-level exclusion holds (Jobseeker Support, NZ "
-        "Superannuation, or a parent in a family with positive modelled "
-        "Working for Families credits) and 0 when an exclusion holds. Set "
-        "explicitly to override for part-year benefit receipt or residence "
-        "(sentinel -1 defers to the exclusion-based default)."
+        "when no modelled year-level exclusion holds (Jobseeker Support "
+        "including a linked partner's couple share, NZ Superannuation, or a "
+        "parent in a family with positive modelled Working for Families "
+        "credits) and 0 when an exclusion holds. Set explicitly to override "
+        "for part-year benefit receipt or residence (sentinel -1 defers to "
+        "the exclusion-based default; values are stored in float32 by Core)."
     )
-    reference = (ACT + "DLM1517226.html",)
+    reference = (PART_L + "#DLM1949201",)
 
     def formula(person, period, parameters):
         _check_modeled_period(period)
@@ -115,9 +233,9 @@ class independent_earner_tax_credit_lc14_credit_period_days(Variable):
         "year (section LC 14(6)) during which the person qualifies for the "
         "independent earner tax credit. Defaults to 121 when no modelled "
         "exclusion holds and 0 when one holds (sentinel -1 defers to the "
-        "exclusion-based default)."
+        "exclusion-based default; values are stored in float32 by Core)."
     )
-    reference = (ACT + "LMS964785.html",)
+    reference = (PART_L + "#LMS967327",)
 
     def formula(person, period, parameters):
         _check_modeled_period(period)
@@ -140,9 +258,9 @@ class independent_earner_tax_credit_lc15_credit_period_days(Variable):
         "tax year (section LC 15(6)) during which the person qualifies for "
         "the independent earner tax credit. Defaults to 244 when no modelled "
         "exclusion holds and 0 when one holds (sentinel -1 defers to the "
-        "exclusion-based default)."
+        "exclusion-based default; values are stored in float32 by Core)."
     )
-    reference = (ACT + "LMS964792.html",)
+    reference = (PART_L + "#LMS967330",)
 
     def formula(person, period, parameters):
         _check_modeled_period(period)
@@ -162,26 +280,27 @@ class independent_earner_tax_credit(Variable):
     documentation = (
         "Annual independent earner tax credit under section LC 13 of the "
         "Income Tax Act 2007 (and split-year transitional sections LC 14 and "
-        "LC 15 for the 2024-25 tax year, period 2025). Reads taxable_income "
-        "as net income (which includes NZ Superannuation and Jobseeker "
-        "Support from period 2023). Assumes the person is resident in New "
-        "Zealand and receives no veteran's pension, minimum family tax "
-        "credit, or overseas equivalent. Positive modelled Working for "
-        "Families credits stand in for WFF entitlement and receipt for "
-        "parents. Set independent_earner_tax_credit_credit_period_months "
-        "(or the 2024-25 LC 14 / LC 15 day inputs) explicitly for part-year "
-        "eligibility. Modeled from the 2021-22 tax year (period 2022) onwards."
+        "LC 15 for the 2024-25 tax year, period 2025). Bare year N refers to "
+        "the tax year ending on 31 March N (matching income_tax and Working "
+        "for Families); non-January-1 year periods raise an error, and Core "
+        "answers a monthly request by dividing that calendar year's annual "
+        "credit by 12. For 2024-25, the formula follows the statutory text of "
+        "ss LC 14(6) and LC 15(6) (prorating each part by eligible whole days "
+        "divided by 365, each floored at zero) rather than Inland Revenue's "
+        "simplified 2025 IR3 worksheet (which applies fixed 121/365 and "
+        "244/365 weights and prorates the combined result by whole months). "
+        "Assumes NZ residence and no veteran's pension, minimum family tax "
+        "credit, or overseas equivalent. Modeled from period 2022 onwards."
     )
     reference = (
-        ACT + "DLM1517226.html",
-        ACT + "LMS964785.html",
-        ACT + "LMS964792.html",
+        PART_L + "#DLM1949201",
+        PART_L + "#LMS967327",
+        PART_L + "#LMS967330",
     )
     unit = NZD
 
     def formula(person, period, parameters):
         _check_modeled_period(period)
-        net_income = person("taxable_income", period)
 
         if _is_2025_split_year(period):
             p_lc14 = parameters(
@@ -194,13 +313,15 @@ class independent_earner_tax_credit(Variable):
             max_lc14 = float(p_lc14.transition_2025.lc14_days)
             max_lc15 = float(p_lc15.transition_2025.lc15_days)
 
-            raw_lc14 = np.asarray(
-                person("independent_earner_tax_credit_lc14_credit_period_days", period),
-                dtype=np.float64,
+            raw_lc14 = _flat_float64(
+                person,
+                "independent_earner_tax_credit_lc14_credit_period_days",
+                period,
             )
-            raw_lc15 = np.asarray(
-                person("independent_earner_tax_credit_lc15_credit_period_days", period),
-                dtype=np.float64,
+            raw_lc15 = _flat_float64(
+                person,
+                "independent_earner_tax_credit_lc15_credit_period_days",
+                period,
             )
             if np.any(raw_lc14 == -1.0) or np.any(raw_lc15 == -1.0):
                 excluded = _has_ietc_exclusion(person, period)
@@ -228,6 +349,9 @@ class independent_earner_tax_credit(Variable):
                 max_lc15,
                 "independent_earner_tax_credit_lc15_credit_period_days",
             )
+            net_income = _net_income_float64(
+                person, period, (lc14_days > 0) | (lc15_days > 0)
+            )
             lc14_credit = _full_year_credit(
                 net_income,
                 p_lc14.amount,
@@ -245,9 +369,8 @@ class independent_earner_tax_credit(Variable):
             return lc14_credit + lc15_credit
 
         p = parameters(period).gov.ird.income_tax.independent_earner_tax_credit
-        raw_months = np.asarray(
-            person("independent_earner_tax_credit_credit_period_months", period),
-            dtype=np.float64,
+        raw_months = _flat_float64(
+            person, "independent_earner_tax_credit_credit_period_months", period
         )
         if np.any(raw_months == -1.0):
             excluded = _has_ietc_exclusion(person, period)
@@ -264,6 +387,7 @@ class independent_earner_tax_credit(Variable):
             float(MONTHS_IN_YEAR),
             "independent_earner_tax_credit_credit_period_months",
         )
+        net_income = _net_income_float64(person, period, months > 0)
         return _full_year_credit(
             net_income,
             p.amount,
