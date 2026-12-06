@@ -1,0 +1,120 @@
+description: Special New Zealand Superannuation rates and thresholds (New Zealand Superannuation and Retirement Income Act 2001, sections 17-19 and Schedule 1; Social Security Act 2018, Schedule 2)
+metadata:
+  label: New Zealand Superannuation special rates
+  reference:
+    - &order_2022_s1
+      title: Social Security (Rates of Benefits and Allowances) Order 2022, clause 7 and Schedule 1 Part 3
+      href: https://www.legislation.govt.nz/regulation/public/2022/0028/latest/whole.html
+    - &order_2022_s2
+      title: Social Security (Rates of Benefits and Allowances) Order 2022, clause 8(4) and Schedule 2 Part 4
+      href: https://www.legislation.govt.nz/regulation/public/2022/0028/latest/whole.html
+    - &order_2023_s1
+      title: Social Security (Rates of Benefits and Allowances) Order 2023, clause 7 and Schedule 1 Part 3
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/38/en/latest/
+    - &order_2023_s2
+      title: Social Security (Rates of Benefits and Allowances) Order 2023, clause 8(3) and Schedule 2 Part 3
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/38/en/latest/
+    - &order_2024_s1
+      title: Social Security (Rates of Benefits and Allowances) Order 2024, clause 6 and Schedule 1 Part 2
+      href: https://www.legislation.govt.nz/regulation/public/2024/0011/latest/LMS937568.html
+    - &order_2024_s2
+      title: Social Security (Rates of Benefits and Allowances) Order 2024, clause 7(2) and Schedule 2 Part 2
+      href: https://www.legislation.govt.nz/regulation/public/2024/0011/latest/LMS937570.html
+    - &order_2025_s2
+      title: Social Security (Rates of Benefits and Allowances) Order 2025, clause 7(2) and Schedule 2 Part 2
+      href: https://www.legislation.govt.nz/regulation/public/2025/0009/latest/LMS1025775.html
+    - &order_2026_s1
+      title: Social Security (Rates of Benefits and Allowances) Order 2026, clause 6 and Schedule 1 Part 2
+      href: https://www.legislation.govt.nz/regulation/public/2026/0036/latest/LMS1574006.html
+    - &order_2026_s2_p2
+      title: Social Security (Rates of Benefits and Allowances) Order 2026, clause 7(2) and Schedule 2 Part 2
+      href: https://www.legislation.govt.nz/regulation/public/2026/0036/latest/LMS1574011.html
+    - &order_2026_s2_p3
+      title: Social Security (Rates of Benefits and Allowances) Order 2026, clause 7(3) and Schedule 2 Part 3
+      href: https://www.legislation.govt.nz/regulation/public/2026/0036/latest/LMS1574012.html
+    - &li_2021_16
+      title: Social Security (Definitions of Income Test 1, Income Test 2, Income Test 3, and Income Test 4) Order 2021, clause 3
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2021/16/en/latest/
+hospital:
+  reduced_weekly_net_rate:
+    description: After-tax weekly hospital rate under tax code M for a single patient or partnered patient with no dependent children in hospital for more than 13 weeks (Schedule 1 Part 1 clause 3)
+    metadata:
+      unit: currency-NZD
+      label: Hospital reduced weekly rate (after tax code M)
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, Schedule 1 Part 1 clause 3
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM115004.html
+    values:
+      2022-04-01: {value: 49.33, metadata: {reference: [*order_2022_s1]}}
+      2023-04-01: {value: 52.89, metadata: {reference: [*order_2023_s2]}}
+      2024-04-01: {value: 55.35, metadata: {reference: [*order_2024_s2]}}
+      2025-04-01: {value: 56.58, metadata: {reference: [*order_2025_s2]}}
+      2026-04-01: {value: 58.34, metadata: {reference: [*order_2026_s2_p3]}}
+  unaffected_weeks:
+    description: Number of continuous weeks in hospital before the reduced clause 3 rate applies (section 19(3) and (4))
+    metadata:
+      unit: weeks
+      label: Hospital unaffected weeks threshold
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, section 19(3) and (4)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM114006.html
+    values:
+      2022-04-01: {value: 13}
+  absence_continuity_days:
+    description: Maximum temporary absence in days after a section 19(4) reduction for which returning to hospital keeps the reduced clause 3 rate (section 19(8))
+    metadata:
+      unit: days
+      label: Hospital temporary absence continuity limit
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, section 19(8)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM114006.html
+    values:
+      2022-04-01: {value: 28}
+saved_couple:
+  pre_1991_alternative:
+    description: Gross weekly saved rate before Income Test 3 for a person with a non-qualifying partner whose pre-1-October-1991 alternative-rate election remained in effect before 9 November 2020 (Schedule 1 Part 2 clause 1(a) and Schedule 1AA clause 7)
+    metadata:
+      unit: currency-NZD
+      label: Saved couple pre-1991 gross weekly rate
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, Schedule 1 Part 2 clause 1(a)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM115004.html
+    values:
+      2022-04-01: {value: 817.32, metadata: {reference: [*order_2022_s2]}}
+      2023-04-01: {value: 879.58, metadata: {reference: [*order_2023_s2]}}
+      2024-04-01: {value: 922.82, metadata: {reference: [*order_2024_s2]}}
+      2025-04-01: {value: 952.94, metadata: {reference: [*order_2025_s2]}}
+      2026-04-01: {value: 984.28, metadata: {reference: [*order_2026_s2_p2]}}
+  other:
+    description: Gross weekly saved rate before Income Test 3 for any other person with a non-qualifying partner whose saved election remained in effect before 9 November 2020 (Schedule 1 Part 2 clause 1(b) and Schedule 1AA clause 7)
+    metadata:
+      unit: currency-NZD
+      label: Saved couple other gross weekly rate
+      reference:
+        - title: New Zealand Superannuation and Retirement Income Act 2001, Schedule 1 Part 2 clause 1(b)
+          href: https://www.legislation.govt.nz/act/public/2001/0084/latest/DLM115004.html
+    values:
+      2022-04-01: {value: 774.70, metadata: {reference: [*order_2022_s1]}}
+      2023-04-01: {value: 834.08, metadata: {reference: [*order_2023_s1]}}
+      2024-04-01: {value: 874.88, metadata: {reference: [*order_2024_s1]}}
+      2025-04-01: {value: 903.42, metadata: {reference: [*order_2025_s2]}}
+      2026-04-01: {value: 933.16, metadata: {reference: [*order_2026_s1]}}
+  income_test_3:
+    description: Income Test 3 weekly reduction for Schedule 1 Part 2 saved couple rates (Social Security Act 2018, Schedule 2, definition of Income Test 3 paragraph (a))
+    metadata:
+      type: marginal_rate
+      threshold_unit: currency-NZD
+      rate_unit: /1
+      label: Saved couple Income Test 3
+      reference:
+        - title: Social Security Act 2018, Schedule 2, definition of Income Test 3
+          href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6784556.html
+    brackets:
+      - threshold:
+          2021-04-01: 0
+        rate:
+          2021-04-01: 0
+      - threshold:
+          2021-04-01: {value: 160, metadata: {reference: [*li_2021_16]}}
+        rate:
+          2021-04-01: 0.7
