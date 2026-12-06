@@ -761,3 +761,127 @@ def test_wider_floating_inputs_match_quiet_mode_under_strict_numpy():
 def test_a_subnormal_tied_boundary_with_strict_rounding_owes_nothing_on_zero():
     schedule = SimpleNamespace(thresholds=[0.0, 5e-324], rates=[0.75, Q])
     assert grossed_up_tax(np.array([0.0]), schedule).tolist() == [0.0]
+
+
+def test_nz_super_enters_family_scheme_income_and_abates_wff(system):
+    """Issue #18 test case 7: NZ Super ($25,591.28) + partner wages ($40,000)."""
+    situation = {
+        "people": {
+            "superannuitant": {
+                "age": {"2027": 70},
+                "receiving_nz_super": {"2027": True},
+                "has_partner": {"2027": True},
+            },
+            "partner": {
+                "age": {"2027": 40},
+                "employment_income": {"2027": 40_000},
+                "has_partner": {"2027": True},
+            },
+            "child": {"age": {"2027": 5}},
+        },
+        "families": {
+            "f": {
+                "parents": ["superannuitant", "partner"],
+                "children": ["child"],
+            }
+        },
+    }
+    sim = Simulation(tax_benefit_system=system, situation=situation)
+    assert sim.calculate("family_scheme_income", 2027).tolist() == pytest.approx(
+        [25_591.28, 40_000.0, 0.0], abs=STORED
+    )
+    assert sim.calculate("family_income", 2027)[0] == pytest.approx(
+        65_591.28, abs=STORED
+    )
+    # 20,691 complete dollars over $44,900 × 0.275 = $5,690.025 (rounds to $5,690.03).
+    assert sim.calculate("family_credit_abatement", 2027)[0] == pytest.approx(
+        5_690.025, abs=0.01
+    )
+    assert sim.calculate("family_tax_credit", 2027)[0] == pytest.approx(
+        7_921.0 - 5_690.025, abs=0.01
+    )
+
+
+def test_jobseeker_and_msd_tax_enter_family_scheme_income_and_best_start(system):
+    """Jobseeker Support + s 350 tax enter family_scheme_income, family_income, and best_start_family_income."""
+    situation = {
+        "people": {
+            "parent": {
+                "age": {"2027": 30},
+                "jobseeker_support": {"2027": 19_372.60},
+                "employment_income": {"2027": 65_000},
+            },
+            "toddler": {
+                "child_birth_date": {"ETERNITY": "2024-06-01"},
+            },
+        },
+        "families": {
+            "f": {
+                "parents": ["parent"],
+                "children": ["toddler"],
+            }
+        },
+    }
+    sim = Simulation(tax_benefit_system=system, situation=situation)
+    # $19,372.60 + $2,785.70 s 350 tax + $65,000 wages = $87,158.30.
+    assert sim.calculate("family_scheme_income", 2027)[0] == pytest.approx(
+        87_158.30, abs=STORED
+    )
+    assert sim.calculate("family_income", 2027)[0] == pytest.approx(
+        87_158.30, abs=STORED
+    )
+    assert sim.calculate("best_start_family_income", 2027)[0] == pytest.approx(
+        87_158.30, abs=STORED
+    )
+    # Best Start 2026-27 annual rate is $4,041; threshold is $79,000
+    # (21% abatement on 8,158 complete dollars = $1,713.18 off $4,041 = $2,327.82).
+    assert sim.calculate("best_start", 2027)[0] == pytest.approx(
+        4_041.0 - 8_158 * 0.21, abs=0.02
+    )
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_family_scheme_income_raises_for_benefit_flags_before_2022_04_01(system, flag):
+    sim = _people(system, {"p": {"age": 70, flag: True}}, 2022)
+    with pytest.raises(ValueError, match="1 April 2022"):
+        sim.calculate("family_scheme_income", 2022)
+
+
+def test_family_scheme_income_before_2022_04_01_leaves_out_benefits_when_unflagged(
+    system,
+):
+    sim = _people(
+        system,
+        {"p": {"age": 70, "employment_income": 30_000, "nz_superannuation": 20_000}},
+        2022,
+    )
+    assert sim.calculate("family_scheme_income", 2022)[0] == pytest.approx(30_000.0)
+
+
+def test_mftc_does_not_double_count_nz_super_from_family_scheme_income(system):
+    """NZ Super now enters family_scheme_income; MFTC must count it once."""
+    situation = {
+        "people": {
+            "parent": {
+                "age": {"2027": 66},
+                "receiving_nz_super": {"2027": True},
+                "living_alone": {"2027": False},
+                "employment_income": {"2027": 10_000},
+                "mftc_paye_hours_per_week": {"2027": 20},
+            },
+            "child": {"age": {"2027": 10}},
+        },
+        "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+    }
+    sim = Simulation(tax_benefit_system=system, situation=situation)
+    nzs = float(sim.calculate("nz_superannuation", 2027)[0])
+    assert sim.calculate("family_scheme_income", 2027)[0] == pytest.approx(
+        10_000.0 + nzs, abs=STORED
+    )
+    # Gross adjusted income = $10,000 + $30,969.64 = $40,969.64 (not +2*nzs).
+    schedule = system.parameters("2027-01-01").gov.ird.income_tax.schedule
+    gross = 10_000.0 + nzs
+    expected_net = gross - float(schedule.calc(np.array([gross]))[0])
+    assert sim.calculate("mftc_net_family_scheme_income", 2027)[0] == pytest.approx(
+        expected_net, abs=0.05
+    )
