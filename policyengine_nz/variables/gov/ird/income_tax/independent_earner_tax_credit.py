@@ -53,7 +53,8 @@ def _flat_bool(population, name, period):
 
 
 def _flat_family_float64(person, name, period):
-    values = np.asarray(person.family(name, period), dtype=np.float64)
+    with np.errstate(invalid="ignore"):
+        values = np.asarray(person.family(name, period), dtype=np.float64)
     if values.shape == (person.count, 1):
         values = values[:, 0]
     return values
@@ -78,11 +79,12 @@ def _wff_parent_exclusion(person, period):
     )
     if not np.any(is_caregiver):
         return np.zeros(person.count, dtype=bool)
-    has_wff = (
-        (_flat_family_float64(person, "family_tax_credit", period) > 0)
-        | (_flat_family_float64(person, "in_work_tax_credit", period) > 0)
-        | (_flat_family_float64(person, "best_start", period) > 0)
-    )
+    with np.errstate(invalid="ignore"):
+        has_wff = (
+            (_flat_family_float64(person, "family_tax_credit", period) > 0)
+            | (_flat_family_float64(person, "in_work_tax_credit", period) > 0)
+            | (_flat_family_float64(person, "best_start", period) > 0)
+        )
     return is_caregiver & has_wff
 
 

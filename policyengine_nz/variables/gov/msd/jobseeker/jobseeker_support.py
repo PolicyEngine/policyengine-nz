@@ -14,7 +14,7 @@ MINIMUM_AGE = 16
 def _children_under(person, period, age_limit):
     """Count the child-role members of each person's benefit unit under an age."""
     return person.benefit_unit.sum(
-        person("age", period) < age_limit, role=BenefitUnit.CHILD
+        entity_values(person, "age", period) < age_limit, role=BenefitUnit.CHILD
     )
 
 
@@ -122,7 +122,7 @@ class jobseeker_has_dependent_child(Variable):
 
     def formula(person, period, parameters):
         children = _children_under(person, period, 18)
-        status = person("jobseeker_dependent_child_status", period)
+        status = entity_values(person, "jobseeker_dependent_child_status", period)
         return where(
             status == JobseekerDependentChildStatus.AUTOMATIC,
             person.has_role(BenefitUnit.ADULT) & (children > 0),
@@ -140,10 +140,14 @@ class jobseeker_youngest_child_14_or_over(Variable):
 
     def formula(person, period, parameters):
         under_14 = _children_under(person, period, 14)
-        status = person("jobseeker_dependent_child_status", period)
+        status = entity_values(person, "jobseeker_dependent_child_status", period)
         return where(
             status == JobseekerDependentChildStatus.AUTOMATIC,
-            person("jobseeker_has_dependent_child", period) & (under_14 == 0),
+            np.asarray(
+                entity_values(person, "jobseeker_has_dependent_child", period),
+                dtype=bool,
+            )
+            & (under_14 == 0),
             status == JobseekerDependentChildStatus.YOUNGEST_14_OR_OVER,
         )
 

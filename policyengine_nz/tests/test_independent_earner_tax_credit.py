@@ -564,6 +564,21 @@ def test_ietc_column_shaped_nz_super_and_jobseeker_income_stay_1d():
     assert vals_js[0] == pytest.approx(520.0, abs=1e-4)
     assert vals_js[1] == pytest.approx(0.0, abs=1e-6)
 
+    # Column-shaped age with an adult and child in the same benefit unit.
+    sim_bu_child = _sim(
+        {
+            "people": {
+                "adult": {"employment_income": {"2026": 30_000}},
+                "child": {"employment_income": {"2026": 0}},
+            },
+            "benefit_units": {"bu": {"adults": ["adult"], "children": ["child"]}},
+            "families": {"f": {"parents": ["adult"], "children": ["child"]}},
+        }
+    )
+    sim_bu_child.set_input("age", 2026, np.array([[32], [15]]))
+    assert sim_bu_child.calculate("independent_earner_tax_credit", 2026).shape == (2,)
+    assert sim_bu_child.calculate("income_tax_after_credits", 2026).shape == (2,)
+
 
 def test_ietc_cent_denominated_threshold_reform_exact_dollar_boundary():
     system = NewZealandTaxBenefitSystem()
