@@ -14,9 +14,6 @@ from policyengine_nz.model_api import (
     np,
     where,
 )
-from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
-    sum_currency_float64,
-)
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
@@ -148,61 +145,47 @@ def _taxable_income_float64(person, period):
 
 
 def _net_income_float64(person, period, positive_credit_period):
-    """Return annual net income in float64 without float32 or binary-sum drift.
+    """Return annual net income in float64 from ``taxable_income``.
 
-    From 1 April 2022 (period 2023 onwards), reads ``taxable_income`` directly
-    (which sums components via exact integer cents in float64 and preserves
-    reforms that modify ``taxable_income``) and recovers exact cents from
-    Core's float32 storage. In period 2022 (before benefit rates begin on
-    1 April 2022), reads ``taxable_income`` directly when no benefit flags or
-    explicit benefit payments are present; otherwise sums the modelled and
-    explicitly supplied income components (including ``jobseeker_support_tax``)
-    while recording store-history dependencies so branch overrides invalidate
-    cached results, and allows a flagged recipient whose credit period is 0 to
-    coexist with unrelated earners.
+    Reads ``taxable_income`` unconditionally across all modeled years so
+    ``income_tax``, ``independent_earner_tax_credit``, and
+    ``income_tax_after_credits`` always share the exact same income base
+    (including reforms modifying ``taxable_income`` and Core's native branch
+    invalidation). ``taxable_income`` sums its components via exact integer
+    cents in float64, and ``calculation_amount`` recovers exact cents from
+    Core's float32 storage.
+
+    Before 1 April 2022 (period 2022), ``taxable_income`` omits unflagged
+    benefit amounts and raises if anyone has a benefit receipt flag; if a
+    person with a positive IETC credit period has an explicitly supplied
+    positive benefit payment (``jobseeker_support``, ``nz_superannuation``, or
+    ``jobseeker_support_tax``) without an explicit ``taxable_income`` input,
+    raise so ``income_tax`` and IETC cannot silently diverge.
     """
-    if period.start.date >= BENEFIT_RATES_START or has_explicit_input(
-        person, "taxable_income", period
-    ):
-        return _taxable_income_float64(person, period)
+    if period.start.date < BENEFIT_RATES_START:
+        _record_dependency(person, "jobseeker_support", period)
+        _record_dependency(person, "nz_superannuation", period)
+        _record_dependency(person, "jobseeker_support_tax", period)
+        if not has_explicit_input(person, "taxable_income", period):
+            explicit_positive_benefit = np.zeros(person.count, dtype=bool)
+            for name in (
+                "jobseeker_support",
+                "nz_superannuation",
+                "jobseeker_support_tax",
+            ):
+                if has_explicit_input(person, name, period):
+                    explicit_positive_benefit = explicit_positive_benefit | (
+                        _flat_float64(person, name, period) > 0
+                    )
+            if np.any(explicit_positive_benefit & positive_credit_period):
+                raise ValueError(
+                    "For periods before 1 April 2022 with explicit benefit "
+                    "payments and a positive IETC credit period, supply "
+                    "taxable_income directly so income_tax and "
+                    "independent_earner_tax_credit share the same net income base."
+                )
 
-    _record_dependency(person, "taxable_income", period)
-    _record_dependency(person, "jobseeker_support", period)
-    _record_dependency(person, "nz_superannuation", period)
-    _record_dependency(person, "jobseeker_support_tax", period)
-    js_flag = _flat_bool(person, "receiving_jobseeker_support", period)
-    nzs_flag = _flat_bool(person, "receiving_nz_super", period)
-    has_js = has_explicit_input(person, "jobseeker_support", period)
-    has_nzs = has_explicit_input(person, "nz_superannuation", period)
-    has_js_tax = has_explicit_input(person, "jobseeker_support_tax", period)
-    unmodeled_benefit = (js_flag & (not has_js)) | (nzs_flag & (not has_nzs))
-    if np.any(unmodeled_benefit & positive_credit_period):
-        raise ValueError(
-            "NZ Superannuation and Jobseeker Support are modelled from 1 April "
-            f"2022, so net income for period {period} cannot include them for "
-            "a recipient with a positive IETC credit period."
-        )
-    explicit_benefit_names = tuple(
-        name
-        for name, present in (
-            ("nz_superannuation", has_nzs),
-            ("jobseeker_support", has_js),
-            ("jobseeker_support_tax", has_js_tax),
-        )
-        if present
-    )
-    if not np.any(js_flag | nzs_flag) and not explicit_benefit_names:
-        return _taxable_income_float64(person, period)
-
-    other_names = (
-        "employment_income",
-        "self_employment_income",
-        "investment_income",
-    )
-    return np.maximum(
-        sum_currency_float64(person, other_names + explicit_benefit_names, period),
-        0.0,
-    )
+    return _taxable_income_float64(person, period)
 
 
 def _validate_bounds(values, upper, name):
@@ -315,10 +298,15 @@ class independent_earner_tax_credit(Variable):
         "cache key aliases same-month periods such as year:N-01-02 or "
         "month:N-01:12 to N before the formula runs), and Core answers a "
         "monthly request by dividing that calendar year's annual credit by "
-        "12. Component incomes stored in Core's float32 are recovered to "
-        "exact cents up to ~$131,072 per component; for larger offsetting "
+        "12. Component incomes stored in Core's float32 are summed in exact "
+        "cents by taxable_income and recovered to exact cents up to ~$131,072 "
+        "per component (sub-cent fractions near a threshold round to the "
+        "nearest float32 value in Core's storage); for larger offsetting "
         "income and loss components that need exact-cent netting, supply "
-        "taxable_income directly. For 2024-25, the formula follows the "
+        "taxable_income directly. For period 2022 (before benefit rates begin "
+        "on 1 April 2022), supply taxable_income directly whenever benefit "
+        "recipients need a shared net income base with income_tax. For "
+        "2024-25, the formula follows the "
         "statutory text of ss LC 14(6) and LC 15(6) (prorating each part by "
         "eligible whole days divided by 365, each floored at zero) rather "
         "than Inland Revenue's simplified 2025 IR3 worksheet (which applies "

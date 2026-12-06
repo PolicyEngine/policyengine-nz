@@ -252,8 +252,8 @@ def test_ietc_split_year_2025_statutory_days_vs_ir3_worksheet():
     ] == pytest.approx(520.0 * 100.0 / 365.0, abs=1e-4)
 
 
-def test_ietc_2022_flagged_recipient_does_not_block_unrelated_earner():
-    sim = _sim(
+def test_ietc_2022_flagged_recipient_matches_taxable_income_or_uses_explicit():
+    sim_no_ti = _sim(
         {
             "people": {
                 "recipient": {
@@ -266,9 +266,28 @@ def test_ietc_2022_flagged_recipient_does_not_block_unrelated_earner():
             }
         }
     )
-    vals = sim.calculate("independent_earner_tax_credit", 2022)
-    assert vals[0] == pytest.approx(0.0, abs=1e-6)
-    assert vals[1] == pytest.approx(520.0, abs=1e-4)
+    with pytest.raises(ValueError, match="from 1 April 2022"):
+        sim_no_ti.calculate("independent_earner_tax_credit", 2022)
+
+    sim_with_ti = _sim(
+        {
+            "people": {
+                "recipient": {
+                    "taxable_income": {"2022": 30_000},
+                    "receiving_jobseeker_support": {"2022": True},
+                },
+                "earner": {
+                    "taxable_income": {"2022": 30_000},
+                },
+            }
+        }
+    )
+    assert sim_with_ti.calculate(
+        "independent_earner_tax_credit", 2022
+    ) == pytest.approx([0.0, 520.0], abs=1e-4)
+    assert sim_with_ti.calculate("income_tax_after_credits", 2022) == pytest.approx(
+        [4_270.0, 3_750.0], abs=1e-2
+    )
 
 
 def test_ietc_rejects_pre_2022_and_non_january_start_periods():
@@ -442,8 +461,8 @@ def test_ietc_column_shaped_benefit_flags_stay_1d():
     sim_2022 = _sim(
         {
             "people": {
-                "a": {"employment_income": {"2022": 30_000}},
-                "b": {"employment_income": {"2022": 30_000}},
+                "a": {"taxable_income": {"2022": 30_000}},
+                "b": {"taxable_income": {"2022": 30_000}},
             }
         }
     )
@@ -505,10 +524,10 @@ def test_ietc_2022_branch_overrides_invalidate_cache():
         {
             "people": {
                 "recipient": {
-                    "employment_income": {"2022": 30_000},
+                    "taxable_income": {"2022": 30_000},
                     "receiving_jobseeker_support": {"2022": True},
                 },
-                "earner": {"employment_income": {"2022": 30_000}},
+                "earner": {"taxable_income": {"2022": 30_000}},
             }
         }
     )
@@ -566,17 +585,35 @@ def test_ietc_follows_taxable_income_reform():
         sim.calculate("income_tax", 2026)[0], abs=1e-2
     )
 
+    # In 2022, an unrelated Jobseeker recipient must not bypass a taxable_income
+    # reform for another earner in the same simulation.
+    sim_2022 = Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                "recipient": {
+                    "employment_income": {"2022": 30_000},
+                    "jobseeker_support": {"2022": 10_000},
+                },
+                "earner": {"employment_income": {"2022": 30_000}},
+            }
+        },
+    )
+    assert sim_2022.calculate("independent_earner_tax_credit", 2022) == pytest.approx(
+        [0.0, 0.0], abs=1e-6
+    )
 
-def test_ietc_2022_mixed_explicit_payment_and_flag_and_js_tax():
+
+def test_ietc_2022_mixed_explicit_payment_and_flag_and_consistent_income_base():
     sim_mixed = _sim(
         {
             "people": {
                 "paid": {
-                    "employment_income": {"2022": 30_000},
+                    "taxable_income": {"2022": 30_000},
                     "jobseeker_support": {"2022": 10_000},
                 },
                 "flagged": {
-                    "employment_income": {"2022": 30_000},
+                    "taxable_income": {"2022": 30_000},
                     "receiving_jobseeker_support": {"2022": True},
                 },
             }
@@ -586,10 +623,9 @@ def test_ietc_2022_mixed_explicit_payment_and_flag_and_js_tax():
         [0.0, 0.0], abs=1e-6
     )
 
-    # Part-year 2022 claim with explicit jobseeker_support + jobseeker_support_tax:
-    # $36,000 wages + $7,000 JS + $2,000 JS tax = $45,000 -> $1,000 over $44,000
-    # threshold -> $520 - $130 = $390 full-year -> $195 for 6 months.
-    sim_part = _sim(
+    # In 2022, a part-year claim with explicit benefit amounts requires
+    # taxable_income so income_tax and IETC share the same net income base.
+    sim_part_missing_ti = _sim(
         {
             "people": {
                 "p": {
@@ -601,6 +637,24 @@ def test_ietc_2022_mixed_explicit_payment_and_flag_and_js_tax():
             }
         }
     )
+    with pytest.raises(ValueError, match="supply taxable_income directly"):
+        sim_part_missing_ti.calculate("independent_earner_tax_credit", 2022)
+
+    sim_part = _sim(
+        {
+            "people": {
+                "p": {
+                    "taxable_income": {"2022": 45_000},
+                    "jobseeker_support": {"2022": 7_000},
+                    "jobseeker_support_tax": {"2022": 2_000},
+                    "independent_earner_tax_credit_credit_period_months": {"2022": 6},
+                }
+            }
+        }
+    )
     assert sim_part.calculate("independent_earner_tax_credit", 2022)[
         0
     ] == pytest.approx(195.0, abs=1e-4)
+    assert sim_part.calculate("income_tax_after_credits", 2022)[0] == pytest.approx(
+        6_700.0, abs=1e-2
+    )
