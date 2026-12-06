@@ -347,6 +347,28 @@ class mftc_work_last_day(Variable):
     reference = (ACT + "DLM1518419.html", PART_M_ME + "#DLM1518571")
 
 
+class mftc_is_principal_caregiver(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    default_value = False
+    label = "Is a principal caregiver for s MB 11 child passive income"
+    documentation = (
+        "Whether this parent-role caregiver is a principal caregiver of the "
+        "family's dependent children for allocating section MB 11 child "
+        "passive income excess in MFTC net family scheme income. When one or "
+        "more caregivers in the family are marked True, child passive income "
+        "excess is divided equally among the marked caregivers (100% to a "
+        "sole marked caregiver, invariant to adult ordering). When no "
+        "caregiver in the family is marked True, it is divided equally across "
+        "all parent-role caregivers in the family."
+    )
+    reference = (
+        ACT + "DLM3661995.html",
+        ACT + "DLM1518494.html",
+    )
+
+
 class mftc_full_time_weeks_income(Variable):
     value_type = float
     entity = Person
@@ -362,11 +384,12 @@ class mftc_full_time_weeks_income(Variable):
         "double-counted. Sentinel -1 derives full-time-week income by "
         "attributing annual employment_income proportionally (weeks / 52) "
         "and spreading annual non-wage family scheme income (self-employment, "
-        "investment, nz_superannuation, and the person's equal share of the "
-        "family's s MB 11 dependent child passive income excess across "
-        "principal caregivers) evenly across the tax year under s MB 1(1)(c) "
-        "(7 * weeks / days in the year for part-year claims, 100% for 52 "
-        "full-time weeks)."
+        "investment, nz_superannuation, and the person's share of the "
+        "family's s MB 11 dependent child passive income excess allocated to "
+        "marked mftc_is_principal_caregiver caregivers, or equally across all "
+        "parent-role caregivers when none is marked) evenly across the tax "
+        "year under s MB 1(1)(c) (7 * weeks / days in the year for part-year "
+        "claims, 100% for 52 full-time weeks)."
     )
     reference = (PART_M_ME + "#DLM1518575",)
     unit = NZD
@@ -381,7 +404,8 @@ class mftc_mb1_amount_received(Variable):
     documentation = (
         "Annual section MB 1(2) amount included in net family scheme income "
         "under section ME 3(2) (overseas pensions, maintenance received, and "
-        "certain exempt salaries)."
+        "certain exempt salaries through 2026-27; maintenance payments only "
+        "from 2027-28 under the 2026 amendment)."
     )
     reference = (ACT + "DLM1518454.html", PART_M_ME + "#DLM1518575")
     unit = NZD
@@ -497,8 +521,10 @@ class mftc_net_family_scheme_income(Variable):
         "set (not -1), or otherwise attributes annual employment_income "
         "proportionally (weeks / 52) and spreads annual non-wage family "
         "scheme income (self-employment, investment, nz_superannuation, and "
-        "an equal share of the family's s MB 11 dependent child passive "
-        "income excess divided across principal caregivers) evenly over the "
+        "the caregiver's share of the family's s MB 11 dependent child passive "
+        "income excess allocated to marked mftc_is_principal_caregiver "
+        "caregivers, or equally across all parent-role caregivers when none is "
+        "marked) evenly over the "
         "tax year under s MB 1(1)(c); annualises the combined full-time-week "
         "income by 52 / full-time weeks (s ME 3(3)(a)(i)), subtracts "
         "Schedule 1 income tax on that adjusted income (s ME 3(3)(c)(i)), "
@@ -534,17 +560,24 @@ class mftc_net_family_scheme_income(Variable):
             )
             / 100.0
         )
-        n_caregivers = np.zeros(family.count, dtype=np.int64)
-        np.add.at(
-            n_caregivers,
-            family.members_entity_id,
-            is_caregiver.astype(np.int64),
+        marked_principal = is_caregiver & _flat_bool(
+            members, "mftc_is_principal_caregiver", period
         )
-        caregiver_count = n_caregivers[family.members_entity_id]
+        has_marked = family_any(family, marked_principal)
+        passive_recipient = np.where(
+            has_marked[family.members_entity_id], marked_principal, is_caregiver
+        )
+        n_recipients = np.zeros(family.count, dtype=np.int64)
+        np.add.at(
+            n_recipients,
+            family.members_entity_id,
+            passive_recipient.astype(np.int64),
+        )
+        recipient_count = n_recipients[family.members_entity_id]
         with np.errstate(divide="ignore", invalid="ignore"):
             child_passive_person = np.where(
-                is_caregiver & (caregiver_count > 0),
-                child_passive_family[family.members_entity_id] / caregiver_count,
+                passive_recipient & (recipient_count > 0),
+                child_passive_family[family.members_entity_id] / recipient_count,
                 0.0,
             )
 

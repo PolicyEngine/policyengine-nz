@@ -517,6 +517,43 @@ def test_mftc_part_year_annualisation_attributes_non_wage_income_by_days():
     assert mftc_ab == pytest.approx(10_412.0, abs=0.01)
     assert mftc_ba == pytest.approx(mftc_ab, abs=1e-6)
 
+    # Sole principal caregiver marked via mftc_is_principal_caregiver receives
+    # 100% of s MB 11 child passive income excess regardless of adult order:
+    # - Earner is sole principal caregiver -> $10,762 in both [a, b] and [b, a].
+    # - Partner is sole principal caregiver -> $10,062 in both [a, b] and [b, a].
+    for earner_is_principal, expected in [(True, 10_762.0), (False, 10_062.0)]:
+        a_spec = {
+            "age": {"2027": 32},
+            "employment_income": {"2027": 20_000},
+            "mftc_paye_hours_per_week": {"2027": 30},
+            "mftc_is_principal_caregiver": {"2027": earner_is_principal},
+        }
+        b_spec = {
+            "age": {"2027": 32},
+            "employment_income": {"2027": 0},
+            "mftc_paye_hours_per_week": {"2027": 0},
+            "mftc_is_principal_caregiver": {"2027": not earner_is_principal},
+        }
+        child_spec = {"age": {"2027": 10}, "investment_income": {"2027": 10_500}}
+        sim_1 = _sim(
+            {
+                "people": {"a": a_spec, "b": b_spec, "child": child_spec},
+                "families": {"f": {"parents": ["a", "b"], "children": ["child"]}},
+            }
+        )
+        sim_2 = _sim(
+            {
+                "people": {"b": b_spec, "a": a_spec, "child": child_spec},
+                "families": {"f": {"parents": ["b", "a"], "children": ["child"]}},
+            }
+        )
+        assert sim_1.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+            expected, abs=0.01
+        )
+        assert sim_2.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(
+            expected, abs=0.01
+        )
+
 
 def test_mftc_mixed_paye_self_employment_separate_care_periods_and_family_weeks():
     # Mixed PAYE + self-employment with generic work_hours_per_week=20 must not
