@@ -1,15 +1,50 @@
 """Taxable income calculation for New Zealand residents."""
 
-from policyengine_nz.model_api import *
+from policyengine_nz.model_api import NZD, YEAR, Person, Variable, max_, np
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    calculation_amount,
+)
+from policyengine_nz.working_for_families import entity_values
 
 ACT = "https://www.legislation.govt.nz/act/public/2007/0097/latest/"
 
 
+def cent_parts(population, name, period):
+    """Split a Core currency variable into exact integer cents and sub-cent residual.
+
+    Recovers cent amounts from Core's float32 storage via ``calculation_amount``
+    without rounding sub-cent quantities, and returns ``(cents_int, residual)``
+    in float64 so sums of cent-denominated components (such as $10,000 +
+    $10,000.06 + $3,999.94 = $24,000.00) suffer neither float32 nor IEEE-754
+    float64 binary-addition drift. Core's float32 storage loses cent precision
+    on individual components above ~$131,072.
+    """
+    raw = np.asarray(entity_values(population, name, period))
+    vals = np.asarray(calculation_amount(raw), dtype=np.float64)
+    finite = np.isfinite(vals)
+    rounded_cents = np.where(finite, np.round(vals * 100.0), 0.0)
+    exact_cent = finite & (np.abs(vals) <= 1e13) & (np.round(vals, 2) == vals)
+    cents_int = np.where(exact_cent, rounded_cents, 0.0)
+    residual = np.where(exact_cent, 0.0, vals)
+    return cents_int, residual
+
+
+def sum_currency_float64(population, names, period):
+    """Sum currency variables in float64 using exact integer cents plus residual."""
+    cents_total = np.zeros(population.count, dtype=np.float64)
+    residual_total = np.zeros(population.count, dtype=np.float64)
+    for name in names:
+        cents, residual = cent_parts(population, name, period)
+        cents_total = cents_total + cents
+        residual_total = residual_total + residual
+    return (cents_total / 100.0) + residual_total
+
+
 def _other_income(person, period):
-    return (
-        person("employment_income", period)
-        + person("self_employment_income", period)
-        + person("investment_income", period)
+    return sum_currency_float64(
+        person,
+        ("employment_income", "self_employment_income", "investment_income"),
+        period,
     )
 
 
@@ -21,8 +56,10 @@ def benefit_recipients(person, period):
     benefit's formula runs. Both formulas raise for a period that starts
     before their rates do on 1 April 2022.
     """
-    return person("receiving_nz_super", period) | person(
-        "receiving_jobseeker_support", period
+    return np.asarray(
+        entity_values(person, "receiving_nz_super", period), dtype=bool
+    ) | np.asarray(
+        entity_values(person, "receiving_jobseeker_support", period), dtype=bool
     )
 
 
@@ -65,10 +102,16 @@ class taxable_income(Variable):
         return max_(_other_income(person, period), 0)
 
     def formula_2022_04_01(person, period, parameters):
-        income = (
-            _other_income(person, period)
-            + person("nz_superannuation", period)
-            + person("jobseeker_support", period)
-            + person("jobseeker_support_tax", period)
+        income = sum_currency_float64(
+            person,
+            (
+                "employment_income",
+                "self_employment_income",
+                "investment_income",
+                "nz_superannuation",
+                "jobseeker_support",
+                "jobseeker_support_tax",
+            ),
+            period,
         )
         return max_(income, 0)
