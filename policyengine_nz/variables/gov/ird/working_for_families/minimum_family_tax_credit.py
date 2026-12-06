@@ -354,15 +354,19 @@ class mftc_full_time_weeks_income(Variable):
     default_value = -1.0
     label = "Family scheme income attributable to full-time weeks"
     documentation = (
-        "Person's wage/employment family scheme income attributable to their "
-        "full-time weeks in the relationship period, excluding section MB "
-        "1(2) and (3) amounts (s ME 3(3)(a)(i)). Sentinel -1 attributes "
-        "annual employment_income proportionally (weeks / 52). Annual "
-        "non-wage family scheme income (self-employment, investment, "
-        "nz_superannuation, and principal-caregiver s MB 11 child passive "
-        "income excess) is spread evenly across the tax year under s MB "
-        "1(1)(c) (7 * weeks / days in the year for part-year claims, 100% "
-        "for 52 full-time weeks)."
+        "Person's total family scheme income attributable to their full-time "
+        "weeks in the relationship period, excluding section MB 1(2) and (3) "
+        "amounts (s ME 3(3)(a)(i)). When explicitly set (not -1), overrides "
+        "all derived wage, non-wage, NZ Superannuation, and child passive "
+        "income attribution for that person so attributable income is not "
+        "double-counted. Sentinel -1 derives full-time-week income by "
+        "attributing annual employment_income proportionally (weeks / 52) "
+        "and spreading annual non-wage family scheme income (self-employment, "
+        "investment, nz_superannuation, and the person's equal share of the "
+        "family's s MB 11 dependent child passive income excess across "
+        "principal caregivers) evenly across the tax year under s MB 1(1)(c) "
+        "(7 * weeks / days in the year for part-year claims, 100% for 52 "
+        "full-time weeks)."
     )
     reference = (PART_M_ME + "#DLM1518575",)
     unit = NZD
@@ -489,16 +493,17 @@ class mftc_net_family_scheme_income(Variable):
     documentation = (
         "Annual net family scheme income under sections ME 1(3)(b) and ME 3 "
         "for one relationship period covering the tax year. For each "
-        "caregiver, attributes wages to full-time weeks (proportionally from "
-        "annual employment_income unless mftc_full_time_weeks_income is set) "
-        "and spreads annual non-wage family scheme income (self-employment, "
-        "investment, nz_superannuation, and the family's s MB 11 dependent "
-        "child passive income excess allocated to the first qualifying "
-        "caregiver) evenly over the tax year under s MB 1(1)(c), annualises "
-        "the combined full-time-week income by 52 / full-time weeks "
-        "(s ME 3(3)(a)(i)), subtracts Schedule 1 income tax on that adjusted "
-        "income (s ME 3(3)(c)(i)), adds s MB 1(2) amounts received, and "
-        "subtracts s MB 1(3) amounts paid, then sums across caregivers."
+        "caregiver, uses explicit mftc_full_time_weeks_income directly when "
+        "set (not -1), or otherwise attributes annual employment_income "
+        "proportionally (weeks / 52) and spreads annual non-wage family "
+        "scheme income (self-employment, investment, nz_superannuation, and "
+        "an equal share of the family's s MB 11 dependent child passive "
+        "income excess divided across principal caregivers) evenly over the "
+        "tax year under s MB 1(1)(c); annualises the combined full-time-week "
+        "income by 52 / full-time weeks (s ME 3(3)(a)(i)), subtracts "
+        "Schedule 1 income tax on that adjusted income (s ME 3(3)(c)(i)), "
+        "adds s MB 1(2) amounts received, and subtracts s MB 1(3) amounts "
+        "paid, then sums across caregivers."
     )
     reference = (PART_M_ME + "#DLM1518571", PART_M_ME + "#DLM1518575")
     unit = NZD
@@ -529,14 +534,19 @@ class mftc_net_family_scheme_income(Variable):
             )
             / 100.0
         )
-        child_passive_person = np.zeros(members.count, dtype=np.float64)
-        assigned = np.zeros(family.count, dtype=bool)
-        for idx in range(members.count):
-            if is_caregiver[idx]:
-                fid = int(family.members_entity_id[idx])
-                if not assigned[fid]:
-                    child_passive_person[idx] = child_passive_family[fid]
-                    assigned[fid] = True
+        n_caregivers = np.zeros(family.count, dtype=np.int64)
+        np.add.at(
+            n_caregivers,
+            family.members_entity_id,
+            is_caregiver.astype(np.int64),
+        )
+        caregiver_count = n_caregivers[family.members_entity_id]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            child_passive_person = np.where(
+                is_caregiver & (caregiver_count > 0),
+                child_passive_family[family.members_entity_id] / caregiver_count,
+                0.0,
+            )
 
         annual_non_wage = (fsi - wages) + nzs + child_passive_person
         non_wage_share = np.where(
@@ -544,12 +554,15 @@ class mftc_net_family_scheme_income(Variable):
             1.0,
             (7.0 * person_weeks) / n_days,
         )
-        ft_wages = np.where(
+        derived_ft_income = (
+            wages * (person_weeks / float(WEEKS_IN_YEAR))
+            + annual_non_wage * non_wage_share
+        )
+        ft_income = np.where(
             raw_ft_income == -1.0,
-            wages * (person_weeks / float(WEEKS_IN_YEAR)),
+            derived_ft_income,
             raw_ft_income,
         )
-        ft_income = ft_wages + annual_non_wage * non_wage_share
 
         with np.errstate(divide="ignore", invalid="ignore"):
             adjusted_income = np.where(
