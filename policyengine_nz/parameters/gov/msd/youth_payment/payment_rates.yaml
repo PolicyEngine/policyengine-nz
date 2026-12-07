@@ -1,0 +1,143 @@
+description: Youth Payment and Young Parent Payment weekly rates, age limits, and Schedule 4 Part 6 Subpart 4 income test parameters (Social Security Act 2018 ss 49-62, Sch 4 Pt 6; SL 2026/36).
+metadata:
+  label: Youth Payment and Young Parent Payment parameters
+  reference:
+    - &ssa_sch4_pt6
+      title: Social Security Act 2018, Schedule 4, Part 6
+      href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6784692.html
+    - &sl_2026_36
+      title: Social Security (Rates of Benefits and Allowances) Order 2026 (SL 2026/36)
+      href: https://www.legislation.govt.nz/regulation/public/2026/0036/latest/whole.html
+eligibility:
+  youth_minimum_age:
+    description: Minimum age for Youth Payment (s 49(a)) and Young Parent Payment (s 56(1)(e)).
+    metadata:
+      unit: year
+      label: Youth Payment / YPP minimum age
+      reference: [*ssa_sch4_pt6]
+    values:
+      2026-04-01: 16
+  youth_maximum_age:
+    description: Maximum age for Youth Payment (s 49(a)) and item 2 single supported parent rate.
+    metadata:
+      unit: year
+      label: Youth Payment maximum age
+      reference: [*ssa_sch4_pt6]
+    values:
+      2026-04-01: 17
+  young_parent_maximum_age:
+    description: Maximum age for Young Parent Payment (s 56(1)(e)).
+    metadata:
+      unit: year
+      label: Young Parent Payment maximum age
+      reference: [*ssa_sch4_pt6]
+    values:
+      2026-04-01: 19
+rates:
+  single_no_children:
+    description: Schedule 4 Part 6 item 1 — single young person without dependent children.
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Single without dependent children
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 324.50
+  single_supported_with_child:
+    description: Schedule 4 Part 6 item 2 — single 16-17 year old living with or financially supported by a parent or guardian, with a dependent child.
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Single 16-17 supported by parent with dependent child
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 300.86
+  single_other_with_child:
+    description: Schedule 4 Part 6 item 3 — any other single young person with a dependent child.
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Other single with dependent child
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 521.52
+  partnered_no_children:
+    description: Schedule 4 Part 6 item 4 — young person in a relationship without dependent children.
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Partnered without dependent children
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 316.97
+  partnered_with_child:
+    description: Schedule 4 Part 6 items 5(a) and 5(b) — young person in a relationship with a dependent child.
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Partnered with dependent child
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 334.70
+income_test:
+  single_abatement_threshold:
+    description: Weekly income threshold above which single YP/YPP reduces $1 for $1 (Sch 4 Pt 6 cl 11).
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Single abatement threshold
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 284.70
+  single_income_cutout:
+    description: Weekly non-child-support income above which no single YP/YPP is payable (Sch 4 Pt 6 cl 11).
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Single income cutout
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 334.70
+  single_abatement_rate:
+    description: Abatement rate per dollar above threshold for single YP/YPP (Sch 4 Pt 6 cls 11-11A).
+    metadata:
+      unit: /1
+      label: Single abatement rate
+      reference: [*ssa_sch4_pt6]
+    values:
+      2026-04-01: 1.0
+  partnered_abatement_threshold:
+    description: Combined weekly income threshold above which partnered YP/YPP reduces 50c for $1 (Sch 4 Pt 6 cl 12).
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Partnered abatement threshold
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 284.70
+  partnered_income_cutout:
+    description: Combined weekly non-child-support income above which no partnered YP/YPP is payable (Sch 4 Pt 6 cl 12).
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: Partnered income cutout
+      reference: [*ssa_sch4_pt6, *sl_2026_36]
+    values:
+      2026-04-01: 384.70
+  partnered_abatement_rate:
+    description: Abatement rate per dollar above threshold for partnered YP/YPP (Sch 4 Pt 6 cls 12-12A).
+    metadata:
+      unit: /1
+      label: Partnered abatement rate
+      reference: [*ssa_sch4_pt6]
+    values:
+      2026-04-01: 0.50
+  childcare_disregard_maximum:
+    description: Maximum weekly personal earnings disregard for childcare costs on YPP (Sch 4 Pt 6 cl 13).
+    metadata:
+      unit: currency-NZD
+      period: week
+      label: YPP childcare earnings disregard maximum
+      reference: [*ssa_sch4_pt6]
+    values:
+      2026-04-01: 20.0
