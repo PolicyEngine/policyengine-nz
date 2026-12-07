@@ -605,3 +605,122 @@ def test_sps_abated_grant_direct_payment_is_sole_parent_and_living_apart_links()
     assert sim_apart.calculate("sole_parent_support", 2027)[0] == pytest.approx(
         (521.52 - 62.0) * 52.0, abs=0.01
     )
+
+
+def test_sps_jobseeker_isolation_sole_parent_child_evidence_as_equivalence_and_2022_direct_iwtc():
+    # 1. Unrelated SPS record with unlinked partner in another BU must NOT cause
+    #    Jobseeker Support calculation to fail!
+    sim_iso = _sim(
+        {
+            "people": {
+                "js_single": {
+                    "age": {"2027": 30},
+                    "receiving_jobseeker_support": {"2027": True},
+                },
+                "unrelated_sps": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "benefit_units": {
+                "bu_js": {"adults": ["js_single"]},
+                "bu_sps": {"adults": ["unrelated_sps"]},
+            },
+            "households": {
+                "h_js": {"members": ["js_single"]},
+                "h_sps": {"members": ["unrelated_sps"]},
+            },
+        }
+    )
+    assert sim_iso.calculate("jobseeker_support", 2027)[0] == pytest.approx(
+        372.55 * 52.0, abs=0.01
+    )
+
+    # 2. Linked SPS partner with ONLY is_sole_parent=True (no child entity):
+    #    Jobseeker claimant still gets partnered-with-children clause 1(g) ($334.70/wk).
+    sim_sp_flag = _sim(
+        {
+            "people": {
+                "js_partner": {
+                    "age": {"2027": 32},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "sps_partner": {
+                    "age": {"2027": 30},
+                    "sole_parent_support": {"2027": 20_000},
+                    "has_partner": {"2027": True},
+                    "is_sole_parent": {"2027": True},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["js_partner", "sps_partner"]}},
+        }
+    )
+    assert sim_sp_flag.calculate("jobseeker_support", 2027)[0] == pytest.approx(
+        334.70 * 52.0, abs=0.01
+    )
+
+    # 3. AS treats direct SPS payment identically to an SPS grant when SPS partner
+    #    is marked NON_BENEFICIARY: Jobseeker claimant gets $487.03 base / $8,320 AS.
+    sim_as_direct = _sim(
+        {
+            "people": {
+                "js_partner": {
+                    "age": {"2027": 32},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 350},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "sps_partner": {
+                    "age": {"2027": 30},
+                    "sole_parent_support": {"2027": 20_000},
+                    "has_partner": {"2027": True},
+                    "accommodation_supplement_beneficiary_status": {
+                        "2027": "NON_BENEFICIARY"
+                    },
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "families": {
+                "f": {"parents": ["js_partner", "sps_partner"], "children": ["child"]}
+            },
+            "benefit_units": {
+                "bu": {"adults": ["js_partner", "sps_partner"], "children": ["child"]}
+            },
+        }
+    )
+    assert sim_as_direct.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+        0
+    ] == pytest.approx(334.70 + 7_921.0 / 52.0, abs=0.01)
+    assert sim_as_direct.calculate("accommodation_supplement", 2027)[
+        0
+    ] == pytest.approx(8_320.0, abs=0.01)
+
+    # 4. Pre-2022 (bare 2022) direct SPS payment also blocks IWTC.
+    sim_2022_direct = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2022": 30},
+                    "sole_parent_support": {"2022": 1_000},
+                    "in_work_tax_credit_earner": {"2022": True},
+                },
+                "child": {"age": {"2022": 5}},
+            },
+            "families": {
+                "f": {
+                    "parents": ["parent"],
+                    "children": ["child"],
+                    "family_income": {"2022": 40_000},
+                }
+            },
+            "benefit_units": {"bu": {"adults": ["parent"], "children": ["child"]}},
+        }
+    )
+    assert sim_2022_direct.calculate("in_work_tax_credit", 2022)[0] == pytest.approx(
+        0.0
+    )

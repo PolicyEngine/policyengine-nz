@@ -27,7 +27,7 @@ class receiving_sole_parent_support(Variable):
         "under s 32, or expiry when the youngest child turns 14 under s 33), "
         "but pays nothing to a person aged under 20 (section 29(d))."
     )
-    reference = SSA + "DLM6783164.html"
+    reference = SSA + "DLM6783166.html"
 
 
 class sole_parent_support_weekly_assessable_income(Variable):

@@ -146,7 +146,14 @@ def partner_jobseeker_awards(person, period, parameters):
     sps_min_age = parameters(
         period
     ).gov.msd.sole_parent_support.payment_rates.eligibility.minimum_age
-    sps = person("receiving_sole_parent_support", period) & (age >= sps_min_age)
+    direct_sps = (
+        person("sole_parent_support", period) > 0
+        if has_explicit_input(person, "sole_parent_support", period)
+        else False
+    )
+    sps = (
+        person("receiving_sole_parent_support", period) & (age >= sps_min_age)
+    ) | direct_sps
     super_or_pension = (
         person("receiving_nz_super", period) & (age >= super_age)
     ) | person("receiving_veterans_pension", period)

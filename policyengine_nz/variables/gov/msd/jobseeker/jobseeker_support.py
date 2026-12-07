@@ -3,6 +3,9 @@
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    has_explicit_input,
+)
 from policyengine_nz.working_for_families import entity_values
 
 # The youngest age in section 25(4). No formula tests entitlement, but a grant to
@@ -431,19 +434,22 @@ class jobseeker_support(Variable):
         receiving_super = np.asarray(
             entity_values(person, "receiving_nz_super", period), dtype=bool
         ) & (age >= super_age)
+        direct_sps = (
+            np.asarray(
+                entity_values(person, "sole_parent_support", period),
+                dtype=np.float64,
+            )
+            > 0.0
+            if has_explicit_input(person, "sole_parent_support", period)
+            else np.zeros(person.count, dtype=bool)
+        )
         receiving_sps = (
             np.asarray(
                 entity_values(person, "receiving_sole_parent_support", period),
                 dtype=bool,
             )
             & (age >= sps_min_age)
-        ) | (
-            np.asarray(
-                entity_values(person, "sole_parent_support", period),
-                dtype=np.float64,
-            )
-            > 0.0
-        )
+        ) | direct_sps
         with_sps_partner = (
             adult
             & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
@@ -455,6 +461,7 @@ class jobseeker_support(Variable):
             sole_parent
             | own_child
             | ((with_partner | with_sps_partner) & (partner_sum(own_child) > 0))
+            | (with_sps_partner & (partner_sum(sole_parent) > 0))
         )
 
         # A partner's own grant is a fact about the award, whatever the amount.

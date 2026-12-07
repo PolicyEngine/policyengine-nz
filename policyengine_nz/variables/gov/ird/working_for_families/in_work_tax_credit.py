@@ -212,10 +212,12 @@ class in_work_tax_credit_eligible(Variable):
             family,
             caregiver & entity_values(members, "in_work_tax_credit_earner", period),
         )
+        sps_paid = entity_values(members, "sole_parent_support", period) > 0
         sps_excluded = (
-            entity_values(members, "sole_parent_support", period) > 0
+            sps_paid
             if period.start.date >= date(2022, 4, 1)
-            else entity_values(members, "receiving_sole_parent_support", period)
+            else sps_paid
+            | entity_values(members, "receiving_sole_parent_support", period)
         )
         excluded = family_any(
             family,
