@@ -116,90 +116,140 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 else:
                     people[person_id] = person_inputs
             situation["people"] = people
-        if (
-            "taxable_income_is_explicit" in self.variables
-            and isinstance(situation.get("people"), dict)
-            and situation["people"]
-        ):
-            people_dict = situation["people"]
-            explicit_by_person: dict[str, dict[str, bool]] = {}
+        if isinstance(situation.get("people"), dict) and situation["people"]:
+            situation = self._mark_omitted_partial_inputs(
+                situation, default_period, ("taxable_income",)
+            )
+        return situation
+
+    def _mark_omitted_partial_inputs(
+        self, situation: dict, default_period, variable_names: tuple[str, ...]
+    ) -> dict:
+        """Mark omitted per-person slots with IEEE -0.0 when another person supplies a period.
+
+        PolicyEngine Core distinguishes -0.0 from +0.0 via ``numpy.signbit`` in
+        both storage and ``Holder._input_unchanged``, so omitted slots remain
+        distinguishable from explicit ``0`` across ``Simulation``,
+        ``SimulationBuilder.build_from_dict``, YAML tests, ``axes``,
+        ``apply_reform``, ``drop_computed_arrays``, and warm-branch
+        ``set_input`` cache invalidation.
+        """
+        people_dict = situation["people"]
+        person_ids = list(people_dict.keys())
+        axes = situation.get("axes")
+
+        for var_name in variable_names:
+            if var_name not in self.variables:
+                continue
+            # Map canonical period key -> set of explicit person_ids
+            explicit_by_period: dict[str, set[str]] = {}
+
+            def _canon_key(raw_key):
+                p = periods.period(raw_key)
+                if p.unit == periods.MONTH and p.size == 12 and p.start.day == 1:
+                    return str(periods.Period((periods.YEAR, p.start, 1)))
+                return str(p)
+
             for person_id, person_inputs in people_dict.items():
-                if not isinstance(person_inputs, dict):
+                if not isinstance(person_inputs, dict) or var_name not in person_inputs:
                     continue
-                if "taxable_income" not in person_inputs:
+                vals = person_inputs[var_name]
+                if vals is None:
                     continue
-                ti_vals = person_inputs["taxable_income"]
-                if ti_vals is None:
-                    continue
-                if not isinstance(ti_vals, dict):
+                if not isinstance(vals, dict):
                     if default_period is not None:
-                        p_key = str(periods.period(default_period))
-                        explicit_by_person.setdefault(person_id, {})[p_key] = True
+                        try:
+                            ckey = _canon_key(default_period)
+                        except ValueError:
+                            continue
+                        explicit_by_period.setdefault(ckey, set()).add(person_id)
                 else:
-                    for p_str, val in ti_vals.items():
+                    for p_str, val in vals.items():
                         if val is None:
                             continue
                         try:
-                            p_key = str(periods.period(p_str))
+                            ckey = _canon_key(p_str)
                         except ValueError:
                             continue
-                        explicit_by_person.setdefault(person_id, {})[p_key] = True
+                        explicit_by_period.setdefault(ckey, set()).add(person_id)
 
-            axes = situation.get("axes")
-            new_axes = None
             if isinstance(axes, list):
-                axes_changed = False
-                built_axes = []
                 for parallel_axes in axes:
                     if not isinstance(parallel_axes, list):
-                        built_axes.append(parallel_axes)
                         continue
-                    built_group = list(parallel_axes)
                     for axis in parallel_axes:
-                        if not isinstance(axis, dict):
-                            continue
-                        if axis.get("name") != "taxable_income":
+                        if not isinstance(axis, dict) or axis.get("name") != var_name:
                             continue
                         axis_period_raw = axis.get("period") or default_period
                         if axis_period_raw is None:
                             continue
                         try:
-                            p_key = str(periods.period(axis_period_raw))
+                            ckey = _canon_key(axis_period_raw)
                         except ValueError:
                             continue
                         axis_idx = int(axis.get("index", 0))
-                        built_group.append(
-                            {
-                                "name": "taxable_income_is_explicit",
-                                "count": axis["count"],
-                                "min": 1,
-                                "max": 1,
-                                "period": p_key,
-                                "index": axis_idx,
-                            }
-                        )
-                        axes_changed = True
-                    built_axes.append(built_group)
-                if axes_changed:
-                    new_axes = built_axes
-
-            if explicit_by_person or new_axes is not None:
-                situation = dict(situation)
-                people = {}
-                for person_id, person_inputs in people_dict.items():
-                    if isinstance(person_inputs, dict):
-                        updated = dict(person_inputs)
-                        updated.pop("taxable_income_is_explicit", None)
-                        if person_id in explicit_by_person:
-                            updated["taxable_income_is_explicit"] = dict(
-                                explicit_by_person[person_id]
+                        if 0 <= axis_idx < len(person_ids):
+                            explicit_by_period.setdefault(ckey, set()).add(
+                                person_ids[axis_idx]
                             )
-                        people[person_id] = updated
-                    else:
-                        people[person_id] = person_inputs
-                situation["people"] = people
-                if new_axes is not None:
-                    situation["axes"] = new_axes
+
+            partial_periods = {
+                ckey: explicit_ids
+                for ckey, explicit_ids in explicit_by_period.items()
+                if 0 < len(explicit_ids) < len(person_ids)
+            }
+            if not partial_periods:
+                continue
+
+            situation = dict(situation)
+            people = {}
+            for person_id, person_inputs in situation["people"].items():
+                if not isinstance(person_inputs, dict):
+                    people[person_id] = person_inputs
+                    continue
+                updated = dict(person_inputs)
+                raw_vals = updated.get(var_name)
+                if raw_vals is None:
+                    new_vals = {}
+                elif isinstance(raw_vals, dict):
+                    new_vals = {}
+                    for k, v in raw_vals.items():
+                        if v is None:
+                            continue
+                        if (
+                            isinstance(v, (int, float))
+                            and not isinstance(v, bool)
+                            and v == 0
+                        ):
+                            v = 0.0
+                        try:
+                            ckey = _canon_key(k)
+                        except ValueError:
+                            new_vals[k] = v
+                            continue
+                        target_k = ckey if ckey in partial_periods else k
+                        new_vals[target_k] = v
+                else:
+                    v = raw_vals
+                    if (
+                        isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        and v == 0
+                    ):
+                        v = 0.0
+                    ckey = _canon_key(default_period)
+                    new_vals = {
+                        ckey if ckey in partial_periods else str(default_period): v
+                    }
+
+                for ckey, explicit_ids in partial_periods.items():
+                    if person_id not in explicit_ids:
+                        new_vals[ckey] = -0.0
+
+                updated[var_name] = new_vals
+                people[person_id] = updated
+            situation["people"] = people
+            people_dict = people
         return situation
 
 

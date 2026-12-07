@@ -976,3 +976,48 @@ def test_familyboost_sol_r6_unrelated_set_input_defined_for_builder_and_benefit_
     )
     with pytest.raises(ValueError, match="familyboost_separated_at_quarter_end_q1"):
         sim_q1_2025.calculate("familyboost_tax_credit", 2025)
+
+    # 6. apply_reform({}), warm-branch set_input([0, 50000]), and 12-month alias preserve provenance.
+    sim_ref_before = _sim(sit_mixed)
+    sim_ref_before.apply_reform({})
+    assert sim_ref_before.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        2_040.0, abs=0.01
+    )
+
+    sim_ref_after = _sim(sit_mixed)
+    sim_ref_after.set_input("taxable_income", 2027, [0.0, 50_000.0])
+    sim_ref_after.apply_reform({})
+    assert sim_ref_after.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    sim_warm = _sim(sit_mixed)
+    assert sim_warm.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        2_040.0, abs=0.01
+    )
+    br_warm = sim_warm.get_branch("explicit_zero")
+    br_warm.set_input("taxable_income", 2027, [0.0, 50_000.0])
+    assert br_warm.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    sim_alias = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"month:2027-01:12": 50_000},
+                },
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        }
+    )
+    assert sim_alias.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        2_040.0, abs=0.01
+    )

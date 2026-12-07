@@ -41,21 +41,6 @@ _DERIVED_INCOME_COMPONENTS = (
 )
 
 
-class taxable_income_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    default_value = False
-    hidden_input = True
-    label = "Whether taxable_income was explicitly supplied for this person"
-    documentation = (
-        "Internal marker populated by NewZealandTaxBenefitSystem.preprocess_situation "
-        "recording per-person explicit taxable_income inputs (including scalar "
-        "default_input_period values and axes targets) across Simulation, "
-        "SimulationBuilder.build_from_dict, and YAML runs."
-    )
-
-
 def _tax_year_quarter_starts(period) -> tuple[date, date, date, date]:
     """Return the four calendar-quarter start dates inside the NZ tax year."""
     start = period.start.date
@@ -88,60 +73,21 @@ def _period_only_values(person, name: str, period, default):
     return entity_values(person, name, period)
 
 
-def _stored_input_branch_and_seq(person, name: str, period):
-    """Return `(matched_branch, sequence_number)` for the active stored input."""
-    sim = person.simulation
-    holder = sim.get_holder(name)
-    branch_chain = []
-    cur = sim
-    while cur is not None:
-        bname = getattr(cur, "branch_name", "default")
-        if bname not in branch_chain:
-            branch_chain.append(bname)
-        cur = getattr(cur, "parent_branch", None)
-    if "default" not in branch_chain:
-        branch_chain.append("default")
-
-    for bname in branch_chain:
-        mem_key = f"{bname}:{period}"
-        disk_key = f"{bname}_{period}"
-        for storage, key in (
-            (getattr(holder, "_memory_storage", None), mem_key),
-            (getattr(holder, "_disk_storage", None), disk_key),
-            (getattr(holder, "_disk_storage", None), mem_key),
-        ):
-            seq_map = getattr(storage, "_sequence_numbers", None)
-            if isinstance(seq_map, dict) and key in seq_map:
-                return bname, seq_map[key]
-    return None, None
-
-
 def _per_person_explicit_mask(person, name: str, period) -> np.ndarray:
-    """Return per-person mask of records that explicitly supplied ``taxable_income`` at ``period``.
+    """Return per-person mask of records that explicitly supplied ``name`` at ``period``.
 
-    Uses the ``taxable_income_is_explicit`` marker stamped by
-    ``NewZealandTaxBenefitSystem.preprocess_situation`` (so ``Simulation``,
-    ``SimulationBuilder.build_from_dict``, YAML tests, scalar defaults, and
-    ``axes`` all agree) and detects post-construction ``set_input`` writes on
-    ``taxable_income`` specifically by comparing its storage sequence number
-    against ``taxable_income_is_explicit`` (surviving ``drop_computed_arrays``
-    and unaffected by ``set_input`` on unrelated variables).
+    ``NewZealandTaxBenefitSystem.preprocess_situation`` encodes omitted slots
+    in partial multi-person inputs as IEEE ``-0.0``, which Core preserves via
+    ``numpy.signbit`` across ``apply_reform``, ``drop_computed_arrays``,
+    ``axes``, ``SimulationBuilder.build_from_dict``, and warm-branch
+    ``set_input`` cache invalidation.
     """
     if not _has_recorded_explicit_input(person, name, period):
         return np.zeros(person.count, dtype=bool)
-    flag_name = f"{name}_is_explicit"
-    if not _has_recorded_explicit_input(person, flag_name, period):
-        return np.ones(person.count, dtype=bool)
-    ti_branch, ti_seq = _stored_input_branch_and_seq(person, name, period)
-    flag_branch, flag_seq = _stored_input_branch_and_seq(person, flag_name, period)
-    if ti_branch is not None and ti_branch != "default":
-        return np.ones(person.count, dtype=bool)
-    if ti_seq is not None and flag_seq is not None and ti_seq > flag_seq:
-        return np.ones(person.count, dtype=bool)
-    mask = np.asarray(entity_values(person, flag_name, period), dtype=bool)
-    if not np.any(mask):
-        return np.ones(person.count, dtype=bool)
-    return mask
+    stored = np.asarray(entity_values(person, name, period))
+    with np.errstate(invalid="ignore"):
+        omitted = (stored == 0.0) & np.signbit(stored)
+    return ~omitted
 
 
 def _sum_decimal_float64(components: list[np.ndarray]) -> np.ndarray:
