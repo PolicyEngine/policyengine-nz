@@ -702,3 +702,29 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
     assert list(wep) == pytest.approx(
         [0.0, 700.0, 700.0, 0.0, 450.0 * 144.0 / 154.0], abs=0.01
     )
+
+    # 4. Omitted benefit_units with two unrelated partnered NZ Super recipients
+    #    in separate households must NOT link across households ($700 each).
+    sim_omitted_bu = _sim(
+        {
+            "people": {
+                "person_a": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "person_b": {
+                    "age": {"2027": 68},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "households": {
+                "h1": {"members": ["person_a"]},
+                "h2": {"members": ["person_b"]},
+            },
+        }
+    )
+    assert list(
+        sim_omitted_bu.calculate("winter_energy_payment", 2027)
+    ) == pytest.approx([700.0, 700.0])

@@ -152,10 +152,12 @@ class winter_energy_payment_partner_determined_entitled(Variable):
         "one entitled to the Winter Energy Payment under section 72(2)(a). When "
         "both partners in a linked two-adult partnered benefit unit otherwise "
         "qualify and neither sets this flag, the model assigns entitlement to "
-        "the first qualifying adult with positive payable winter days so the "
-        "couple receives one partnered payment rather than two. If a linked "
-        "partner is disqualified or has zero payable winter days, this flag "
-        "does not suppress the remaining eligible partner."
+        "the qualifying partner with more payable winter days (breaking ties "
+        "to the first adult) so the couple receives one partnered payment "
+        "rather than two. If a linked partner is disqualified, opted out, or "
+        "has fewer payable winter days (for example, absent > 28 days under "
+        "section 220), this flag does not suppress the partner with more "
+        "payable winter days."
     )
     reference = SSA + "DLM6783233.html"
 
@@ -246,11 +248,15 @@ class winter_energy_payment_absent_days(Variable):
     quantity_type = QuantityType.STOCK
     label = "Days absent from New Zealand during the winter period (s 220)"
     documentation = (
-        "Non-negative number of days absent from New Zealand during the winter "
-        "period. Under section 220(2), up to 28 absent days remain payable "
-        "(provided section 72 eligibility continues); absent days exceeding 28 "
-        "reduce payable winter days proportionally across the winter period "
-        "(154 days in a 22-week winter). Negative values raise ValueError."
+        "Non-negative number of qualifying days absent from New Zealand during "
+        "the winter period while section 72 eligibility continues. Under "
+        "section 220(2), up to 28 qualifying absent days remain payable; "
+        "qualifying absent days exceeding 28 reduce payable winter days "
+        "proportionally across the winter period (154 days in a 22-week "
+        "winter). For mixed trips in the same winter, record qualifying "
+        "absent days here and disqualifying absent days separately in "
+        "winter_energy_payment_disqualifying_absent_days (do not double-count "
+        "disqualifying days in both fields). Negative values raise ValueError."
     )
     reference = SSA + "DLM6783556.html"
 
@@ -408,7 +414,15 @@ def _linked_couple_context(person, period):
     def partner_sum(values):
         return unit.sum(values, role=BenefitUnit.ADULT) - values
 
-    two_adult_unit = adult & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
+    household = person.household.members_entity_id
+    bu_ids = person.simulation.populations["benefit_unit"].ids
+    default_unit = len(bu_ids) == 1 and str(bu_ids[0]) == "benefit_unit"
+    same_hh = partner_sum(household) == household
+    two_adult_unit = (
+        adult
+        & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
+        & (same_hh | (not default_unit))
+    )
     any_partnered = unit.sum(has_partner, role=BenefitUnit.ADULT) >= 1
     with_partner = two_adult_unit & any_partnered
     effective_partnered = has_partner | with_partner
