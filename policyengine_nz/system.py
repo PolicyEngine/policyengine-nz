@@ -141,6 +141,8 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "kiwisaver_gross_salary_or_wages",
                     "kiwisaver_employee_rate",
                     "kiwisaver_has_rate_reduction",
+                    "receiving_orphans_benefit",
+                    "receiving_unsupported_childs_benefit",
                 ),
             )
         return situation
