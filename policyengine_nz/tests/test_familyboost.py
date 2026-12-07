@@ -702,3 +702,143 @@ def test_familyboost_sol_r3_r4_core_native_taxable_income_and_partner_sum():
         assert sim_couple.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
             5_539.72, abs=1e-4
         )
+
+
+def test_familyboost_sol_r5_mixed_override_axes_couple_bu_quarter_flag_and_neg_inf():
+    from policyengine_core.reforms import Reform
+
+    # 1. Mixed override (B=$50k) & axes sweep targeting B keep A's derived $200k ($2,040).
+    sit_mixed = {
+        "people": {
+            "a": {
+                "age": {"2027": 35},
+                "employment_income": {"2027": 200_000},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+            "b": {
+                "age": {"2027": 35},
+                "taxable_income": {"2027": 50_000},
+            },
+        },
+        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+    }
+    assert _sim(sit_mixed).calculate("familyboost_tax_credit", 2027)[
+        0
+    ] == pytest.approx(2_040.0, abs=0.01)
+
+    sim_axes = _sim(
+        {
+            **sit_mixed,
+            "axes": [
+                [
+                    {
+                        "name": "taxable_income",
+                        "count": 3,
+                        "min": 0,
+                        "max": 100_000,
+                        "period": "2027",
+                        "index": 1,
+                    }
+                ]
+            ],
+        }
+    )
+    assert list(
+        sim_axes.calculate("familyboost_tax_credit", 2027)[0::2]
+    ) == pytest.approx([2_040.0, 2_040.0, 2_040.0], abs=0.01)
+
+    # Mixed override with defined_for + 2-arg reform respects defined_for -> A gets $6,240.
+    class _DefinedForMixedReform(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                defined_for = "receiving_nz_super"
+
+                def formula(person, period):
+                    return person("employment_income", period)
+
+                formula_2022_04_01 = formula
+
+            self.update_variable(taxable_income)
+
+    sim_df_mix = Simulation(
+        tax_benefit_system=_DefinedForMixedReform(NewZealandTaxBenefitSystem()),
+        situation=sit_mixed,
+    )
+    assert sim_df_mix.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    # 2. Explicit two-adult benefit_unit links partners even without has_partner=True -> $2,040 total.
+    sim_bu_only = _sim(
+        {
+            "people": {
+                "s1": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 100_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "s2": {
+                    "age": {"2027": 34},
+                    "employment_income": {"2027": 100_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["s1", "s2"]}},
+        }
+    )
+    bu_credits = sim_bu_only.calculate("familyboost_tax_credit", 2027)
+    assert list(bu_credits) == pytest.approx([2_040.0, 0.0], abs=0.01)
+
+    # 3. Non-boolean fractional quarter flag (1.5) raises ValueError via situation & set_input.
+    sim_bad_q = _sim(
+        {
+            "people": {
+                "s1": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 100_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                    "familyboost_separated_at_quarter_end_q4": {"2027": 1.5},
+                },
+                "s2": {
+                    "age": {"2027": 34},
+                    "employment_income": {"2027": 100_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["s1", "s2"]}},
+        }
+    )
+    with pytest.raises(ValueError, match="familyboost_separated_at_quarter_end_q4"):
+        sim_bad_q.calculate("familyboost_tax_credit", 2027)
+
+    sim_bad_q_set = _sim(
+        {
+            "people": {
+                "s1": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 100_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        }
+    )
+    sim_bad_q_set.set_input("familyboost_separated_at_quarter_end_q4", 2027, [1.5])
+    with pytest.raises(ValueError, match="familyboost_separated_at_quarter_end_q4"):
+        sim_bad_q_set.calculate("familyboost_tax_credit", 2027)
+
+    # 4. employment_income=-inf produces $0 credit (not $6,240).
+    sim_neg_inf = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": -np.inf},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        }
+    )
+    assert sim_neg_inf.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        0.0
+    )
