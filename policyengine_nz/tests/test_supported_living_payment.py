@@ -139,32 +139,37 @@ def test_slp_partnered_clauses_income_tests_disregards_and_residential_care():
                     "has_partner": {"2027": True},
                     "receiving_nz_super": {"2027": True},
                 },
-                # 5. Clause 5 residential care halving (partnered cl 1(g)(i) with $200/wk non-earned income):
-                #    Gross = $721.44 / 2 = $360.72; Test 1 on $200 = $40 * 0.30 = $12 -> halved = $6.00 -> net = $354.72
-                "res_care": {
+                # 5. Clauses 5-6 long-term residential care (two linked SLP recipients,
+                #    res_partner in qualifying care):
+                #    - res_community (cl 6) receives single 18+ rate = $424.60/wk
+                #    - res_in_care (cl 5) receives half of cl 1(d) = $360.72 / 2 = $180.36/wk
+                "res_community": {
                     "age": {"2027": 55},
                     "has_partner": {"2027": True},
                     "receiving_supported_living_payment": {"2027": True},
                     "supported_living_payment_partner_in_residential_care": {
                         "2027": True
                     },
-                    "investment_income": {"2027": 200 * 52},
                 },
-                "res_partner": {"age": {"2027": 56}, "has_partner": {"2027": True}},
+                "res_in_care": {
+                    "age": {"2027": 56},
+                    "has_partner": {"2027": True},
+                    "receiving_supported_living_payment": {"2027": True},
+                },
             },
             "benefit_units": {
                 "bu1": {"adults": ["rb_g1", "p_g1"]},
                 "bu2": {"adults": ["carer_h2", "p_h2"]},
                 "bu3": {"adults": ["slp_d2", "js_d2"], "children": ["child_d2"]},
                 "bu4": {"adults": ["slp_e2", "super_e2"]},
-                "bu5": {"adults": ["res_care", "res_partner"]},
+                "bu5": {"adults": ["res_community", "res_in_care"]},
             },
             "households": {
                 "h1": {"members": ["rb_g1", "p_g1"]},
                 "h2": {"members": ["carer_h2", "p_h2"]},
                 "h3": {"members": ["slp_d2", "js_d2", "child_d2"]},
                 "h4": {"members": ["slp_e2", "super_e2"]},
-                "h5": {"members": ["res_care", "res_partner"]},
+                "h5": {"members": ["res_community", "res_in_care"]},
             },
         }
     )
@@ -175,8 +180,8 @@ def test_slp_partnered_clauses_income_tests_disregards_and_residential_care():
     assert slp[3] == pytest.approx(0.0)
     assert slp[4] == pytest.approx(354.47 * 52.0, abs=0.01)
     assert slp[7] == pytest.approx(392.94 * 52.0, abs=0.01)
-    assert slp[9] == pytest.approx(354.72 * 52.0, abs=0.01)
-    assert slp[10] == pytest.approx(0.0)
+    assert slp[9] == pytest.approx(424.60 * 52.0, abs=0.01)
+    assert slp[10] == pytest.approx(180.36 * 52.0, abs=0.01)
 
 
 def test_slp_totally_blind_disregard_blind_subsidy_tax_grossup_and_validation():
@@ -404,3 +409,256 @@ def test_slp_cross_program_integration():
     assert sim_blind_inv.calculate("supported_living_payment_blind_subsidy", 2027)[
         0
     ] == pytest.approx(0.0)
+
+
+def test_slp_sol_r1_regressions():
+    # 1. MSD April 2026 worked example: partnered carer without children whose
+    #    partner earns $848/wk -> 2 * max(0, 360.72 - 222.80) = $275.84/wk.
+    sim_carer = _sim(
+        {
+            "people": {
+                "carer": {
+                    "age": {"2027": 40},
+                    "has_partner": {"2027": True},
+                    "receiving_supported_living_payment": {"2027": True},
+                    "supported_living_payment_category": {"2027": "CARING"},
+                },
+                "partner": {
+                    "age": {"2027": 42},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2027": 848.0 * 52.0},
+                },
+            },
+            "benefit_units": {"b": {"adults": ["carer", "partner"]}},
+            "households": {"h": {"members": ["carer", "partner"]}},
+        }
+    )
+    assert sim_carer.calculate("supported_living_payment", 2027)[0] == pytest.approx(
+        275.84 * 52.0, abs=0.02
+    )
+
+    # 2. Partial direct SLP override preserves modelled SLP for other people.
+    sim_partial = _sim(
+        {
+            "people": {
+                "direct_p": {
+                    "age": {"2027": 40},
+                    "supported_living_payment": {"2027": 15_000.0},
+                },
+                "modelled_p": {
+                    "age": {"2027": 35},
+                    "receiving_supported_living_payment": {"2027": True},
+                },
+            }
+        }
+    )
+    assert list(
+        sim_partial.calculate("supported_living_payment", 2027)
+    ) == pytest.approx([15_000.0, 424.60 * 52.0], abs=0.02)
+
+    # 3. Unlinked cl 1(g) claimant receives only their 50% share ($360.72/wk, reg 191).
+    sim_unlinked_g = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 40},
+                    "has_partner": {"2027": True},
+                    "receiving_supported_living_payment": {"2027": True},
+                    "supported_living_payment_weekly_assessable_income": {"2027": 0.0},
+                }
+            }
+        }
+    )
+    assert sim_unlinked_g.calculate("supported_living_payment", 2027)[
+        0
+    ] == pytest.approx(360.72 * 52.0, abs=0.02)
+
+    # 4. Direct NZ Super on linked partner selects cl 1(e) ($360.72 to SLP, $0 partner share);
+    #    linked 17-year-old flagged CARING gets $0 SLP and does not drop partner's JS share.
+    sim_partner_edge = _sim(
+        {
+            "people": {
+                "slp_e": {
+                    "age": {"2027": 62},
+                    "has_partner": {"2027": True},
+                    "receiving_supported_living_payment": {"2027": True},
+                },
+                "nzs_direct": {
+                    "age": {"2027": 67},
+                    "has_partner": {"2027": True},
+                    "nz_superannuation": {"2027": 20_000.0},
+                },
+                "js_a": {
+                    "age": {"2027": 25},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                },
+                "caring_17": {
+                    "age": {"2027": 17},
+                    "has_partner": {"2027": True},
+                    "receiving_supported_living_payment": {"2027": True},
+                    "supported_living_payment_category": {"2027": "CARING"},
+                },
+            },
+            "benefit_units": {
+                "b1": {"adults": ["slp_e", "nzs_direct"]},
+                "b2": {"adults": ["js_a", "caring_17"]},
+            },
+            "households": {
+                "h1": {"members": ["slp_e", "nzs_direct"]},
+                "h2": {"members": ["js_a", "caring_17"]},
+            },
+        }
+    )
+    slp_pe = sim_partner_edge.calculate("supported_living_payment", 2027)
+    js_pe = sim_partner_edge.calculate("jobseeker_support", 2027)
+    assert slp_pe[0] == pytest.approx(360.72 * 52.0, abs=0.02)
+    assert slp_pe[1] == 0.0
+    assert slp_pe[3] == 0.0
+    assert js_pe[2] == pytest.approx(316.97 * 52.0, abs=0.05)
+    assert js_pe[3] == pytest.approx(316.97 * 52.0, abs=0.05)
+
+    # 5. Blind subsidy counts Accommodation Supplement, zeroes when direct SLP=0,
+    #    and pays when direct SLP>0 without grant flag.
+    sim_bs_as = _sim(
+        {
+            "people": {
+                "with_as": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200.0 * 52.0},
+                    "receiving_supported_living_payment": {"2027": True},
+                    "supported_living_payment_totally_blind": {"2027": True},
+                    "accommodation_supplement": {"2027": 50.0 * 52.0},
+                },
+                "zero_direct": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200.0 * 52.0},
+                    "receiving_supported_living_payment": {"2027": True},
+                    "supported_living_payment": {"2027": 0.0},
+                    "supported_living_payment_totally_blind": {"2027": True},
+                },
+                "pos_direct": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200.0 * 52.0},
+                    "supported_living_payment": {"2027": 20_000.0},
+                    "supported_living_payment_totally_blind": {"2027": True},
+                },
+            }
+        }
+    )
+    bs = sim_bs_as.calculate("supported_living_payment_blind_subsidy", 2027)
+    assert bs[0] == 0.0
+    assert bs[1] == 0.0
+    assert bs[2] == pytest.approx(50.0 * 52.0, abs=0.05)
+
+    # 6. AS Reg 17: single 17-year-old SLP uses adult 18+ base ($424.60);
+    #    direct-only SLP gets statutory base rate rather than -1.
+    sim_as = _sim(
+        {
+            "people": {
+                "teen_slp": {
+                    "age": {"2027": 17},
+                    "receiving_supported_living_payment": {"2027": True},
+                    "accommodation_supplement_weekly_costs": {"2027": 160.0},
+                    "accommodation_supplement_area": {"2027": 2},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "direct_slp": {
+                    "age": {"2027": 35},
+                    "supported_living_payment": {"2027": 20_000.0},
+                    "accommodation_supplement_weekly_costs": {"2027": 300.0},
+                    "accommodation_supplement_area": {"2027": 2},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+            },
+            "benefit_units": {
+                "b1": {"adults": ["teen_slp"]},
+                "b2": {"adults": ["direct_slp"]},
+            },
+            "households": {
+                "h1": {"members": ["teen_slp"]},
+                "h2": {"members": ["direct_slp"]},
+            },
+        }
+    )
+    bases = sim_as.calculate("accommodation_supplement_weekly_base_rate", 2027)
+    assert bases[0] == pytest.approx(424.60, abs=0.01)
+    assert bases[1] == pytest.approx(424.60, abs=0.01)
+    assert sim_as.calculate("accommodation_supplement", 2027)[1] > 0.0
+
+    # 7. Pre-2026: explicit net+PAYE pair works even with grant flag; carried 2024
+    #    payment gets grossed up in 2025; explicit $0 SLP pays $0 WEP.
+    sim_pre_pair = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2025": 35},
+                    "receiving_supported_living_payment": {"2025": True},
+                    "supported_living_payment": {"2025": 15_000.0},
+                    "supported_living_payment_tax": {"2025": 2_000.0},
+                }
+            }
+        }
+    )
+    assert sim_pre_pair.calculate("taxable_income", 2025)[0] == pytest.approx(17_000.0)
+    assert sim_pre_pair.calculate("family_scheme_income", 2025)[0] == pytest.approx(
+        17_000.0
+    )
+
+    sim_pre_carry = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2024": 35, "2025": 36},
+                    "supported_living_payment": {"2024": 10_000.0},
+                }
+            }
+        }
+    )
+    assert sim_pre_carry.calculate("supported_living_payment_tax", 2025)[0] > 0.0
+
+    sim_pre_wep = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2025": 35},
+                    "receiving_supported_living_payment": {"2025": True},
+                    "supported_living_payment": {"2025": 0.0},
+                }
+            }
+        }
+    )
+    assert sim_pre_wep.calculate("winter_energy_payment", 2025)[0] == 0.0
+
+    # 8. Schedule 4 Part 3 clause 8 excludes OB/UCB child (wff_care_payment_child)
+    #    and negative infinity employment income returns $0 SLP.
+    sim_cl8_inf = _sim(
+        {
+            "people": {
+                "cg": {
+                    "age": {"2027": 40},
+                    "receiving_supported_living_payment": {"2027": True},
+                },
+                "ob_child": {
+                    "age": {"2027": 10},
+                    "wff_care_payment_child": {"2027": True},
+                },
+                "neg_inf": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": -np.inf},
+                    "receiving_supported_living_payment": {"2027": True},
+                },
+            },
+            "benefit_units": {
+                "b1": {"adults": ["cg"], "children": ["ob_child"]},
+                "b2": {"adults": ["neg_inf"]},
+            },
+            "households": {
+                "h1": {"members": ["cg", "ob_child"]},
+                "h2": {"members": ["neg_inf"]},
+            },
+        }
+    )
+    res_cl8 = sim_cl8_inf.calculate("supported_living_payment", 2027)
+    assert res_cl8[0] == pytest.approx(424.60 * 52.0, abs=0.02)
+    assert res_cl8[2] == 0.0

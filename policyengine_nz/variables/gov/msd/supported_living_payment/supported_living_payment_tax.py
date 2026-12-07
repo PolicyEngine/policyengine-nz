@@ -33,7 +33,7 @@ class supported_living_payment_tax(Variable):
     )
     unit = NZD
 
-    def formula_2026_04_01(person, period, parameters):
+    def formula_2022_04_01(person, period, parameters):
         benefit = person("supported_living_payment", period)
         schedule = parameters(period).gov.ird.income_tax.schedule
         if not isinstance(schedule, MarginalRateTaxScale):

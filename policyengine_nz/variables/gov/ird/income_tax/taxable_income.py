@@ -185,7 +185,10 @@ class taxable_income(Variable):
                 entity_values(person, "receiving_supported_living_payment", period),
                 dtype=bool,
             )
-            if np.any(slp_flag & ~override_mask):
+            slp_explicit_pair = has_explicit_input(
+                person, "supported_living_payment", period
+            ) and has_explicit_input(person, "supported_living_payment_tax", period)
+            if not slp_explicit_pair and np.any(slp_flag & ~override_mask):
                 raise ValueError(
                     "Supported Living Payment is modelled from 1 April 2026, so "
                     f"taxable income for period {period} cannot include it. Use a "

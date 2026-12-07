@@ -7,6 +7,9 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
     benefit_recipients,
 )
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    has_explicit_input,
+)
 from policyengine_nz.working_for_families import (
     add_cents,
     caregivers,
@@ -147,17 +150,21 @@ class family_scheme_income(Variable):
         )
 
     def formula_2022_04_01(person, period, parameters):
-        if period.start.date < date(2026, 4, 1) and np.any(
-            np.asarray(
-                entity_values(person, "receiving_supported_living_payment", period),
-                dtype=bool,
-            )
-        ):
-            raise ValueError(
-                "Supported Living Payment is modelled from 1 April 2026, so "
-                f"family scheme income for period {period} cannot include it. "
-                "Use a period that starts on or after 1 April 2026, such as 2027."
-            )
+        if period.start.date < date(2026, 4, 1):
+            slp_explicit_pair = has_explicit_input(
+                person, "supported_living_payment", period
+            ) and has_explicit_input(person, "supported_living_payment_tax", period)
+            if not slp_explicit_pair and np.any(
+                np.asarray(
+                    entity_values(person, "receiving_supported_living_payment", period),
+                    dtype=bool,
+                )
+            ):
+                raise ValueError(
+                    "Supported Living Payment is modelled from 1 April 2026, so "
+                    f"family scheme income for period {period} cannot include it. "
+                    "Use a period that starts on or after 1 April 2026, such as 2027."
+                )
 
         def amount(name):
             return whole_cents(entity_values(person, name, period))

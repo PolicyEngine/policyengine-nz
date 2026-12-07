@@ -465,22 +465,11 @@ class jobseeker_support(Variable):
             | (with_sps_partner & (partner_sum(sole_parent) > 0))
         )
 
-        direct_slp = (
-            np.asarray(
-                entity_values(person, "supported_living_payment", period),
-                dtype=np.float64,
-            )
-            > 0.0
-            if has_explicit_input(person, "supported_living_payment", period)
-            else np.zeros(person.count, dtype=bool)
+        from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+            slp_eligible_grant_mask,
         )
-        receiving_slp = (
-            np.asarray(
-                entity_values(person, "receiving_supported_living_payment", period),
-                dtype=bool,
-            )
-            & (age >= 16)
-        ) | direct_slp
+
+        receiving_slp = slp_eligible_grant_mask(person, period, parameters)
         # A partner's own grant is a fact about the award, whatever the amount.
         linked_benefit = (
             with_partner & (partner_sum((receiving | receiving_slp).astype(int)) > 0)

@@ -203,21 +203,11 @@ def partner_jobseeker_awards(person, period, parameters):
         entity_values(person, "receiving_sole_parent_support", period)
         & (age >= sps_min_age)
     ) | direct_sps
-    direct_slp = (
-        np.asarray(
-            entity_values(person, "supported_living_payment", period), dtype=np.float64
-        )
-        > 0.0
-        if has_explicit_input(person, "supported_living_payment", period)
-        else np.zeros(person.count, dtype=bool)
+    from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+        slp_eligible_grant_mask,
     )
-    slp = (
-        np.asarray(
-            entity_values(person, "receiving_supported_living_payment", period),
-            dtype=bool,
-        )
-        & (age >= 16)
-    ) | direct_slp
+
+    slp = slp_eligible_grant_mask(person, period, parameters)
     super_or_pension = (
         person("receiving_nz_super", period) & (age >= super_age)
     ) | person("receiving_veterans_pension", period)

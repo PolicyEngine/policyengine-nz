@@ -83,18 +83,48 @@ class supported_living_payment_totally_blind(Variable):
     reference = SCH4_PT3
 
 
+class supported_living_payment_in_residential_care(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Beneficiary personally in long-term residential care (Sch 4 Pt 3 cl 5)"
+    documentation = (
+        "Whether a partnered Supported Living Payment beneficiary is "
+        "personally in long-term residential care so Schedule 4 Part 3 "
+        "clause 5 halves both the gross weekly partnered rate and the income "
+        "test reduction. Period-specific."
+    )
+    reference = SCH4_PT3
+
+
 class supported_living_payment_partner_in_residential_care(Variable):
     value_type = bool
     entity = Person
     definition_period = YEAR
-    label = "Partner in long-term residential care (Sch 4 Pt 3 cl 5)"
+    label = "Partner in long-term residential care (Sch 4 Pt 3 cl 6)"
     documentation = (
         "Whether a partnered Supported Living Payment beneficiary's partner "
-        "is in long-term residential care so Schedule 4 Part 3 clause 5 "
-        "halves both the gross weekly rate and the income test reduction. "
-        "Period-specific."
+        "is in long-term residential care. Under Schedule 4 Part 3 clause 6 "
+        "the community partner receives the single rate, while under clause 5 "
+        "the linked partner in residential care receives half the partnered "
+        "rate and half abatement. Period-specific."
     )
     reference = SCH4_PT3
+
+
+class supported_living_payment_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for supported_living_payment"
+    unit = NZD
+
+
+class supported_living_payment_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether supported_living_payment has a partial per-person override"
 
 
 class supported_living_payment_has_dependent_child(Variable):
@@ -193,6 +223,49 @@ class supported_living_payment_blind_other_weekly_income(Variable):
     unit = NZD
 
 
+def _direct_slp_positive(person, period) -> np.ndarray:
+    """Return True for people with a positive direct supported_living_payment override."""
+    if _has_recorded_explicit_input(
+        person, "supported_living_payment_has_partial_override", period
+    ):
+        mask = np.asarray(
+            entity_values(
+                person, "supported_living_payment_has_partial_override", period
+            ),
+            dtype=bool,
+        )
+        vals = calculation_amount(
+            entity_values(person, "supported_living_payment_partial_override", period)
+        )
+        with np.errstate(invalid="ignore"):
+            return mask & np.isfinite(vals) & (vals > 0.0)
+    if _has_recorded_explicit_input(person, "supported_living_payment", period):
+        vals = calculation_amount(
+            entity_values(person, "supported_living_payment", period)
+        )
+        with np.errstate(invalid="ignore"):
+            return np.isfinite(vals) & (vals > 0.0)
+    return np.zeros(person.count, dtype=bool)
+
+
+def _apply_partial_slp_override(person, period, computed: np.ndarray) -> np.ndarray:
+    """Apply relocated per-person partial supported_living_payment overrides."""
+    if not _has_recorded_explicit_input(
+        person, "supported_living_payment_has_partial_override", period
+    ):
+        return computed
+    mask = np.asarray(
+        entity_values(person, "supported_living_payment_has_partial_override", period),
+        dtype=bool,
+    )
+    if not np.any(mask):
+        return computed
+    override = calculation_amount(
+        entity_values(person, "supported_living_payment_partial_override", period)
+    )
+    return np.where(mask, override, computed)
+
+
 def _slp_partner_and_child_context(person, period, parameters):
     """Return eligibility, partner linkage, child status, and partner-benefit flags."""
     p = parameters(period).gov.msd.supported_living_payment.payment_rates
@@ -224,12 +297,45 @@ def _slp_partner_and_child_context(person, period, parameters):
         & (partner_sum(household) == household)
     )
 
+    tbs_vars = person.simulation.tax_benefit_system.variables
     fin_indep = np.asarray(
         entity_values(person, "is_financially_independent", period), dtype=bool
     )
+    # Schedule 4 Part 3 clause 8 excludes children covered by Orphan's Benefit
+    # or Unsupported Child's Benefit from SLP dependent-child rate selection.
+    excluded_care_child = np.asarray(
+        entity_values(person, "wff_care_payment_child", period), dtype=bool
+    ).copy()
+    for excl_var in (
+        "receiving_orphans_benefit",
+        "receiving_unsupported_childs_benefit",
+    ):
+        if excl_var in tbs_vars:
+            excluded_care_child |= np.asarray(
+                entity_values(person, excl_var, period), dtype=bool
+            )
     with np.errstate(invalid="ignore"):
-        dep_child = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
-    linked_child = adult & (unit.sum(dep_child, role=BenefitUnit.CHILD) > 0)
+        dep_child = (
+            child_role
+            & (age < DEPENDENT_CHILD_AGE_LIMIT)
+            & ~fin_indep
+            & ~excluded_care_child
+        )
+    linked_child_count = np.where(
+        adult, unit.sum(dep_child.astype(int), role=BenefitUnit.CHILD), 0
+    )
+    if "accommodation_supplement_excluded_children" in tbs_vars:
+        excl_count = np.maximum(
+            0,
+            np.asarray(
+                entity_values(
+                    person, "accommodation_supplement_excluded_children", period
+                ),
+                dtype=np.int64,
+            ),
+        )
+        linked_child_count = np.maximum(0, linked_child_count - excl_count)
+    linked_child = linked_child_count > 0
     own_child_flag = np.asarray(
         entity_values(person, "supported_living_payment_has_dependent_child", period),
         dtype=bool,
@@ -250,6 +356,7 @@ def _slp_partner_and_child_context(person, period, parameters):
     min_age = np.where(is_caring, min_age_caring, min_age_rb)
     with np.errstate(invalid="ignore"):
         eligible_grant = receiving & (age >= min_age)
+    direct_slp = _direct_slp_positive(person, period)
 
     msd = parameters(period).gov.msd
     super_age = float(msd.superannuation.payment_rates.eligibility.age_threshold)
@@ -280,11 +387,21 @@ def _slp_partner_and_child_context(person, period, parameters):
         )
         & (age >= sps_min_age)
     ) | direct_sps
+    direct_super = (
+        np.asarray(entity_values(person, "nz_superannuation", period), dtype=np.float64)
+        > 0.0
+        if has_explicit_input(person, "nz_superannuation", period)
+        else np.zeros(person.count, dtype=bool)
+    )
     super_receiving = (
-        np.asarray(entity_values(person, "receiving_nz_super", period), dtype=bool)
-        & (age >= super_age)
-    ) | np.asarray(
-        entity_values(person, "receiving_veterans_pension", period), dtype=bool
+        (
+            np.asarray(entity_values(person, "receiving_nz_super", period), dtype=bool)
+            & (age >= super_age)
+        )
+        | direct_super
+        | np.asarray(
+            entity_values(person, "receiving_veterans_pension", period), dtype=bool
+        )
     )
 
     with_sps_partner = (
@@ -297,7 +414,12 @@ def _slp_partner_and_child_context(person, period, parameters):
     )
     linked_partner_main = (
         with_partner
-        & (partner_sum((eligible_grant | js_receiving | sps_receiving).astype(int)) > 0)
+        & (
+            partner_sum(
+                (eligible_grant | direct_slp | js_receiving | sps_receiving).astype(int)
+            )
+            > 0
+        )
     ) | with_sps_partner
     linked_partner_super = with_partner & (partner_sum(super_receiving.astype(int)) > 0)
     partner_on_main = linked_partner_main | (
@@ -320,6 +442,7 @@ def _slp_partner_and_child_context(person, period, parameters):
     return {
         "age": age,
         "eligible_grant": eligible_grant,
+        "direct_slp": direct_slp,
         "is_caring": is_caring,
         "is_restricted_or_blind": is_restricted_or_blind,
         "partnered": partnered,
@@ -331,11 +454,24 @@ def _slp_partner_and_child_context(person, period, parameters):
     }
 
 
+def slp_eligible_grant_mask(person, period, parameters) -> np.ndarray:
+    """Return True for people holding an age-qualified SLP grant or positive direct SLP."""
+    from datetime import date
+
+    direct_slp = _direct_slp_positive(person, period)
+    if period.start.date < date(2026, 4, 1):
+        return direct_slp
+    ctx = _slp_partner_and_child_context(person, period, parameters)
+    return ctx["eligible_grant"] | direct_slp
+
+
 def _slp_schedule_rate_details(person, period, parameters):
-    """Return schedule rate, couple-split flag, residential-care flag, and context."""
+    """Return schedule rate, couple-split flag, residential-care flags, and context."""
     p = parameters(period).gov.msd.supported_living_payment.payment_rates
     ctx = _slp_partner_and_child_context(person, period, parameters)
     partnered = ctx["partnered"]
+    with_partner = ctx["with_partner"]
+    partner_sum = ctx["partner_sum"]
     has_child = ctx["has_child"]
     is_rb = ctx["is_restricted_or_blind"]
     partner_on_main = ctx["partner_on_main"]
@@ -352,6 +488,11 @@ def _slp_schedule_rate_details(person, period, parameters):
             float(r.single_under_18),
             float(r.single_18_plus),
         ),
+    )
+    single_reg17_rate = np.where(
+        has_child,
+        float(r.sole_parent),
+        float(r.single_18_plus),
     )
     partner_both_main_rate = np.where(
         has_child,
@@ -373,7 +514,46 @@ def _slp_schedule_rate_details(person, period, parameters):
         float(r.caring_partner_without_benefit_with_children),
         float(r.caring_partner_without_benefit),
     )
-    uses_cl1g_couple_split = partnered & ~partner_on_main & ~partner_on_super & is_rb
+
+    in_care_self_flag = np.asarray(
+        _period_only_values(
+            person, "supported_living_payment_in_residential_care", period, False
+        ),
+        dtype=bool,
+    )
+    partner_in_care_flag = np.asarray(
+        _period_only_values(
+            person,
+            "supported_living_payment_partner_in_residential_care",
+            period,
+            False,
+        ),
+        dtype=bool,
+    )
+    # Schedule 4 Part 3 clause 5 halves the rate and abatement of the partnered
+    # beneficiary personally in qualifying long-term residential care; clause 6
+    # pays the community partner the single rate.
+    self_in_care = partnered & (
+        in_care_self_flag
+        | (with_partner & (partner_sum(partner_in_care_flag.astype(int)) > 0))
+    )
+    partner_is_in_care = (
+        partnered
+        & ~self_in_care
+        & (
+            partner_in_care_flag
+            | (with_partner & (partner_sum(in_care_self_flag.astype(int)) > 0))
+        )
+    )
+
+    uses_cl1g_couple_split = (
+        partnered
+        & ~partner_on_main
+        & ~partner_on_super
+        & is_rb
+        & ~self_in_care
+        & ~partner_is_in_care
+    )
     partnered_rate = np.where(
         partner_on_main,
         partner_both_main_rate,
@@ -383,43 +563,59 @@ def _slp_schedule_rate_details(person, period, parameters):
             np.where(is_rb, rb_partner_no_ben_rate, caring_partner_no_ben_rate),
         ),
     )
-    schedule_rate = np.where(partnered, partnered_rate, single_rate)
-    in_res_care = partnered & np.asarray(
-        _period_only_values(
-            person,
-            "supported_living_payment_partner_in_residential_care",
-            period,
-            False,
-        ),
-        dtype=bool,
+    schedule_rate = np.where(
+        partner_is_in_care,
+        single_rate,
+        np.where(partnered, partnered_rate, single_rate),
     )
     divisor = float(p.residential_care_halving_divisor)
-    gross_weekly = np.where(in_res_care, schedule_rate / divisor, schedule_rate)
+    gross_weekly = np.where(
+        self_in_care, partner_both_main_rate / divisor, schedule_rate
+    )
     return (
         ctx,
         schedule_rate,
         gross_weekly,
+        partner_both_main_rate,
+        single_reg17_rate,
         uses_cl1g_couple_split,
-        in_res_care,
+        self_in_care,
+        partner_is_in_care,
         divisor,
     )
 
 
 def slp_regulation_17_weekly_rate(person, period, parameters):
     """Return each person's un-abated weekly SLP rate for Accommodation Supplement Reg 17."""
-    ctx, _sched, gross_weekly, uses_cl1g, in_res_care, _div = (
-        _slp_schedule_rate_details(person, period, parameters)
-    )
-    eligible = ctx["eligible_grant"]
+    (
+        ctx,
+        _sched,
+        gross_weekly,
+        _both_main,
+        single_reg17_rate,
+        uses_cl1g,
+        self_in_care,
+        partner_is_in_care,
+        _div,
+    ) = _slp_schedule_rate_details(person, period, parameters)
+    eligible = ctx["eligible_grant"] | ctx["direct_slp"]
+    partnered = ctx["partnered"]
     with_partner = ctx["with_partner"]
     partner_sum = ctx["partner_sum"]
-    split_active = eligible & uses_cl1g & with_partner & ~in_res_care
+    # Regulation 17(2)(a) substitutes the adult single rate (age 18+ for SLP)
+    # for single beneficiaries without children, including 16- and 17-year-olds.
+    reg17_gross = np.where(
+        (~partnered | partner_is_in_care) & ~self_in_care,
+        single_reg17_rate,
+        gross_weekly,
+    )
+    split_active = eligible & uses_cl1g
     own_rate = np.where(
-        eligible, np.where(split_active, gross_weekly * 0.5, gross_weekly), 0.0
+        eligible, np.where(split_active, reg17_gross * 0.5, reg17_gross), 0.0
     )
     partner_share = np.where(
         with_partner & ~eligible,
-        partner_sum(np.where(split_active, gross_weekly * 0.5, 0.0)),
+        partner_sum(np.where(split_active & with_partner, reg17_gross * 0.5, 0.0)),
         0.0,
     )
     return own_rate + partner_share
@@ -446,8 +642,8 @@ def _slp_weekly_personal_earnings(person, period):
         se = calculation_amount(entity_values(person, "self_employment_income", period))
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
             derived = (
-                np.where(np.isnan(emp), np.nan, np.fmax(0.0, emp))
-                + np.where(np.isnan(se), np.nan, np.fmax(0.0, se))
+                np.where(np.isfinite(emp), np.fmax(0.0, emp), np.nan)
+                + np.where(np.isfinite(se), np.fmax(0.0, se), np.nan)
             ) / WEEKS_IN_YEAR
     return np.where(is_sent, derived, raw)
 
@@ -461,11 +657,12 @@ class supported_living_payment(Variable):
         "52 times the net weekly Supported Living Payment paid under sections "
         "34-42 and Schedule 4 Part 3 of the Social Security Act 2018 (effective "
         "from 1 April 2026 under SL 2026/36). Covers restricted work capacity "
-        "or total blindness (cl 1(a)-(e), 1(g) split 50/50 between partners) "
-        "and caring (cl 1(a)-(e), 1(h) paid wholly to the carer), the $20/wk "
-        "restricted / 100% totally-blind personal earnings disregard, Income "
-        "Test 1 vs Income Test 2, and clause 5 long-term residential care "
-        "halving. Earlier periods return 0."
+        "or total blindness (cl 1(a)-(e), 1(g) apportioned 50% to claimant "
+        "under reg 191 and 50% to a linked partner) and caring (cl 1(a)-(e), "
+        "1(h) floor-and-cap carer abatement), the $20/wk restricted / 100% "
+        "totally-blind personal earnings disregard, Income Test 1 vs Income "
+        "Test 2, and clauses 5-6 long-term residential care rules. Earlier "
+        "periods return 0."
     )
     reference = (SSA + "DLM6783174.html", SCH4_PT3)
     unit = NZD
@@ -489,20 +686,30 @@ class supported_living_payment(Variable):
                 )
         personal_earnings = _slp_weekly_personal_earnings(person, period)
 
-        ctx = _slp_partner_and_child_context(person, period, parameters)
+        (
+            ctx,
+            _schedule_rate,
+            gross_weekly,
+            partner_both_main_rate,
+            _single_reg17_rate,
+            uses_cl1g_couple_split,
+            self_in_care,
+            partner_is_in_care,
+            divisor,
+        ) = _slp_schedule_rate_details(person, period, parameters)
         eligible_grant = ctx["eligible_grant"]
         if not np.any(eligible_grant):
-            return np.zeros(person.count, dtype=np.float64)
+            return _apply_partial_slp_override(
+                person, period, np.zeros(person.count, dtype=np.float64)
+            )
 
         partnered = ctx["partnered"]
         with_partner = ctx["with_partner"]
-        has_child = ctx["has_child"]
         is_caring = ctx["is_caring"]
         is_rb = ctx["is_restricted_or_blind"]
         partner_on_main = ctx["partner_on_main"]
         partner_on_super = ctx["partner_on_super"]
         partner_sum = ctx["partner_sum"]
-        age = ctx["age"]
 
         # Unlinked partnered beneficiary requires explicit combined weekly income.
         unlinked_partner = eligible_grant & partnered & ~with_partner & inc_sent
@@ -512,15 +719,16 @@ class supported_living_payment(Variable):
                 "requires an explicit supported_living_payment_weekly_assessable_income."
             )
 
-        # Derive combined weekly assessable income where sentinel -1.
+        # Derive combined weekly assessable income where sentinel -1. Check
+        # finiteness before flooring finite losses so -inf does not pass as 0.
         emp = calculation_amount(entity_values(person, "employment_income", period))
         se = calculation_amount(entity_values(person, "self_employment_income", period))
         inv = calculation_amount(entity_values(person, "investment_income", period))
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
             own_weekly = (
-                np.where(np.isnan(emp), np.nan, np.fmax(0.0, emp))
-                + np.where(np.isnan(se), np.nan, np.fmax(0.0, se))
-                + np.where(np.isnan(inv), np.nan, np.fmax(0.0, inv))
+                np.where(np.isfinite(emp), np.fmax(0.0, emp), np.nan)
+                + np.where(np.isfinite(se), np.fmax(0.0, se), np.nan)
+                + np.where(np.isfinite(inv), np.fmax(0.0, inv), np.nan)
             ) / WEEKS_IN_YEAR
             own_finite = np.isfinite(own_weekly)
             own_clean = np.where(own_finite, own_weekly, 0.0)
@@ -561,18 +769,20 @@ class supported_living_payment(Variable):
                 np.nan,
             )
 
-        # Schedule 4 Part 3 clause 1 rates & clause 5 residential-care halving.
-        (
-            _ctx_r,
-            _schedule_rate,
-            gross_weekly,
-            uses_cl1g_couple_split,
-            in_res_care,
-            divisor,
-        ) = _slp_schedule_rate_details(person, period, parameters)
-
-        # Income Test 2 when partnered and partner has main benefit or super; else Test 1.
-        uses_test_2 = partnered & (partner_on_main | partner_on_super)
+        # Income Test 2 when partnered and partner has main benefit/super (or
+        # beneficiary is in residential care under cl 5); cl 6 community partner
+        # is assessed as single under Income Test 1.
+        uses_test_2 = (
+            partnered & (partner_on_main | partner_on_super | self_in_care)
+        ) & ~partner_is_in_care
+        is_caring_cl1h = (
+            partnered
+            & is_caring
+            & ~partner_on_main
+            & ~partner_on_super
+            & ~self_in_care
+            & ~partner_is_in_care
+        )
         with np.errstate(invalid="ignore"):
             finite_inc = np.where(np.isfinite(net_test_income), net_test_income, 0.0)
             red_1 = np.asarray(p.income_test_1.calc(finite_inc), dtype=np.float64)
@@ -584,28 +794,40 @@ class supported_living_payment(Variable):
             )
 
         reduction_weekly = np.where(
-            in_res_care, full_reduction / divisor, full_reduction
+            self_in_care, full_reduction / divisor, full_reduction
         )
 
+        # Schedule 4 Part 3 clause 1(h) partnered carer abatement: apply Income
+        # Test 2 to two hypothetical cl 1(d) shares, sum them, and cap at the
+        # carer's single/sole-parent rate.
         with np.errstate(invalid="ignore"):
+            standard_net = np.fmax(0.0, gross_weekly - reduction_weekly)
+            carer_hypothetical_sum = 2.0 * np.fmax(0.0, partner_both_main_rate - red_2)
+            carer_net = np.where(
+                np.isfinite(net_test_income),
+                np.minimum(gross_weekly, carer_hypothetical_sum),
+                np.nan,
+            )
+            net_weekly_raw = np.where(is_caring_cl1h, carer_net, standard_net)
             net_weekly = np.where(
-                eligible_grant & np.isfinite(reduction_weekly),
-                np.fmax(0.0, gross_weekly - reduction_weekly),
+                eligible_grant & np.isfinite(net_weekly_raw),
+                net_weekly_raw,
                 0.0,
             )
 
-        # Clause 1(g) couple payment splits 50/50 to each linked partner (unless
-        # clause 5 residential-care halving already applies to the beneficiary's half).
-        split_active = (
-            eligible_grant & uses_cl1g_couple_split & with_partner & ~in_res_care
-        )
+        # Clause 1(g) couple payment apportions 50% to the claimant (reg 191)
+        # whether or not the partner row is linked, and 50% to a linked partner.
+        own_split = eligible_grant & uses_cl1g_couple_split
         partner_share = np.where(
             with_partner & ~eligible_grant,
-            partner_sum(np.where(split_active, net_weekly * 0.5, 0.0)),
+            partner_sum(np.where(own_split & with_partner, net_weekly * 0.5, 0.0)),
             0.0,
         )
-        own_weekly_paid = np.where(split_active, net_weekly * 0.5, net_weekly)
-        return (own_weekly_paid + partner_share) * WEEKS_IN_YEAR
+        own_weekly_paid = np.where(own_split, net_weekly * 0.5, net_weekly)
+        computed = (own_weekly_paid + partner_share) * WEEKS_IN_YEAR
+        return _apply_partial_slp_override(person, period, computed)
+
+    formula_2026_04_01._supports_partial_override_relocation = True
 
 
 class supported_living_payment_blind_subsidy(Variable):
@@ -618,8 +840,11 @@ class supported_living_payment_blind_subsidy(Variable):
         "totally blind Supported Living Payment beneficiary under Schedule 4 "
         "Part 3 clauses 2-4 of the Social Security Act 2018: 25% of average "
         "weekly personal earnings, capped so total weekly income from all "
-        "sources does not exceed the statutory maximum ($581.89 partnered, "
-        "$657.21 single from 1 April 2026). Earlier periods return 0."
+        "sources (including SLP, personal earnings, investment income, and "
+        "supplementary assistance) does not exceed the statutory maximum "
+        "($581.89 partnered, $657.21 single from 1 April 2026). Exempt from "
+        "income tax under Income Tax Act 2007 section CW 33(1)(a). Earlier "
+        "periods return 0."
     )
     reference = SCH4_PT3
     unit = NZD
@@ -647,29 +872,43 @@ class supported_living_payment_blind_subsidy(Variable):
             entity_values(person, "supported_living_payment_totally_blind", period),
             dtype=bool,
         )
-        eligible = (
-            ctx["eligible_grant"]
-            & ctx["is_restricted_or_blind"]
-            & blind
-            & np.isfinite(earnings)
-            & (earnings > 0.0)
-        )
-        if not np.any(eligible):
-            return np.zeros(person.count, dtype=np.float64)
-
         slp_weekly = (
             calculation_amount(
                 entity_values(person, "supported_living_payment", period)
             )
             / WEEKS_IN_YEAR
         )
+        with np.errstate(invalid="ignore"):
+            eligible = (
+                ctx["is_restricted_or_blind"]
+                & blind
+                & np.isfinite(slp_weekly)
+                & (slp_weekly > 0.0)
+                & np.isfinite(earnings)
+                & (earnings > 0.0)
+            )
+        if not np.any(eligible):
+            return np.zeros(person.count, dtype=np.float64)
+
         inv = calculation_amount(entity_values(person, "investment_income", period))
+        tbs_vars = person.simulation.tax_benefit_system.variables
+        supp_weekly = np.zeros(person.count, dtype=np.float64)
+        if "accommodation_supplement" in tbs_vars:
+            as_amt = calculation_amount(
+                entity_values(person, "accommodation_supplement", period)
+            )
+            with np.errstate(invalid="ignore"):
+                supp_weekly = supp_weekly + np.where(
+                    np.isfinite(as_amt), np.fmax(0.0, as_amt) / WEEKS_IN_YEAR, 0.0
+                )
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
             inv_weekly = np.where(
                 np.isfinite(inv), np.fmax(0.0, inv) / WEEKS_IN_YEAR, np.nan
             )
             other_weekly = np.where(
-                other_sent, slp_weekly + earnings + inv_weekly, raw_other
+                other_sent,
+                slp_weekly + earnings + inv_weekly + supp_weekly,
+                raw_other,
             )
         bs = p.blind_subsidy
         max_total = float(bs.maximum_total_from_all_sources) + np.where(

@@ -8,6 +8,7 @@ from policyengine_core.variables import QuantityType
 from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    has_explicit_input,
 )
 from policyengine_nz.working_for_families import entity_values
 
@@ -528,12 +529,16 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
                 entity_values(person, "supported_living_payment", period),
                 dtype=np.float64,
             )
-            slp_flag = np.asarray(
-                entity_values(person, "receiving_supported_living_payment", period),
-                dtype=bool,
-            )
-            with np.errstate(invalid="ignore"):
-                slp_qual = (slp_direct > 0.0) | slp_flag
+            if has_explicit_input(person, "supported_living_payment", period):
+                with np.errstate(invalid="ignore"):
+                    slp_qual = slp_direct > 0.0
+            else:
+                slp_flag = np.asarray(
+                    entity_values(person, "receiving_supported_living_payment", period),
+                    dtype=bool,
+                )
+                with np.errstate(invalid="ignore"):
+                    slp_qual = (slp_direct > 0.0) | slp_flag
         with np.errstate(invalid="ignore"):
             auto = (nzs > 0.0) | (js > 0.0) | (sps > 0.0) | slp_qual | veterans | other
     else:
