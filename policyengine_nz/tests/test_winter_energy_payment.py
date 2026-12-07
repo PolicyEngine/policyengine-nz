@@ -712,11 +712,13 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
                     "age": {"2027": 70},
                     "receiving_nz_super": {"2027": True},
                     "has_partner": {"2027": True},
+                    "benefit_unit_is_explicit": {"ETERNITY": None},
                 },
                 "person_b": {
                     "age": {"2027": 68},
                     "receiving_nz_super": {"2027": True},
                     "has_partner": {"2027": True},
+                    "benefit_unit_is_explicit": {"ETERNITY": None},
                 },
             },
             "households": {
@@ -765,11 +767,13 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
                     "age": {"2027": 70},
                     "receiving_nz_super": {"2027": True},
                     "has_partner": {"2027": True},
+                    "benefit_unit_is_explicit": {"ETERNITY": None},
                 },
                 "person_b": {
                     "age": {"2027": 68},
                     "receiving_nz_super": {"2027": True},
                     "has_partner": {"2027": True},
+                    "benefit_unit_is_explicit": {"ETERNITY": None},
                 },
             },
             "households": {
@@ -798,11 +802,13 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
                     "age": {"2027": 70},
                     "receiving_nz_super": {"2027": True},
                     "has_partner": {"2027": True},
+                    "benefit_unit_is_explicit": {"ETERNITY": None},
                 },
                 "person_b": {
                     "age": {"2027": 68},
                     "receiving_nz_super": {"2027": True},
                     "has_partner": {"2027": True},
+                    "benefit_unit_is_explicit": {"ETERNITY": None},
                 },
             },
             "households": {

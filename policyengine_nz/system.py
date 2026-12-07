@@ -111,7 +111,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
             for person_id, person_inputs in situation["people"].items():
                 if isinstance(person_inputs, dict):
                     updated = dict(person_inputs)
-                    updated.setdefault("benefit_unit_is_explicit", {"ETERNITY": False})
+                    updated["benefit_unit_is_explicit"] = {"ETERNITY": False}
                     people[person_id] = updated
                 else:
                     people[person_id] = person_inputs
