@@ -46,9 +46,27 @@ class disability_allowance_eligible_disability(Variable):
         "Whether the person meets the medical, residency, and continuing-"
         "disability duration criteria for Disability Allowance under section "
         "85 of the Social Security Act 2018 (and Social Security Regulations "
-        "2018 regs 50-51)."
+        "2018 regs 50-51). Period-specific."
     )
     reference = SSA + "DLM6783254.html"
+
+
+class disability_allowance_dependent_18_year_old(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Dependent 18-year-old continuing in education for Disability Allowance"
+    documentation = (
+        "Whether a financially dependent 18-year-old in the benefit unit's "
+        "child role continues to qualify as a dependent child for Disability "
+        "Allowance while continuing in education (Schedule 2 / MSD guidance). "
+        "Period-specific."
+    )
+    reference = (
+        "https://map.workandincome.govt.nz/map/income-support/extra-help/"
+        "disability-allowance/changes-and-reviews-disability-allowance/"
+        "child-turns-18.html"
+    )
 
 
 class disability_allowance_weekly_expenses(Variable):
@@ -203,6 +221,31 @@ def _validate_nonneg_weekly(raw: np.ndarray, name: str) -> None:
             raise ValueError(f"{name} must be non-negative.")
 
 
+def _dependent_child_mask(person, period) -> np.ndarray:
+    """Return True for financially dependent children in the benefit unit's child role."""
+    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
+    child_role = person.has_role(BenefitUnit.CHILD)
+    fin_indep = np.asarray(
+        entity_values(person, "is_financially_independent", period), dtype=bool
+    )
+    dep_18 = np.asarray(
+        _period_only_values(
+            person, "disability_allowance_dependent_18_year_old", period, False
+        ),
+        dtype=bool,
+    )
+    with np.errstate(invalid="ignore"):
+        age_ok = np.isfinite(age) & (
+            ((age >= 0.0) & (age < DEPENDENT_CHILD_AGE_LIMIT))
+            | (
+                dep_18
+                & (age >= DEPENDENT_CHILD_AGE_LIMIT)
+                & (age < DEPENDENT_CHILD_AGE_LIMIT + 1.0)
+            )
+        )
+    return child_role & age_ok & ~fin_indep
+
+
 def _weekly_income_limit_f64(person, period, parameters) -> np.ndarray:
     """Compute exact float64 Schedule 5 Part 3 weekly income limits."""
     lim = parameters(period).gov.msd.disability_allowance.payment_rates.income_limits
@@ -225,12 +268,7 @@ def _weekly_income_limit_f64(person, period, parameters) -> np.ndarray:
     )
     unit = person.benefit_unit
     adult = person.has_role(BenefitUnit.ADULT)
-    child_role = person.has_role(BenefitUnit.CHILD)
-    fin_indep = np.asarray(
-        entity_values(person, "is_financially_independent", period), dtype=bool
-    )
-    with np.errstate(invalid="ignore"):
-        dep_child = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
+    dep_child = _dependent_child_mask(person, period)
     linked_children = np.where(
         explicit_bu & adult, unit.sum(dep_child, role=BenefitUnit.CHILD), 0
     )
@@ -264,15 +302,63 @@ def _weekly_income_limit_f64(person, period, parameters) -> np.ndarray:
     )
     own_limit = np.where(partnered, float(lim.partnered), single_limit)
     bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
-    linked_child = explicit_bu & child_role & (bu_adult_count > 0)
+    linked_child = explicit_bu & dep_child & (bu_adult_count > 0)
     parent_limit = unit.max(np.where(adult, own_limit, 0.0), role=BenefitUnit.ADULT)
     return np.where(linked_child, parent_limit, own_limit)
+
+
+def _exact_unmet_weekly_costs(
+    expenses: np.ndarray, insurance: np.ndarray, other_assist: np.ndarray
+) -> np.ndarray:
+    """Compute exact Decimal unmet weekly costs so fully covered claims equal 0."""
+    zero = Decimal("0")
+    out = np.empty(len(expenses), dtype=np.float64)
+    for i in range(len(expenses)):
+        e = float(expenses[i])
+        ins = float(insurance[i])
+        oth = float(other_assist[i])
+        if not (np.isfinite(e) and np.isfinite(ins) and np.isfinite(oth)):
+            out[i] = np.nan
+            continue
+        after_ins = max(zero, Decimal(str(e)) - Decimal(str(ins)))
+        unmet = max(zero, after_ins - Decimal(str(oth)))
+        out[i] = float(unmet)
+    return out
+
+
+def _exact_own_annual_decimals(person, period) -> list[Decimal | None]:
+    """Compute each person's derived annual income in exact Decimal (None if non-finite)."""
+    tbs_vars = person.simulation.tax_benefit_system.variables
+    sources = [
+        calculation_amount(entity_values(person, "employment_income", period)),
+        calculation_amount(entity_values(person, "self_employment_income", period)),
+        calculation_amount(entity_values(person, "investment_income", period)),
+        calculation_amount(entity_values(person, "nz_superannuation", period)),
+    ]
+    if "veterans_pension" in tbs_vars:
+        sources.append(
+            calculation_amount(entity_values(person, "veterans_pension", period))
+        )
+    zero = Decimal("0")
+    out: list[Decimal | None] = []
+    for i in range(person.count):
+        total = zero
+        finite = True
+        for arr in sources:
+            v = float(arr[i])
+            if not np.isfinite(v):
+                finite = False
+                break
+            if v > 0.0:
+                total += Decimal(str(v))
+        out.append(total if finite else None)
+    return out
 
 
 def _strictly_below_limit(
     inc_sent: np.ndarray,
     raw_inc: np.ndarray,
-    derived_annual: np.ndarray,
+    derived_annual: list[Decimal | None],
     limit: np.ndarray,
 ) -> np.ndarray:
     """Exact statutory strict `<` comparison against Schedule 5 Part 3 weekly limits."""
@@ -284,9 +370,9 @@ def _strictly_below_limit(
             continue
         lim_dec = Decimal(str(lim_val))
         if inc_sent[i]:
-            ann_val = float(derived_annual[i])
-            if np.isfinite(ann_val):
-                out[i] = Decimal(str(ann_val)) < lim_dec * weeks
+            ann_dec = derived_annual[i]
+            if ann_dec is not None:
+                out[i] = ann_dec < lim_dec * weeks
         else:
             wk_val = float(raw_inc[i])
             if np.isfinite(wk_val):
@@ -378,7 +464,9 @@ class disability_allowance(Variable):
                 )
 
         eligible_med = np.asarray(
-            entity_values(person, "disability_allowance_eligible_disability", period),
+            _period_only_values(
+                person, "disability_allowance_eligible_disability", period, False
+            ),
             dtype=bool,
         )
         excluded_s86 = np.asarray(
@@ -387,15 +475,9 @@ class disability_allowance(Variable):
             ),
             dtype=bool,
         )
+        unmet = _exact_unmet_weekly_costs(expenses, insurance, other_assist)
         with np.errstate(invalid="ignore"):
-            finite_costs = (
-                np.isfinite(expenses)
-                & np.isfinite(insurance)
-                & np.isfinite(other_assist)
-                & np.isfinite(s87_red)
-            )
-            after_insurance = np.fmax(0.0, expenses - insurance)
-            unmet = np.fmax(0.0, after_insurance - other_assist)
+            finite_costs = np.isfinite(unmet) & np.isfinite(s87_red)
             active = eligible_med & ~excluded_s86 & finite_costs & (unmet > 0.0)
         if not np.any(active):
             return np.zeros(person.count, dtype=np.float64)
@@ -407,9 +489,24 @@ class disability_allowance(Variable):
         )
         unit = person.benefit_unit
         adult = person.has_role(BenefitUnit.ADULT)
-        child_role = person.has_role(BenefitUnit.CHILD)
+        dep_child = _dependent_child_mask(person, period)
         bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
-        linked_child = explicit_bu & child_role & (bu_adult_count > 0)
+        linked_child = explicit_bu & dep_child & (bu_adult_count > 0)
+
+        # Dependent children inherit a parent/guardian's explicit weekly income
+        # override when the child did not specify their own override.
+        bu_adult_has_ov = (
+            unit.sum(
+                np.where(adult, (~inc_sent).astype(int), 0), role=BenefitUnit.ADULT
+            )
+            > 0
+        )
+        bu_adult_ov_val = unit.max(
+            np.where(adult & ~inc_sent, raw_inc, 0.0), role=BenefitUnit.ADULT
+        )
+        inherit_parent_ov = linked_child & inc_sent & bu_adult_has_ov
+        eff_inc_sent = np.where(inherit_parent_ov, False, inc_sent)
+        eff_raw_inc = np.where(inherit_parent_ov, bu_adult_ov_val, raw_inc)
 
         def partner_sum(values):
             return unit.sum(values, role=BenefitUnit.ADULT) - values
@@ -442,7 +539,7 @@ class disability_allowance(Variable):
         unlinked_needs_inc = (
             active
             & ~income_test_exempt
-            & inc_sent
+            & eff_inc_sent
             & np.where(
                 linked_child, bu_adult_unlinked_partnered, unlinked_partnered_adult
             )
@@ -455,7 +552,8 @@ class disability_allowance(Variable):
 
         tbs_vars = person.simulation.tax_benefit_system.variables
         has_vp = np.asarray(
-            entity_values(person, "receiving_veterans_pension", period), dtype=bool
+            _period_only_values(person, "receiving_veterans_pension", period, False),
+            dtype=bool,
         )
         vp_unmodelled = "veterans_pension" not in tbs_vars
         if vp_unmodelled:
@@ -467,7 +565,7 @@ class disability_allowance(Variable):
             vp_needs_inc = (
                 active
                 & ~income_test_exempt
-                & inc_sent
+                & eff_inc_sent
                 & np.where(linked_child, bu_adult_has_vp, has_vp | partner_has_vp)
             )
             if np.any(vp_needs_inc):
@@ -477,57 +575,31 @@ class disability_allowance(Variable):
                     "disability_allowance_weekly_assessable_income."
                 )
 
-        # Derive combined annual income (market income + NZ Super; main-benefit
-        # recipients are already exempt via s 85(2)(c)(i)). Check finiteness
-        # before flooring finite losses so -inf does not pass as zero income.
-        emp = calculation_amount(entity_values(person, "employment_income", period))
-        se = calculation_amount(entity_values(person, "self_employment_income", period))
-        inv = calculation_amount(entity_values(person, "investment_income", period))
-        nzs = calculation_amount(entity_values(person, "nz_superannuation", period))
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            own_annual = (
-                np.where(np.isfinite(emp), np.fmax(0.0, emp), np.nan)
-                + np.where(np.isfinite(se), np.fmax(0.0, se), np.nan)
-                + np.where(np.isfinite(inv), np.fmax(0.0, inv), np.nan)
-                + np.where(np.isfinite(nzs), np.fmax(0.0, nzs), np.nan)
-            )
-            if not vp_unmodelled:
-                vp_amt = calculation_amount(
-                    entity_values(person, "veterans_pension", period)
-                )
-                own_annual = own_annual + np.where(
-                    np.isfinite(vp_amt), np.fmax(0.0, vp_amt), np.nan
-                )
-            own_finite = np.isfinite(own_annual)
-            own_clean = np.where(own_finite, own_annual, 0.0)
-            partner_annual = np.where(with_partner, partner_sum(own_clean), 0.0)
-            partner_nonfinite = np.where(
-                with_partner, partner_sum((~own_finite).astype(int)) > 0, False
-            )
-            adult_derived = np.where(
-                with_partner,
-                np.where(
-                    own_finite & ~partner_nonfinite,
-                    own_clean + partner_annual,
-                    np.nan,
-                ),
-                own_annual,
-            )
-            bu_adult_annual = unit.sum(
-                np.where(adult, own_clean, 0.0), role=BenefitUnit.ADULT
-            )
-            bu_adult_nonfinite = (
-                unit.sum(
-                    np.where(adult, (~own_finite).astype(int), 0),
-                    role=BenefitUnit.ADULT,
-                )
-                > 0
-            )
-            child_derived = np.where(bu_adult_nonfinite, np.nan, bu_adult_annual)
-            derived_annual = np.where(linked_child, child_derived, adult_derived)
+        # Derive combined annual income in exact Decimal to preserve cents
+        # across multi-source income sums and partner/parent aggregation.
+        own_decimals = _exact_own_annual_decimals(person, period)
+        bu_ids = unit.members_entity_id
+        zero = Decimal("0")
+        derived_annual: list[Decimal | None] = []
+        for i in range(person.count):
+            if linked_child[i] or with_partner[i]:
+                total = zero
+                finite = True
+                for j in range(person.count):
+                    if adult[j] and bu_ids[j] == bu_ids[i]:
+                        val = own_decimals[j]
+                        if val is None:
+                            finite = False
+                            break
+                        total += val
+                derived_annual.append(total if finite else None)
+            else:
+                derived_annual.append(own_decimals[i])
 
         limit = _weekly_income_limit_f64(person, period, parameters)
-        below_limit = _strictly_below_limit(inc_sent, raw_inc, derived_annual, limit)
+        below_limit = _strictly_below_limit(
+            eff_inc_sent, eff_raw_inc, derived_annual, limit
+        )
         income_ok = income_test_exempt | below_limit
         with np.errstate(invalid="ignore"):
             max_rate = float(p.rates.disability_allowance_maximum_weekly)

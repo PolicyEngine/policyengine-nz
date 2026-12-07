@@ -414,3 +414,147 @@ def test_child_disability_allowance_single_multi_child_and_s83_exclusion():
     # Pre-2026 period returns 0.
     assert sim.calculate("child_disability_allowance", 2025)[0] == 0.0
     assert sim.calculate("disability_allowance", 2025)[0] == 0.0
+
+
+def test_disability_allowance_sol_r2_regressions():
+    # 1. Linked dependent child inherits parent's weekly income override (both
+    #    over-limit rejection AND unlinked partnered parent's valid override).
+    sim_parent_ov = _sim(
+        {
+            "people": {
+                "parent_over": {
+                    "age": {"2027": 40},
+                    "disability_allowance_weekly_assessable_income": {"2027": 1_500.0},
+                },
+                "child_over": {
+                    "age": {"2027": 12},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2027": 50.0},
+                },
+                "unlinked_p": {
+                    "age": {"2027": 40},
+                    "has_partner": {"2027": True},
+                    "disability_allowance_weekly_assessable_income": {"2027": 900.0},
+                },
+                "unlinked_child": {
+                    "age": {"2027": 10},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2027": 50.0},
+                },
+            },
+            "benefit_units": {
+                "b1": {"adults": ["parent_over"], "children": ["child_over"]},
+                "b2": {"adults": ["unlinked_p"], "children": ["unlinked_child"]},
+            },
+            "households": {
+                "h1": {"members": ["parent_over", "child_over"]},
+                "h2": {"members": ["unlinked_p", "unlinked_child"]},
+            },
+        }
+    )
+    da_ov = sim_parent_ov.calculate("disability_allowance", 2027)
+    assert da_ov[1] == 0.0
+    assert da_ov[3] == pytest.approx(50.0 * 52.0, abs=0.02)
+
+    # 2. Financially independent 17-year-old does NOT inherit parent's main-benefit
+    #    waiver; dependent 18-year-old in education counts toward parent's limit.
+    sim_dep = _sim(
+        {
+            "people": {
+                "ben_p": {
+                    "age": {"2027": 40},
+                    "disability_allowance_receiving_main_benefit": {"2027": True},
+                },
+                "indep_17": {
+                    "age": {"2027": 17},
+                    "is_financially_independent": {"2027": True},
+                    "employment_income": {"2027": 50_000.0},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2027": 50.0},
+                },
+                "sp_with_18": {
+                    "age": {"2027": 45},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2027": 50.0},
+                    "disability_allowance_weekly_assessable_income": {"2027": 950.0},
+                },
+                "dep_18": {
+                    "age": {"2027": 18},
+                    "disability_allowance_dependent_18_year_old": {"2027": True},
+                },
+            },
+            "benefit_units": {
+                "b1": {"adults": ["ben_p"], "children": ["indep_17"]},
+                "b2": {"adults": ["sp_with_18"], "children": ["dep_18"]},
+            },
+            "households": {
+                "h1": {"members": ["ben_p", "indep_17"]},
+                "h2": {"members": ["sp_with_18", "dep_18"]},
+            },
+        }
+    )
+    da_dep = sim_dep.calculate("disability_allowance", 2027)
+    assert da_dep[1] == 0.0
+    assert da_dep[2] == pytest.approx(50.0 * 52.0, abs=0.02)
+
+    # 3. Exact Decimal multi-source income sum ($24,308.31 + $20,865.42 + $66.27 = $45,240.00)
+    #    equals the $870*52 single cutoff -> $0; fully covered costs ($10.01 - $8.02 - $1.99 = $0)
+    #    for an unlinked partnered claimant return $0 without raising.
+    sim_dec = _sim(
+        {
+            "people": {
+                "exact_sum": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 24_308.31},
+                    "self_employment_income": {"2027": 20_865.42},
+                    "investment_income": {"2027": 66.27},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2027": 50.0},
+                },
+                "fully_covered": {
+                    "age": {"2027": 40},
+                    "has_partner": {"2027": True},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2027": 10.01},
+                    "disability_allowance_weekly_insurance_reduction": {"2027": 8.02},
+                    "disability_allowance_weekly_other_assistance": {"2027": 1.99},
+                },
+            }
+        }
+    )
+    assert list(sim_dec.calculate("disability_allowance", 2027)) == [0.0, 0.0]
+
+    # 4. Period-specific medical eligibility and VP check are independent of
+    #    unrelated people's input years.
+    sim_iso = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 40, "2028": 41},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2028": 50.0},
+                }
+            }
+        }
+    )
+    sim_pair = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 40, "2028": 41},
+                    "disability_allowance_eligible_disability": {"2027": True},
+                    "disability_allowance_weekly_expenses": {"2028": 50.0},
+                },
+                "p2": {
+                    "age": {"2028": 40},
+                    "disability_allowance_eligible_disability": {"2028": True},
+                    "disability_allowance_weekly_expenses": {"2028": 50.0},
+                },
+            }
+        }
+    )
+    assert sim_iso.calculate("disability_allowance", 2028)[0] == 0.0
+    assert sim_pair.calculate("disability_allowance", 2028)[0] == 0.0
+    assert sim_pair.calculate("disability_allowance", 2028)[1] == pytest.approx(
+        50.0 * 52.0, abs=0.02
+    )
