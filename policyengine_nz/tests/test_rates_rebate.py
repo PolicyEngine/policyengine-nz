@@ -254,3 +254,219 @@ def test_rates_rebate_supergold_false_july1_dependants_override_isolation_and_ag
     assert reb[5] == pytest.approx(738.0, abs=0.01)
     # sg_carried_age: age 66 carried from 2026 -> SuperGold thr $46,400 -> $800.
     assert reb[7] == pytest.approx(800.0, abs=0.01)
+
+
+def test_rates_rebate_sol_r2_regressions():
+    # 1. Mixed rating-year aliases (bare 2027 and year:2026-07) in the SAME simulation
+    #    must both return $514 whether queried as 2027 or year:2026-07.
+    sim_alias = _sim(
+        {
+            "people": {
+                "p_bare": {
+                    "age": {"2027": 45},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 35_500.0},
+                },
+                "p_july": {
+                    "age": {"year:2026-07": 45},
+                    "rates_rebate_is_residential_ratepayer": {"year:2026-07": True},
+                    "rates_payable_before_rebate": {"year:2026-07": 1_360.0},
+                    "rates_rebate_household_income_override": {
+                        "year:2026-07": 35_500.0
+                    },
+                },
+            }
+        }
+    )
+    assert list(sim_alias.calculate("rates_rebate", 2027)) == pytest.approx(
+        [514.0, 514.0], abs=0.01
+    )
+    assert list(sim_alias.calculate("rates_rebate", "year:2026-07")) == pytest.approx(
+        [514.0, 514.0], abs=0.01
+    )
+
+    # 2. Business loss cannot offset wages ($40k wages - $10k loss -> $40k -> $0 rebate);
+    #    Accommodation Supplement counts in reportable income; mixed derived + override
+    #    claims are not aborted by an unrelated household's invalid 2026 SPS inputs.
+    sim_inc = _sim(
+        {
+            "people": {
+                "loss_offset": {
+                    "age": {"2027": 45},
+                    "employment_income": {"2026": 40_000.0},
+                    "self_employment_income": {"2026": -10_000.0},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                },
+                "with_as": {
+                    "age": {"2027": 45},
+                    "employment_income": {"2026": 33_210.0},
+                    "accommodation_supplement": {"2026": 800.0},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                },
+                "override_ok": {
+                    "age": {"2027": 45},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 35_500.0},
+                },
+                "broken_2026_sps": {
+                    "age": {"2026": 35},
+                    "has_partner": {"2026": True},
+                    "receiving_sole_parent_support": {"2026": True},
+                },
+            },
+            "benefit_units": {
+                "b1": {"adults": ["loss_offset"]},
+                "b2": {"adults": ["with_as"]},
+                "b3": {"adults": ["override_ok"]},
+                "b4": {"adults": ["broken_2026_sps"]},
+            },
+            "households": {
+                "h1": {"members": ["loss_offset"]},
+                "h2": {"members": ["with_as"]},
+                "h3": {"members": ["override_ok"]},
+                "h4": {"members": ["broken_2026_sps"]},
+            },
+        }
+    )
+    reb_inc = sim_inc.calculate("rates_rebate", 2027)
+    assert reb_inc[0] == 0.0
+    assert reb_inc[1] == pytest.approx(700.0, abs=0.01)
+    assert reb_inc[2] == pytest.approx(514.0, abs=0.01)
+
+    # 3. Post-load Simulation.set_input([False, False]) overrides SuperGold inference
+    #    both before calculation and on a warm branch after initial calculation.
+    sit_set = {
+        "people": {
+            "a": {
+                "age": {"2027": 66},
+                "rates_rebate_is_supergold_cardholder": {"2027": False},
+                "rates_rebate_is_residential_ratepayer": {"2027": True},
+                "rates_payable_before_rebate": {"2027": 1_360.0},
+                "rates_rebate_household_income_override": {"2027": 35_500.0},
+            },
+            "b": {
+                "age": {"2027": 66},
+                "rates_rebate_is_residential_ratepayer": {"2027": True},
+                "rates_payable_before_rebate": {"2027": 1_360.0},
+                "rates_rebate_household_income_override": {"2027": 35_500.0},
+            },
+        }
+    }
+    sim_fresh = _sim(sit_set)
+    sim_fresh.set_input(
+        "rates_rebate_is_supergold_cardholder", 2027, np.array([False, False])
+    )
+    assert list(sim_fresh.calculate("rates_rebate", 2027)) == pytest.approx(
+        [514.0, 514.0], abs=0.01
+    )
+    sim_warm = _sim(sit_set)
+    assert list(sim_warm.calculate("rates_rebate", 2027)) == pytest.approx(
+        [514.0, 800.0], abs=0.01
+    )
+    branch = sim_warm.get_branch("sg_override")
+    branch.set_input(
+        "rates_rebate_is_supergold_cardholder", 2027, np.array([False, False])
+    )
+    assert list(branch.calculate("rates_rebate", 2027)) == pytest.approx(
+        [514.0, 514.0], abs=0.01
+    )
+
+    # 4. Multi-year age carry-over (2025 survives 2026+2027 unrelated ages),
+    #    partner with only one has_partner=True combines income, linked partner in
+    #    separate household is excluded without raising, and partnered 17yo is excluded.
+    sim_links = _sim(
+        {
+            "people": {
+                "age_2025": {
+                    "age": {"2025": 66},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 35_500.0},
+                },
+                "other_26_27": {"age": {"2026": 40, "2027": 41}},
+                "one_flag_a": {
+                    "age": {"2027": 45},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2026": 20_000.0},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 2_560.0},
+                },
+                "one_flag_b": {
+                    "age": {"2027": 45},
+                    "employment_income": {"2026": 20_000.0},
+                },
+                "sep_a": {
+                    "age": {"2027": 45},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2026": 33_210.0},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                },
+                "sep_b": {
+                    "age": {"2027": 45},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2026": 100_000.0},
+                },
+                "parent_p17": {
+                    "age": {"2027": 45},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 33_710.0},
+                },
+                "child_partnered_17": {
+                    "age": {"2027": 17},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "benefit_units": {
+                "b0": {"adults": ["age_2025"]},
+                "b1": {"adults": ["other_26_27"]},
+                "b2": {"adults": ["one_flag_a", "one_flag_b"]},
+                "b3": {"adults": ["sep_a", "sep_b"]},
+                "b4": {"adults": ["parent_p17"], "children": ["child_partnered_17"]},
+            },
+            "households": {
+                "h0": {"members": ["age_2025"]},
+                "h1": {"members": ["other_26_27"]},
+                "h2": {"members": ["one_flag_a", "one_flag_b"]},
+                "h3a": {"members": ["sep_a"]},
+                "h3b": {"members": ["sep_b"]},
+                "h4": {"members": ["parent_p17", "child_partnered_17"]},
+            },
+        }
+    )
+    reb_links = sim_links.calculate("rates_rebate", 2027)
+    assert reb_links[0] == pytest.approx(800.0, abs=0.01)
+    assert reb_links[2] == pytest.approx(752.0, abs=0.01)
+    assert reb_links[4] == pytest.approx(800.0, abs=0.01)
+    assert reb_links[6] == pytest.approx(738.0, abs=0.01)
+
+    # 5. Reforming rates_rebate_proportion to 0.5 changes ($1,360 - $160) * 0.5 = $600.
+    from policyengine_core.reforms import Reform
+
+    reform = Reform.from_dict(
+        {
+            "gov.dia.rates_rebate.rates_rebate.rates_rebate_proportion": {
+                "2024-07-01.2100-12-31": 0.5
+            }
+        },
+        country_id="nz",
+    )
+    sim_ref = Simulation(
+        tax_benefit_system=reform(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "p": {
+                    "age": {"2027": 45},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 0.0},
+                }
+            }
+        },
+    )
+    assert sim_ref.calculate("rates_rebate", 2027)[0] == pytest.approx(600.0, abs=0.01)

@@ -130,6 +130,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "kiwisaver_member",
                     "kiwisaver_pre_2009_member",
                     "kiwisaver_on_savings_suspension",
+                    "rates_rebate_is_supergold_cardholder",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(
@@ -138,11 +139,19 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 default_period,
                 (
                     "age",
+                    "child_birth_date",
                     "employment_income",
+                    "has_partner",
+                    "is_financially_independent",
                     "kiwisaver_gross_salary_or_wages",
                     "kiwisaver_employee_rate",
                     "kiwisaver_has_rate_reduction",
-                    "rates_rebate_is_supergold_cardholder",
+                    "rates_payable_before_rebate",
+                    "rates_rebate_dependants",
+                    "rates_rebate_household_income_override",
+                    "rates_rebate_is_residential_ratepayer",
+                    "receiving_nz_super",
+                    "receiving_veterans_pension",
                 ),
             )
         return situation
