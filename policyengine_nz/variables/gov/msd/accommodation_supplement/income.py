@@ -143,12 +143,16 @@ def partner_jobseeker_awards(person, period, parameters):
         period
     ).gov.msd.superannuation.payment_rates.eligibility.age_threshold
     jobseeker = person("receiving_jobseeker_support", period) & (age >= 16)
+    sps_min_age = parameters(
+        period
+    ).gov.msd.sole_parent_support.payment_rates.eligibility.minimum_age
+    sps = person("receiving_sole_parent_support", period) & (age >= sps_min_age)
     super_or_pension = (
         person("receiving_nz_super", period) & (age >= super_age)
     ) | person("receiving_veterans_pension", period)
-    linked_jobseeker = partner_value(person, jobseeker.astype(int)) > 0
+    linked_main = partner_value(person, (jobseeker | sps).astype(int)) > 0
     linked_super = partner_value(person, super_or_pension.astype(int)) > 0
-    partner_main = linked_jobseeker | (
+    partner_main = linked_main | (
         person("jobseeker_partner_has_main_benefit", period) & ~linked_super
     )
     partner_super = linked_super | person(

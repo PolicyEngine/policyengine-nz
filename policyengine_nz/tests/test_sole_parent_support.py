@@ -1,12 +1,10 @@
 """Tests for Sole Parent Support (SSA 2018 ss 29-33, Sch 4 Pt 2) and cross-program links."""
 
+import numpy as np
 import pytest
 from policyengine_core.simulations import Simulation
 
 from policyengine_nz import NewZealandTaxBenefitSystem
-from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
-    grossed_up_tax,
-)
 
 
 def _sim(situation, system=None):
@@ -37,6 +35,13 @@ def test_sps_statutory_rate_dates(date_str, expected):
 
 
 def test_sps_full_rate_and_tax_gross_up():
+    # 2026-27 (bare year 2027): $521.52/wk * 52 = $27,119.04 net.
+    # Independently inverted against 2026-27 tax brackets:
+    #   Bracket 1: $0-$15,600 at 10.5% -> tax $1,638.00, net $13,962.00.
+    #   Remaining net: $27,119.04 - $13,962.00 = $13,157.04 at 17.5% marginal
+    #   -> gross above $15,600 = $13,157.04 / 0.825 = $15,947.9272727...
+    #   -> tax = $1,638.00 + $15,947.9272727... * 0.175 = $4,428.8872727...
+    #   -> gross = $31,547.9272727...
     sim = _sim(
         {
             "people": {
@@ -47,21 +52,21 @@ def test_sps_full_rate_and_tax_gross_up():
             }
         }
     )
-    expected_net = 521.52 * 52.0
-    schedule = NewZealandTaxBenefitSystem().parameters(2027).gov.ird.income_tax.schedule
-    expected_tax = float(grossed_up_tax([expected_net], schedule)[0])
+    expected_net = 27_119.04
+    expected_tax = 1_638.00 + (expected_net - 13_962.00) * (0.175 / 0.825)
+    expected_gross = expected_net + expected_tax
 
     assert sim.calculate("sole_parent_support", 2027)[0] == pytest.approx(
-        expected_net, abs=0.05
+        expected_net, abs=0.01
     )
     assert sim.calculate("sole_parent_support_tax", 2027)[0] == pytest.approx(
-        expected_tax, abs=0.05
+        expected_tax, abs=0.01
     )
     assert sim.calculate("taxable_income", 2027)[0] == pytest.approx(
-        expected_net + expected_tax, abs=0.10
+        expected_gross, abs=0.01
     )
     assert sim.calculate("family_scheme_income", 2027)[0] == pytest.approx(
-        expected_net + expected_tax, abs=0.10
+        expected_gross, abs=0.01
     )
 
 
@@ -88,8 +93,43 @@ def test_sps_income_test_1_and_childcare_disregard_cl2():
         0
     ] == pytest.approx(48.0)
     assert sim.calculate("sole_parent_support", 2027)[0] == pytest.approx(
-        473.52 * 52.0, abs=0.05
+        473.52 * 52.0, abs=0.01
     )
+
+
+def test_sps_exact_cents_and_msd_annual_cutout():
+    # Case 1: $190.01 override - $10.01 childcare = $180.00 -> ($180 - $160)*0.30 = $6.00/wk
+    # Case 2: MSD's published $49,736/yr cut-out ($956.4615.../wk) -> $0.00 payment
+    sim = _sim(
+        {
+            "people": {
+                "cents_case": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "sole_parent_support_weekly_assessable_income": {"2027": 190.01},
+                    "sole_parent_support_childcare_earnings_weekly": {"2027": 10.01},
+                },
+                "cutout_case": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "employment_income": {"2027": 49_736},
+                },
+            },
+            "benefit_units": {
+                "bu1": {"adults": ["cents_case"]},
+                "bu2": {"adults": ["cutout_case"]},
+            },
+            "households": {
+                "h1": {"members": ["cents_case"]},
+                "h2": {"members": ["cutout_case"]},
+            },
+        }
+    )
+    reductions = sim.calculate("sole_parent_support_weekly_income_test_reduction", 2027)
+    payments = sim.calculate("sole_parent_support", 2027)
+    assert reductions[0] == pytest.approx(6.0, abs=1e-4)
+    assert payments[0] == pytest.approx((521.52 - 6.0) * 52.0, abs=0.01)
+    assert payments[1] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_sps_auto_derives_weekly_income_from_annual_earnings():
@@ -110,11 +150,15 @@ def test_sps_auto_derives_weekly_income_from_annual_earnings():
         0
     ] == pytest.approx(27.0)
     assert sim.calculate("sole_parent_support", 2027)[0] == pytest.approx(
-        494.52 * 52.0, abs=0.05
+        494.52 * 52.0, abs=0.01
     )
 
 
-def test_sps_age_and_partner_gates():
+def test_sps_age_gate_and_partnered_income_fallback():
+    # Under-20 pays $0 (s 29(d)).
+    # Admitted partnered grant (e.g. s 30(d)/(e)) with linked partner earning $300/wk ($15,600/yr)
+    # includes partner income in Income Test 1 -> $62/wk reduction -> $459.52/wk.
+    # Explicit override of $0 models MSD Sch 4 Pt 2 cl 3 disregard -> full $521.52/wk.
     sim = _sim(
         {
             "people": {
@@ -122,36 +166,194 @@ def test_sps_age_and_partner_gates():
                     "age": {"2027": 19},
                     "receiving_sole_parent_support": {"2027": True},
                 },
-                "partnered_not_apart": {
+                "claimant_linked": {
                     "age": {"2027": 30},
                     "receiving_sole_parent_support": {"2027": True},
                     "has_partner": {"2027": True},
                 },
-                "partnered_living_apart": {
+                "partner_linked": {
+                    "age": {"2027": 32},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2027": 15_600},
+                },
+                "claimant_override": {
                     "age": {"2027": 30},
                     "receiving_sole_parent_support": {"2027": True},
                     "has_partner": {"2027": True},
-                    "is_sole_parent": {"2027": True},
+                    "sole_parent_support_weekly_assessable_income": {"2027": 0},
                 },
-            }
+            },
+            "benefit_units": {
+                "bu1": {"adults": ["under_20"]},
+                "bu2": {"adults": ["claimant_linked", "partner_linked"]},
+                "bu3": {"adults": ["claimant_override"]},
+            },
+            "households": {
+                "h1": {"members": ["under_20"]},
+                "h2": {"members": ["claimant_linked", "partner_linked"]},
+                "h3": {"members": ["claimant_override"]},
+            },
         }
     )
     sps = sim.calculate("sole_parent_support", 2027)
     assert sps[0] == pytest.approx(0.0)
-    assert sps[1] == pytest.approx(0.0)
-    assert sps[2] == pytest.approx(521.52 * 52.0, abs=0.05)
+    assert sps[1] == pytest.approx((521.52 - 62.0) * 52.0, abs=0.01)
+    assert sps[3] == pytest.approx(521.52 * 52.0, abs=0.01)
 
 
-def test_sps_excludes_ietc_mftc_iwtc_and_links_accommodation_supplement():
+def test_sps_partnered_without_linked_partner_requires_assessed_income():
     sim = _sim(
         {
             "people": {
                 "parent": {
                     "age": {"2027": 30},
                     "receiving_sole_parent_support": {"2027": True},
-                    "employment_income": {"2027": 10_400},
-                    "mftc_paye_hours_per_week": {"2027": 20},
+                    "has_partner": {"2027": True},
+                }
+            }
+        }
+    )
+    with pytest.raises(
+        ValueError, match="sole_parent_support_weekly_assessable_income"
+    ):
+        sim.calculate("sole_parent_support", 2027)
+
+
+def test_sps_infinite_and_invalid_negative_assessable_income():
+    # +inf assessable income yields $0 (never falls back to $0 earnings and pays full benefit).
+    sim_posinf = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "sole_parent_support_weekly_assessable_income": {"2027": np.inf},
+                }
+            }
+        }
+    )
+    assert sim_posinf.calculate("sole_parent_support", 2027)[0] == pytest.approx(0.0)
+
+    # Non-sentinel negative overrides (-50, -inf) raise ValueError.
+    for bad_val in (-50.0, -np.inf):
+        sim_bad = _sim(
+            {
+                "people": {
+                    "parent": {
+                        "age": {"2027": 30},
+                        "receiving_sole_parent_support": {"2027": True},
+                        "sole_parent_support_weekly_assessable_income": {
+                            "2027": bad_val
+                        },
+                    }
+                }
+            }
+        )
+        with pytest.raises(ValueError, match="non-negative or -1"):
+            sim_bad.calculate("sole_parent_support", 2027)
+
+
+def test_sps_excludes_ietc_with_eligible_control():
+    # Control: $30,000 employment income, no SPS -> eligible for full $520 IETC.
+    # With SPS (abated at $30,000/yr = $576.92/wk -> reduction $255.85/wk -> SPS > 0): IETC = $0.
+    base_person = {"age": {"2027": 30}, "employment_income": {"2027": 30_000}}
+    sim_ctrl = _sim({"people": {"p": base_person}})
+    assert sim_ctrl.calculate("independent_earner_tax_credit", 2027)[
+        0
+    ] == pytest.approx(520.0, abs=0.01)
+
+    sim_sps = _sim(
+        {
+            "people": {
+                "p": {**base_person, "receiving_sole_parent_support": {"2027": True}}
+            }
+        }
+    )
+    assert sim_sps.calculate("sole_parent_support", 2027)[0] > 0.0
+    assert sim_sps.calculate("independent_earner_tax_credit", 2027)[0] == pytest.approx(
+        0.0
+    )
+
+
+def test_sps_excludes_mftc_with_eligible_control():
+    # Control: sole parent working 20 hrs/wk earning $15,000 with 1 child -> positive MFTC.
+    # With SPS paid -> MFTC = $0.
+    def _sit(with_sps: bool):
+        p = {
+            "age": {"2027": 30},
+            "employment_income": {"2027": 15_000},
+            "mftc_paye_hours_per_week": {"2027": 20},
+            "in_work_tax_credit_earner": {"2027": True},
+        }
+        if with_sps:
+            p["receiving_sole_parent_support"] = {"2027": True}
+        return {
+            "people": {"parent": p, "child": {"age": {"2027": 5}}},
+            "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+            "benefit_units": {"bu": {"adults": ["parent"], "children": ["child"]}},
+        }
+
+    assert _sim(_sit(False)).calculate("minimum_family_tax_credit", 2027)[0] > 0.0
+    sim_sps = _sim(_sit(True))
+    assert sim_sps.calculate("sole_parent_support", 2027)[0] > 0.0
+    assert sim_sps.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(0.0)
+
+
+def test_sps_iwtc_checks_actual_payment_not_grant_flag():
+    def _sit(extra_parent):
+        return {
+            "people": {
+                "parent": {
+                    "age": {"2027": 30},
+                    "employment_income": {"2027": 40_000},
                     "in_work_tax_credit_earner": {"2027": True},
+                    **extra_parent,
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+            "benefit_units": {"bu": {"adults": ["parent"], "children": ["child"]}},
+        }
+
+    # Control: no SPS -> positive IWTC.
+    ctrl_iwtc = _sim(_sit({})).calculate("in_work_tax_credit", 2027)[0]
+    assert ctrl_iwtc > 0.0
+
+    # Positive SPS payment -> IWTC = $0.
+    sim_paid = _sim(_sit({"receiving_sole_parent_support": {"2027": True}}))
+    assert sim_paid.calculate("sole_parent_support", 2027)[0] > 0.0
+    assert sim_paid.calculate("in_work_tax_credit", 2027)[0] == pytest.approx(0.0)
+
+    # Fully abated SPS grant ($0 payment) -> IWTC is NOT excluded!
+    sim_abated = _sim(
+        _sit(
+            {
+                "receiving_sole_parent_support": {"2027": True},
+                "sole_parent_support_weekly_assessable_income": {"2027": 1_000},
+            }
+        )
+    )
+    assert sim_abated.calculate("sole_parent_support", 2027)[0] == pytest.approx(0.0)
+    assert sim_abated.calculate("in_work_tax_credit", 2027)[0] == pytest.approx(
+        ctrl_iwtc, abs=0.01
+    )
+
+    # Direct positive sole_parent_support input without grant flag -> IWTC = $0.
+    sim_direct = _sim(_sit({"sole_parent_support": {"2027": 5_000}}))
+    assert sim_direct.calculate("in_work_tax_credit", 2027)[0] == pytest.approx(0.0)
+
+
+def test_sps_accommodation_supplement_single_partnered_and_reciprocal():
+    # 1. Single SPS in Area 1 with 1 child (age 5), $550/wk rent, $0 cash assets:
+    #    Base rate = $521.52 + $7,921/52 = $673.8469...
+    #    Entry threshold = floor(0.25 * $673.8469...) = $168.00
+    #    Raw AS = 0.70 * ($550 - $168) = $267.40 -> capped at Area 1 sole-parent max ($235) -> $12,220/yr
+    sim_single = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
                     "accommodation_supplement_area": {"2027": 1},
                     "accommodation_supplement_weekly_costs": {"2027": 550},
                     "accommodation_supplement_cash_assets": {"2027": 0},
@@ -162,17 +364,90 @@ def test_sps_excludes_ietc_mftc_iwtc_and_links_accommodation_supplement():
             "benefit_units": {"bu": {"adults": ["parent"], "children": ["child"]}},
         }
     )
-    assert sim.calculate("sole_parent_support", 2027)[0] > 0.0
-    assert sim.calculate("independent_earner_tax_credit", 2027)[0] == pytest.approx(0.0)
-    assert sim.calculate("minimum_family_tax_credit", 2027)[0] == pytest.approx(0.0)
-    assert sim.calculate("in_work_tax_credit", 2027)[0] == pytest.approx(0.0)
-    assert (
-        bool(sim.calculate("accommodation_supplement_is_beneficiary", 2027)[0]) is True
+    expected_base = 521.52 + 7_921.0 / 52.0
+    assert sim_single.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+        0
+    ] == pytest.approx(expected_base, abs=0.01)
+    assert sim_single.calculate("accommodation_supplement", 2027)[0] == pytest.approx(
+        235.0 * 52.0, abs=0.01
     )
-    assert sim.calculate("accommodation_supplement", 2027)[0] > 0.0
+
+    # 2. Partnered SPS (Reg 17(2)(d)) with unpaid partner, 1 child (age 5), $350/wk rent, $0 cash assets:
+    #    Base rate = $521.52 + $7,921/52 = $673.85 (NOT Jobseeker couple $821.73!)
+    #    Entry threshold = floor(0.25 * 673.8469...) = $168 -> 0.70 * (350 - 168) = $127.40 -> ceil = $128/wk = $6,656/yr
+    sim_partnered = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 350},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "partner": {
+                    "age": {"2027": 32},
+                    "has_partner": {"2027": True},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "families": {
+                "f": {"parents": ["parent", "partner"], "children": ["child"]}
+            },
+            "benefit_units": {
+                "bu": {"adults": ["parent", "partner"], "children": ["child"]}
+            },
+        }
+    )
+    assert sim_partnered.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+        0
+    ] == pytest.approx(expected_base, abs=0.01)
+    assert sim_partnered.calculate("accommodation_supplement", 2027)[
+        0
+    ] == pytest.approx(6_656.0, abs=0.01)
+
+    # 3. Reciprocal: linked partner on Jobseeker Support + claimant on SPS -> valid positive base (never -1!)
+    sim_js_sps = _sim(
+        {
+            "people": {
+                "js_partner": {
+                    "age": {"2027": 32},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 350},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "sps_partner": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "families": {
+                "f": {"parents": ["js_partner", "sps_partner"], "children": ["child"]}
+            },
+            "benefit_units": {
+                "bu": {"adults": ["js_partner", "sps_partner"], "children": ["child"]}
+            },
+        }
+    )
+    # Jobseeker clause 1(g) partnered-with-children ($334.70) + SPS ($521.52) + FTC ($7,921/52)
+    js_partner_base = sim_js_sps.calculate(
+        "accommodation_supplement_weekly_base_rate", 2027
+    )[0]
+    sps_partner_base = sim_js_sps.calculate(
+        "accommodation_supplement_weekly_base_rate", 2027
+    )[1]
+    assert js_partner_base > 0.0
+    assert js_partner_base == pytest.approx(sps_partner_base, abs=0.01)
 
 
-def test_sps_pre_2022_taxable_income_raises():
+def test_sps_pre_2022_taxable_and_family_scheme_income_raise():
     sim = _sim(
         {
             "people": {
@@ -183,5 +458,7 @@ def test_sps_pre_2022_taxable_income_raises():
             }
         }
     )
-    with pytest.raises(ValueError, match="1 April 2022"):
+    with pytest.raises(ValueError, match="Sole Parent Support.*1 April 2022"):
         sim.calculate("taxable_income", 2022)
+    with pytest.raises(ValueError, match="Sole Parent Support.*1 April 2022"):
+        sim.calculate("family_scheme_income", 2022)

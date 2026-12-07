@@ -207,14 +207,19 @@ class accommodation_supplement_weekly_base_rate(Variable):
             jobseeker, has_children
         )
         partner_jobseeker_paid = partner_value(person, jobseeker_paid.astype(int)) > 0
+        partner_sps_paid = partner_value(person, sps_paid.astype(int)) > 0
         partner_super_paid = partner_value(person, super_paid.astype(int)) > 0
         partnered_jobseeker = where(
             partner_main,
-            clause_g * (1 + partner_jobseeker_paid),
+            clause_g * (1 + partner_jobseeker_paid) + sps_weekly * partner_sps_paid,
             where(
                 partner_super,
                 clause_h + super_rates.couple_each * partner_super_paid,
-                clause_j,
+                where(
+                    partner_sps_paid,
+                    clause_g + sps_weekly,
+                    clause_j,
+                ),
             ),
         )
         # Schedule 4 Part 1 clause 6 changes the applicant's Jobseeker
@@ -224,17 +229,28 @@ class accommodation_supplement_weekly_base_rate(Variable):
             sole_parent & has_children,
             sole_parent_rate
             + clause_g * partner_jobseeker_paid
+            + sps_weekly * partner_sps_paid
             + super_rates.couple_each * partner_super_paid,
             partnered_jobseeker,
+        )
+        partnered_sps = (
+            sps_weekly * (1 + partner_sps_paid)
+            + clause_g * partner_jobseeker_paid
+            + super_rates.couple_each * partner_super_paid
         )
         partnered_super = (
             super_rates.couple_each * (1 + partner_super_paid)
             + clause_h * partner_jobseeker_paid
+            + sps_weekly * partner_sps_paid
         )
         couple_rate = where(
             super_paid,
             partnered_super,
-            where(jobseeker_paid, partnered_jobseeker, clause_j),
+            where(
+                sps_paid,
+                partnered_sps,
+                where(jobseeker_paid, partnered_jobseeker, clause_j),
+            ),
         )
         base_rate = where(partnered_for_rate, couple_rate, single_rate)
 
@@ -263,6 +279,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
         partner_on_other_benefit = (
             (partner_value(person, beneficiary.astype(int)) > 0)
             & ~partner_jobseeker_paid
+            & ~partner_sps_paid
             & ~partner_super_paid
         )
         partner_explicit_non_beneficiary = (
@@ -278,6 +295,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
                     jobseeker_paid
                     & partner_main
                     & ~partner_jobseeker_paid
+                    & ~partner_sps_paid
                     & ~partner_explicit_non_beneficiary
                 )
                 | (

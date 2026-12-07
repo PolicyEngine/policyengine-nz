@@ -39,12 +39,12 @@ rates:
       2026-04-01: {value: 521.52, metadata: {reference: [*order_2026]}}
 eligibility:
   minimum_age:
-    description: Minimum age for Sole Parent Support under section 29(1)(a).
+    description: Minimum age for Sole Parent Support under section 29(d).
     metadata:
       unit: year
       label: Sole Parent Support minimum age
       reference:
-        - title: Social Security Act 2018, section 29(1)(a)
+        - title: Social Security Act 2018, section 29(d)
           href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783164.html
     values:
       2022-04-01: 20

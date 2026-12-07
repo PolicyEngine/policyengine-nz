@@ -18,12 +18,14 @@ class sole_parent_support_tax(Variable):
         "The income tax that the model assumes MSD pays to Inland Revenue on "
         "the person's sole_parent_support instead of deducting it from the "
         "payments, as section 350(2) of the Social Security Act 2018 allows. "
-        "Section 350(3) grosses each payment up so that what remains after tax "
-        "equals the payment, and section 351(b)(iv) makes the tax the person's "
-        "income under the Income Tax Act 2007. The model grosses up the year's "
-        "sole_parent_support, apart from the person's other income, on the "
-        "personal income tax schedule for the tax year. Rates start on 1 April "
-        "2022, and a period that starts earlier gives 0."
+        "Section 350(3) uses the Commissioner-determined withholding on each "
+        "payment, and section 351(b)(iv) makes that tax the person's income "
+        "under the Income Tax Act 2007. Following jobseeker_support_tax, the "
+        "model approximates periodic PAYE withholding by inverting the annual "
+        "personal income tax schedule for the tax year on sole_parent_support "
+        "alone (which differs slightly from mid-year periodic PAYE tables in "
+        "transitional tax years such as 2024-25). Rates start on 1 April 2022, "
+        "and a period that starts earlier gives 0."
     )
     reference = (
         SSA + "DLM6783836.html",

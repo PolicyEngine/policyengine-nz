@@ -125,9 +125,10 @@ class family_scheme_income(Variable):
     def formula(person, period, parameters):
         if np.any(benefit_recipients(person, period)):
             raise ValueError(
-                "NZ Superannuation and Jobseeker Support are modelled from 1 April "
-                f"2022, so family scheme income for period {period} cannot include them. "
-                "Use a period that starts on or after 1 April 2022, such as 2023."
+                "NZ Superannuation, Jobseeker Support, and Sole Parent Support "
+                f"are modelled from 1 April 2022, so family scheme income for "
+                f"period {period} cannot include them. Use a period that starts "
+                "on or after 1 April 2022, such as 2023."
             )
 
         def amount(name):

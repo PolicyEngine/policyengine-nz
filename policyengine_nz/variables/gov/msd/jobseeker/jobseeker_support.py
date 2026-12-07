@@ -428,10 +428,14 @@ class jobseeker_support(Variable):
         # A partner's own grant is a fact about the award, whatever the amount.
         msd = parameters(period).gov.msd
         super_age = msd.superannuation.payment_rates.eligibility.age_threshold
+        sps_min_age = msd.sole_parent_support.payment_rates.eligibility.minimum_age
         receiving_super = np.asarray(
             entity_values(person, "receiving_nz_super", period), dtype=bool
         ) & (age >= super_age)
-        linked_benefit = with_partner & (partner_sum(receiving) > 0)
+        receiving_sps = np.asarray(
+            entity_values(person, "receiving_sole_parent_support", period), dtype=bool
+        ) & (age >= sps_min_age)
+        linked_benefit = with_partner & (partner_sum(receiving | receiving_sps) > 0)
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a
         # main benefit together with NZ Superannuation or a veteran's pension.
