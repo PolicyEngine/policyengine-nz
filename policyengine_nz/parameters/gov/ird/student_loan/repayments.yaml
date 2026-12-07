@@ -1,0 +1,52 @@
+description: New Zealand-based student loan borrower repayment rate, annual repayment thresholds, and end-of-year eligibility thresholds (Student Loan Scheme Act 2011, sections 4, 37, 72-78, and 191).
+metadata:
+  label: Student loan repayment parameters
+  reference:
+    - &slsa_s37
+      title: Student Loan Scheme Act 2011, section 37
+      href: https://www.legislation.govt.nz/act/public/2011/62/en/latest/sections/DLM3180105/
+    - &slsa_s72_78
+      title: Student Loan Scheme Act 2011, sections 72-78
+      href: https://www.legislation.govt.nz/act/public/2011/62/en/latest/
+    - &reg_2012_192
+      title: Student Loan Scheme (Repayment Percentage) Regulations 2012 (SR 2012/192)
+      href: https://www.legislation.govt.nz/regulation/public/2012/0192/latest/whole.html
+    - &sl_2021_370
+      title: Student Loan Scheme (Repayment Threshold) Regulations 2021 (SL 2021/370)
+      href: https://www.legislation.govt.nz/regulation/public/2021/0370/8.0/whole.html
+    - &sl_2022_316
+      title: Student Loan Scheme (Repayment Threshold for 2023-24 Tax Year and Subsequent Tax Years) Regulations 2022 (SL 2022/316)
+      href: https://www.legislation.govt.nz/regulation/public/2022/0316/latest/whole.html
+    - &sl_2023_295
+      title: Student Loan Scheme (Repayment Threshold for 2024-25 Tax Year and Subsequent Tax Years) Regulations 2023 (SL 2023/295), regulation 3
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/295/en/latest/sections/LMS926313/
+repayment_rate:
+  description: Repayment percentage applied to income above the repayment threshold for New Zealand-based borrowers (12 cents in the dollar from 1 April 2013; Student Loan Scheme Act 2011 sections 37(1), 77, and 78).
+  metadata:
+    unit: /1
+    label: Student loan repayment rate
+    reference:
+      - *slsa_s37
+      - *reg_2012_192
+  values:
+    2013-04-01: 0.12
+annual_repayment_threshold:
+  description: Annual repayment threshold for New Zealand-based borrowers (Student Loan Scheme Act 2011 section 4).
+  metadata:
+    unit: currency-NZD
+    label: Student loan annual repayment threshold
+    reference:
+      - *slsa_s72_78
+  values:
+    2022-04-01: {value: 21268, metadata: {reference: [*sl_2021_370]}}
+    2023-04-01: {value: 22828, metadata: {reference: [*sl_2022_316]}}
+    2024-04-01: {value: 24128, metadata: {reference: [*sl_2023_295]}}
+end_of_year_minimum_adjusted_net_income:
+  description: Minimum adjusted net income (and minimum combined excess over the annual repayment threshold) required to trigger an end-of-year repayment obligation under section 72(a) of the Student Loan Scheme Act 2011.
+  metadata:
+    unit: currency-NZD
+    label: End-of-year minimum adjusted net income threshold (s 72(a))
+    reference:
+      - *slsa_s72_78
+  values:
+    2022-04-01: 500
