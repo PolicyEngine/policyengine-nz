@@ -1,0 +1,79 @@
+description: Rates Rebate scheme thresholds, maximum rebate, base excess threshold, dependant increment, and income reduction divisor (Rates Rebate Act 1973 ss 3-5; Rates Rebate (Specified Amounts) Orders 2024, 2025, and 2026). Rating years run 1 July to 30 June.
+metadata:
+  label: Rates Rebate scheme parameters
+  reference:
+    - &rra_1973
+      title: Rates Rebate Act 1973, section 3
+      href: https://www.legislation.govt.nz/act/public/1973/0005/latest/DLM411145.html
+    - &order_2024
+      title: Rates Rebate (Specified Amounts) Order 2024 (SL 2024/43), clause 4
+      href: https://www.legislation.govt.nz/regulation/public/2024/0043/latest/whole.html
+    - &order_2025
+      title: Rates Rebate (Specified Amounts) Order 2025 (SL 2025/63), clause 4
+      href: https://www.legislation.govt.nz/regulation/public/2025/0063/latest/whole.html
+    - &order_2026
+      title: Rates Rebate (Specified Amounts) Order 2026 (SL 2026/84), clause 4
+      href: https://www.legislation.govt.nz/regulation/public/2026/0084/latest/whole.html
+base_excess_threshold:
+  description: Fixed annual rates amount subtracted before taking two-thirds (section 3(1)(a)(i)).
+  metadata:
+    unit: currency-NZD
+    label: Base excess threshold
+    reference: [*rra_1973]
+  values:
+    2024-07-01: 160
+rates_rebate_proportion:
+  description: Proportion of rates exceeding the base excess threshold before income abatement (section 3(1)(a)(i)).
+  metadata:
+    unit: /1
+    label: Excess rates rebate proportion
+    reference: [*rra_1973]
+  values:
+    2024-07-01: 0.6666666666666666
+dependant_increment:
+  description: Income threshold addition per dependant (section 3(1)(a)(ii)).
+  metadata:
+    unit: currency-NZD
+    label: Dependant income threshold increment
+    reference: [*rra_1973]
+  values:
+    2024-07-01: 500
+income_reduction_divisor:
+  description: Complete dollars of excess household income per $1 of rebate reduction ($1 reduction per complete $8 excess under section 3(1)(a)(ii)).
+  metadata:
+    unit: currency-NZD
+    label: Income reduction divisor
+    reference: [*rra_1973]
+  values:
+    2024-07-01: 8
+income_abatement_threshold:
+  standard:
+    description: Standard annual household income abatement threshold (section 3(1AA)(b)).
+    metadata:
+      unit: currency-NZD
+      label: Standard income abatement threshold
+      reference: [*rra_1973]
+    values:
+      2024-07-01: {value: 31510, metadata: {reference: [*order_2024]}}
+      2025-07-01: {value: 32210, metadata: {reference: [*order_2025]}}
+      2026-07-01: {value: 33210, metadata: {reference: [*order_2026]}}
+  supergold:
+    description: Annual household income abatement threshold for SuperGold Card holders (section 3(1AA)(a), introduced 1 July 2025).
+    metadata:
+      unit: currency-NZD
+      label: SuperGold income abatement threshold
+      reference: [*rra_1973]
+    values:
+      2024-07-01: {value: 31510, metadata: {reference: [*order_2024]}}
+      2025-07-01: {value: 45000, metadata: {reference: [*order_2025]}}
+      2026-07-01: {value: 46400, metadata: {reference: [*order_2026]}}
+maximum_rebate:
+  description: Maximum annual Rates Rebate payable (section 3(1)(b)).
+  metadata:
+    unit: currency-NZD
+    label: Maximum annual Rates Rebate
+    reference: [*rra_1973]
+  values:
+    2024-07-01: {value: 790, metadata: {reference: [*order_2024]}}
+    2025-07-01: {value: 805, metadata: {reference: [*order_2025]}}
+    2026-07-01: {value: 830, metadata: {reference: [*order_2026]}}
