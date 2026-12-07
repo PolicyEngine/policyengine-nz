@@ -842,3 +842,137 @@ def test_familyboost_sol_r5_mixed_override_axes_couple_bu_quarter_flag_and_neg_i
     assert sim_neg_inf.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
         0.0
     )
+
+
+def test_familyboost_sol_r6_unrelated_set_input_defined_for_builder_and_benefit_neg_inf():
+    from policyengine_core.reforms import Reform
+    from policyengine_core.simulations.simulation_builder import SimulationBuilder
+
+    sit_mixed = {
+        "people": {
+            "a": {
+                "age": {"2027": 35},
+                "employment_income": {"2027": 200_000},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+            "b": {
+                "age": {"2027": 35},
+                "taxable_income": {"2027": 50_000},
+            },
+        },
+        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+    }
+
+    # 1. Unrelated set_input("age", ...) with or without drop_computed_arrays() keeps A at $2,040.
+    for drop_cache in (False, True):
+        sim_age = _sim(sit_mixed)
+        sim_age.set_input("age", 2027, [35, 35])
+        if drop_cache:
+            sim_age.drop_computed_arrays()
+        assert sim_age.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+            2_040.0, abs=0.01
+        )
+
+    # 2. defined_for uses Core's `> 0` test (negative investment_income = -1 is excluded)
+    #    and skips running the formula entirely when every row is excluded.
+    class _GuardedDefinedForReform(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                defined_for = "investment_income"
+
+                def formula(person, period):
+                    raise RuntimeError(
+                        "formula must not run when defined_for is all false"
+                    )
+
+                formula_2022_04_01 = formula
+
+            self.update_variable(taxable_income)
+
+    sim_guard = Simulation(
+        tax_benefit_system=_GuardedDefinedForReform(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200_000},
+                    "investment_income": {"2027": -1.0},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {
+                    "age": {"2027": 35},
+                    "investment_income": {"2027": -1.0},
+                    "taxable_income": {"2027": 50_000},
+                },
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        },
+    )
+    assert sim_guard.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    # 3. SimulationBuilder.build_from_dict preserves both mixed-override isolation ($2,040)
+    #    and omitted-benefit_units child protection (raises for unlinked partner).
+    tbs = NewZealandTaxBenefitSystem()
+    sim_builder_mix = SimulationBuilder().build_from_dict(tbs, sit_mixed)
+    assert sim_builder_mix.calculate("familyboost_tax_credit", 2027)[
+        0
+    ] == pytest.approx(2_040.0, abs=0.01)
+
+    sim_builder_child = SimulationBuilder().build_from_dict(
+        tbs,
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 100_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "child": {"age": {"2027": 3}},
+            }
+        },
+    )
+    with pytest.raises(ValueError, match="familyboost_quarterly_tax_credit_income"):
+        sim_builder_child.calculate("familyboost_tax_credit", 2027)
+
+    # 4. -inf on any taxable benefit component produces $0 credit (never floored to $6,240).
+    for ben_var in (
+        "nz_superannuation",
+        "jobseeker_support",
+        "jobseeker_support_tax",
+        "sole_parent_support",
+    ):
+        sim_ben = _sim(
+            {
+                "people": {
+                    "p": {
+                        "age": {"2027": 35},
+                        "employment_income": {"2027": 100_000},
+                        ben_var: {"2027": -np.inf},
+                        "familyboost_annual_ece_fees": {"2027": 16_000},
+                    }
+                }
+            }
+        )
+        assert sim_ben.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+            0.0
+        )
+
+    # 5. Inactive Q1 of 2025 still validates quarter flags and rejects 1.5.
+    sim_q1_2025 = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2025": 35},
+                    "familyboost_annual_ece_fees": {"2025": 16_000},
+                    "familyboost_separated_at_quarter_end_q1": {"2025": 1.5},
+                }
+            }
+        }
+    )
+    with pytest.raises(ValueError, match="familyboost_separated_at_quarter_end_q1"):
+        sim_q1_2025.calculate("familyboost_tax_credit", 2025)

@@ -116,6 +116,90 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 else:
                     people[person_id] = person_inputs
             situation["people"] = people
+        if (
+            "taxable_income_is_explicit" in self.variables
+            and isinstance(situation.get("people"), dict)
+            and situation["people"]
+        ):
+            people_dict = situation["people"]
+            explicit_by_person: dict[str, dict[str, bool]] = {}
+            for person_id, person_inputs in people_dict.items():
+                if not isinstance(person_inputs, dict):
+                    continue
+                if "taxable_income" not in person_inputs:
+                    continue
+                ti_vals = person_inputs["taxable_income"]
+                if ti_vals is None:
+                    continue
+                if not isinstance(ti_vals, dict):
+                    if default_period is not None:
+                        p_key = str(periods.period(default_period))
+                        explicit_by_person.setdefault(person_id, {})[p_key] = True
+                else:
+                    for p_str, val in ti_vals.items():
+                        if val is None:
+                            continue
+                        try:
+                            p_key = str(periods.period(p_str))
+                        except ValueError:
+                            continue
+                        explicit_by_person.setdefault(person_id, {})[p_key] = True
+
+            axes = situation.get("axes")
+            new_axes = None
+            if isinstance(axes, list):
+                axes_changed = False
+                built_axes = []
+                for parallel_axes in axes:
+                    if not isinstance(parallel_axes, list):
+                        built_axes.append(parallel_axes)
+                        continue
+                    built_group = list(parallel_axes)
+                    for axis in parallel_axes:
+                        if not isinstance(axis, dict):
+                            continue
+                        if axis.get("name") != "taxable_income":
+                            continue
+                        axis_period_raw = axis.get("period") or default_period
+                        if axis_period_raw is None:
+                            continue
+                        try:
+                            p_key = str(periods.period(axis_period_raw))
+                        except ValueError:
+                            continue
+                        axis_idx = int(axis.get("index", 0))
+                        built_group.append(
+                            {
+                                "name": "taxable_income_is_explicit",
+                                "count": axis["count"],
+                                "min": 1,
+                                "max": 1,
+                                "period": p_key,
+                                "index": axis_idx,
+                            }
+                        )
+                        axes_changed = True
+                    built_axes.append(built_group)
+                if axes_changed:
+                    new_axes = built_axes
+
+            if explicit_by_person or new_axes is not None:
+                situation = dict(situation)
+                people = {}
+                for person_id, person_inputs in people_dict.items():
+                    if isinstance(person_inputs, dict):
+                        updated = dict(person_inputs)
+                        updated.pop("taxable_income_is_explicit", None)
+                        if person_id in explicit_by_person:
+                            updated["taxable_income_is_explicit"] = dict(
+                                explicit_by_person[person_id]
+                            )
+                        people[person_id] = updated
+                    else:
+                        people[person_id] = person_inputs
+                situation["people"] = people
+                if new_axes is not None:
+                    situation["axes"] = new_axes
         return situation
 
 

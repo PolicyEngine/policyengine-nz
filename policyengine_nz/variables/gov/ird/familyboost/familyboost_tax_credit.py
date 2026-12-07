@@ -10,7 +10,6 @@ Response, and Remedial Measures) Act 2025 (ss 111-112), and expanded from
 from datetime import date
 from decimal import Decimal, localcontext
 
-from policyengine_core import periods
 from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.periods import instant
 from policyengine_core.variables import QuantityType
@@ -34,7 +33,27 @@ _DERIVED_INCOME_COMPONENTS = (
     "employment_income",
     "self_employment_income",
     "investment_income",
+    "nz_superannuation",
+    "jobseeker_support",
+    "jobseeker_support_tax",
+    "sole_parent_support",
+    "sole_parent_support_tax",
 )
+
+
+class taxable_income_is_explicit(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    default_value = False
+    hidden_input = True
+    label = "Whether taxable_income was explicitly supplied for this person"
+    documentation = (
+        "Internal marker populated by NewZealandTaxBenefitSystem.preprocess_situation "
+        "recording per-person explicit taxable_income inputs (including scalar "
+        "default_input_period values and axes targets) across Simulation, "
+        "SimulationBuilder.build_from_dict, and YAML runs."
+    )
 
 
 def _tax_year_quarter_starts(period) -> tuple[date, date, date, date]:
@@ -69,35 +88,8 @@ def _period_only_values(person, name: str, period, default):
     return entity_values(person, name, period)
 
 
-def _situation_person_has_period_entry(
-    p_data: dict, name: str, period, default_period
-) -> bool:
-    """Return True if ``p_data[name]`` explicitly supplies a non-null value for ``period``."""
-    if name not in p_data:
-        return False
-    var_data = p_data[name]
-    if var_data is None:
-        return False
-    if not isinstance(var_data, dict):
-        if default_period is None:
-            return False
-        try:
-            return periods.period(default_period) == period
-        except Exception:
-            return False
-    for p_str, val in var_data.items():
-        if val is None:
-            continue
-        try:
-            if periods.period(p_str) == period:
-                return True
-        except Exception:
-            continue
-    return False
-
-
-def _was_updated_by_set_input(person, name: str, period) -> bool:
-    """Return True if ``set_input`` wrote ``(name, period)`` after simulation init."""
+def _stored_input_branch_and_seq(person, name: str, period):
+    """Return `(matched_branch, sequence_number)` for the active stored input."""
     sim = person.simulation
     holder = sim.get_holder(name)
     branch_chain = []
@@ -110,8 +102,6 @@ def _was_updated_by_set_input(person, name: str, period) -> bool:
     if "default" not in branch_chain:
         branch_chain.append("default")
 
-    seq = None
-    matched_branch = None
     for bname in branch_chain:
         mem_key = f"{bname}:{period}"
         disk_key = f"{bname}_{period}"
@@ -122,83 +112,33 @@ def _was_updated_by_set_input(person, name: str, period) -> bool:
         ):
             seq_map = getattr(storage, "_sequence_numbers", None)
             if isinstance(seq_map, dict) and key in seq_map:
-                seq = seq_map[key]
-                matched_branch = bname
-                break
-        if matched_branch is not None:
-            break
-
-    if matched_branch is not None and matched_branch != "default":
-        return True
-
-    store_history = getattr(sim, "_store_history", None)
-    first_stored_map = getattr(store_history, "_first_stored", None)
-    first_stored = (
-        first_stored_map.get(name, {}).get(period)
-        if isinstance(first_stored_map, dict)
-        else None
-    )
-    if seq is not None and first_stored is not None and seq > first_stored:
-        return True
-    # After drop_computed_arrays(), Core rebuilds _first_stored from current inputs
-    # and clears macro_cache_read; _inputs_set > len(_user_input_keys) preserves the
-    # post-construction set_input write count.
-    if not getattr(sim, "macro_cache_read", True) and getattr(
-        sim, "_inputs_set", 0
-    ) > len(getattr(sim, "_user_input_keys", ())):
-        return True
-    return False
-
-
-def _axis_target_indices(
-    situation: dict, name: str, period, default_period
-) -> set[int]:
-    """Return base-person indices explicitly swept by ``situation['axes']``."""
-    indices: set[int] = set()
-    axes = situation.get("axes")
-    if not isinstance(axes, list):
-        return indices
-    for parallel_axes in axes:
-        if not isinstance(parallel_axes, list):
-            continue
-        for axis in parallel_axes:
-            if not isinstance(axis, dict) or axis.get("name") != name:
-                continue
-            axis_period_raw = axis.get("period") or default_period
-            if axis_period_raw is None:
-                continue
-            try:
-                axis_period = periods.period(axis_period_raw)
-            except Exception:
-                continue
-            if axis_period == period:
-                indices.add(int(axis.get("index", 0)))
-    return indices
+                return bname, seq_map[key]
+    return None, None
 
 
 def _per_person_explicit_mask(person, name: str, period) -> np.ndarray:
-    """Return per-person mask of records that explicitly supplied ``name`` at ``period``."""
+    """Return per-person mask of records that explicitly supplied ``taxable_income`` at ``period``.
+
+    Uses the ``taxable_income_is_explicit`` marker stamped by
+    ``NewZealandTaxBenefitSystem.preprocess_situation`` (so ``Simulation``,
+    ``SimulationBuilder.build_from_dict``, YAML tests, scalar defaults, and
+    ``axes`` all agree) and detects post-construction ``set_input`` writes on
+    ``taxable_income`` specifically by comparing its storage sequence number
+    against ``taxable_income_is_explicit`` (surviving ``drop_computed_arrays``
+    and unaffected by ``set_input`` on unrelated variables).
+    """
     if not _has_recorded_explicit_input(person, name, period):
         return np.zeros(person.count, dtype=bool)
-    if _was_updated_by_set_input(person, name, period):
+    flag_name = f"{name}_is_explicit"
+    if not _has_recorded_explicit_input(person, flag_name, period):
         return np.ones(person.count, dtype=bool)
-    situation = getattr(person.simulation, "situation_input", None)
-    if not isinstance(situation, dict) or not isinstance(situation.get("people"), dict):
+    ti_branch, ti_seq = _stored_input_branch_and_seq(person, name, period)
+    flag_branch, flag_seq = _stored_input_branch_and_seq(person, flag_name, period)
+    if ti_branch is not None and ti_branch != "default":
         return np.ones(person.count, dtype=bool)
-    people = list(situation["people"].values())
-    n_base = len(people)
-    if n_base == 0 or person.count % n_base != 0:
+    if ti_seq is not None and flag_seq is not None and ti_seq > flag_seq:
         return np.ones(person.count, dtype=bool)
-    n_slices = person.count // n_base
-    default_period = getattr(person.simulation, "default_input_period", None)
-    axis_indices = _axis_target_indices(situation, name, period, default_period)
-    base_mask = np.zeros(n_base, dtype=bool)
-    for i, p_data in enumerate(people):
-        base_mask[i] = (
-            _situation_person_has_period_entry(p_data, name, period, default_period)
-            or i in axis_indices
-        )
-    mask = np.tile(base_mask, n_slices)
+    mask = np.asarray(entity_values(person, flag_name, period), dtype=bool)
     if not np.any(mask):
         return np.ones(person.count, dtype=bool)
     return mask
@@ -229,18 +169,30 @@ def _sum_decimal_float64(components: list[np.ndarray]) -> np.ndarray:
 def _has_nonfinite_income_component(person, period) -> np.ndarray:
     """Return mask of people with any nonfinite underlying modelled income component."""
     nonfinite = np.zeros(person.count, dtype=bool)
+    tbs_vars = person.simulation.tax_benefit_system.variables
     for comp in _DERIVED_INCOME_COMPONENTS:
+        if comp not in tbs_vars:
+            continue
         vals = np.asarray(entity_values(person, comp, period))
         nonfinite |= ~np.isfinite(vals)
     return nonfinite
 
 
 def _calculate_taxable_formula_with_defined_for(person, period) -> np.ndarray:
-    """Evaluate Core's taxable_income formula including its defined_for mask."""
+    """Evaluate Core's taxable_income formula faithfully matching Core's defined_for semantics."""
     sim = person.simulation
     var = sim.tax_benefit_system.variables.get("taxable_income")
     if var is None or getattr(var, "is_neutralized", False):
         return np.zeros(person.count, dtype=np.float64)
+    defined_mask = None
+    if getattr(var, "defined_for", None) is not None:
+        defined_vals = np.asarray(
+            sim.calculate(var.defined_for, period, map_to=var.entity.key)
+        )
+        with np.errstate(invalid="ignore"):
+            defined_mask = defined_vals > 0
+        if not np.any(defined_mask):
+            return np.full(person.count, float(var.default_value), dtype=np.float64)
     raw = sim._run_formula(var, person, period)
     if raw is None:
         vals = np.zeros(person.count, dtype=np.float64)
@@ -249,10 +201,7 @@ def _calculate_taxable_formula_with_defined_for(person, period) -> np.ndarray:
             calculation_amount(np.broadcast_to(np.asarray(raw), (person.count,))),
             dtype=np.float64,
         )
-    if getattr(var, "defined_for", None) is not None:
-        defined_mask = np.asarray(
-            sim.calculate(var.defined_for, period, map_to=var.entity.key), dtype=bool
-        )
+    if defined_mask is not None:
         vals = np.where(defined_mask, vals, float(var.default_value))
     return vals
 
@@ -287,12 +236,11 @@ def _taxable_income_float64(person, period) -> np.ndarray:
         return np.where(explicit_mask, stored_clean, derived_clean)
 
 
-def _has_explicit_benefit_units(person) -> bool:
-    """Return True when benefit units are explicitly modelled (situation or dataset)."""
-    situation = getattr(person.simulation, "situation_input", None)
-    if isinstance(situation, dict):
-        return bool(situation.get("benefit_units") or situation.get("benefit_unit"))
-    return True
+def _has_explicit_benefit_units(person) -> np.ndarray:
+    """Return per-person mask indicating explicitly modelled benefit units."""
+    return np.asarray(
+        entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
+    )
 
 
 def _linked_partner_context(person, period, separated: np.ndarray):
@@ -660,10 +608,6 @@ class familyboost_tax_credit(Variable):
             threshold = float(fb.quarterly_abatement_threshold)
             abate_rate = float(fb.abatement_rate)
             cutout = float(fb.quarterly_zero_credit_income)
-            if max_q <= 0.0 or rate <= 0.0:
-                continue
-
-            q_fees_own = q_fees_inputs[q_idx - 1]
             q_separated = _resolve_quarter_bool(
                 person,
                 f"familyboost_separated_at_quarter_end_q{q_idx}",
@@ -676,6 +620,10 @@ class familyboost_tax_credit(Variable):
                 annual_partner_claimant,
                 period,
             )
+            if max_q <= 0.0 or rate <= 0.0:
+                continue
+
+            q_fees_own = q_fees_inputs[q_idx - 1]
 
             with_partner, effective_partner, partner_value = _linked_partner_context(
                 person, period, q_separated
