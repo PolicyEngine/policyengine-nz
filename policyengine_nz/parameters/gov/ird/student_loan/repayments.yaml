@@ -1,0 +1,41 @@
+description: New Zealand-based student loan borrower repayment rate and annual repayment thresholds (Student Loan Scheme Act 2011, sections 4, 37, and 77).
+metadata:
+  label: Student loan repayment parameters
+  reference:
+    - &slsa_s37
+      title: Student Loan Scheme Act 2011, section 37
+      href: https://www.legislation.govt.nz/act/public/2011/0062/latest/DLM3246109.html
+    - &slsa_s77
+      title: Student Loan Scheme Act 2011, section 77
+      href: https://www.legislation.govt.nz/act/public/2011/0062/latest/DLM3246204.html
+    - &reg_2021
+      title: Student Loan Scheme (Repayment Threshold) Regulations 2021
+      href: https://www.legislation.govt.nz/regulation/public/2021/0410/latest/whole.html
+    - &reg_2022
+      title: Student Loan Scheme (Repayment Threshold for 2023–24 Tax Year and Subsequent Tax Years) Regulations 2022
+      href: https://www.legislation.govt.nz/regulation/public/2022/0320/latest/whole.html
+    - &reg_2023
+      title: Student Loan Scheme (Repayment Threshold for 2024–25 Tax Year and Subsequent Tax Years) Regulations 2023 (SL 2023/295), regulation 3
+      href: https://www.legislation.govt.nz/regulation/public/2023/0295/latest/whole.html
+repayment_rate:
+  description: Repayment percentage applied to repayment income above the repayment threshold for New Zealand-based borrowers (12 cents in the dollar; Student Loan Scheme Act 2011 sections 37(1) and 77).
+  metadata:
+    unit: /1
+    label: Student loan repayment rate
+    reference:
+      - *slsa_s37
+      - *slsa_s77
+  values:
+    2012-04-01: 0.12
+annual_repayment_threshold:
+  description: Annual repayment threshold for New Zealand-based borrowers (Student Loan Scheme Act 2011 section 4).
+  metadata:
+    unit: currency-NZD
+    label: Student loan annual repayment threshold
+    reference:
+      - title: Student Loan Scheme Act 2011, section 4
+        href: https://www.legislation.govt.nz/act/public/2011/0062/latest/DLM3245966.html
+  values:
+    2022-04-01: {value: 21268, metadata: {reference: [*reg_2021]}}
+    2023-04-01: {value: 22828, metadata: {reference: [*reg_2022]}}
+    2024-04-01: {value: 24128, metadata: {reference: [*reg_2023]}}
