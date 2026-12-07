@@ -536,3 +536,146 @@ def test_familyboost_sol_r2_quarterly_precedence_conflicts_null_set_input_cents_
     assert sim_ref.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
         6_239.72, abs=1e-4
     )
+
+
+def test_familyboost_sol_r3_set_input_zero_axes_expr_reforms_and_cancellation():
+    from policyengine_core.reforms import Reform
+
+    # 1. Explicit zero via set_input when A had None and B had $50k overrides A to $0 -> $6,240.
+    sit_null_pair = {
+        "people": {
+            "a": {
+                "age": {"2027": 35},
+                "employment_income": {"2027": 200_000},
+                "taxable_income": {"2027": None},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+            "b": {
+                "age": {"2027": 35},
+                "taxable_income": {"2027": 50_000},
+            },
+        },
+        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+    }
+    sim_base = _sim(sit_null_pair)
+    assert sim_base.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        2_040.0, abs=0.01
+    )
+
+    sim_zero = _sim(sit_null_pair)
+    sim_zero.set_input("taxable_income", 2027, [0.0, 50_000.0])
+    assert sim_zero.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    # 2. Income sweep for B via axes keeps A's None as omitted -> A stays at $200k -> $2,040.
+    sit_axes = {
+        **sit_null_pair,
+        "axes": [
+            [
+                {
+                    "name": "taxable_income",
+                    "count": 3,
+                    "min": 0,
+                    "max": 100_000,
+                    "period": "2027",
+                    "index": 1,
+                }
+            ]
+        ],
+    }
+    sim_axes = _sim(sit_axes)
+    ax_credits = sim_axes.calculate("familyboost_tax_credit", 2027)
+    assert list(ax_credits[0::2]) == pytest.approx(
+        [2_040.0, 2_040.0, 2_040.0], abs=0.01
+    )
+
+    # 3. Core string expression "100000/2" is accepted cleanly without raising ValueError.
+    sim_expr = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": "100000/2"},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        }
+    )
+    assert sim_expr.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    # 4. Core two-argument reform alongside another person's explicit taxable_income -> $6,239.72.
+    sit_mixed = {
+        "people": {
+            "a": {
+                "age": {"2027": 35},
+                "employment_income": {"2027": 140_003.4},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+            "b": {
+                "age": {"2027": 35},
+                "taxable_income": {"2027": 50_000},
+            },
+        },
+        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+    }
+
+    class _TwoArgReform(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                def formula(person, period):
+                    return np.ceil(person("employment_income", period))
+
+                formula_2022_04_01 = formula
+
+            self.update_variable(taxable_income)
+
+    sim_2arg = Simulation(
+        tax_benefit_system=_TwoArgReform(NewZealandTaxBenefitSystem()),
+        situation=sit_mixed,
+    )
+    assert sim_2arg.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_239.72, abs=1e-4
+    )
+
+    # 5. Reform changing only co_names / called helper is detected -> $6,239.72.
+    def _rounding_helper(person, names, period):
+        return np.ceil(person("employment_income", period))
+
+    class _HelperSwapReform(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                def formula_2022_04_01(person, period, parameters):
+                    return _rounding_helper(person, ("employment_income",), period)
+
+            self.update_variable(taxable_income)
+
+    sim_swap = Simulation(
+        tax_benefit_system=_HelperSwapReform(NewZealandTaxBenefitSystem()),
+        situation=sit_mixed,
+    )
+    assert sim_swap.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_239.72, abs=1e-4
+    )
+
+    # 6. Large-value cancellation preserves exact sum (1e16 - 1e16 + 140004 = 140004 -> $6,239.72).
+    sim_cancel = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 1e16},
+                    "self_employment_income": {"2027": -1e16},
+                    "investment_income": {"2027": 140_004.0},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        }
+    )
+    assert sim_cancel.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_239.72, abs=1e-4
+    )

@@ -8,10 +8,13 @@ Response, and Remedial Measures) Act 2025 (ss 111-112), and expanded from
 """
 
 from datetime import date
+from decimal import Decimal, localcontext
+from types import FunctionType
 
 from policyengine_core import periods
 from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.periods import instant
+from policyengine_core.tools import eval_expression
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
@@ -34,11 +37,56 @@ EXPANSION_2025_URL = "https://www.legislation.govt.nz/act/public/2025/50/en/late
 QUARTERS_PER_YEAR = 4.0
 
 
-def _formula_signature(formulas):
-    """Return a code-based signature for a variable's dated formulas."""
-    return tuple(
-        (k, f.__code__.co_code, f.__code__.co_consts) for k, f in formulas.items()
+def _callable_signature(fn, seen: set[int] | None = None):
+    """Return a deep bytecode and referenced-helper signature for a Python function."""
+    if not isinstance(fn, FunctionType):
+        return (type(fn).__qualname__, repr(fn))
+    if seen is None:
+        seen = set()
+    fn_id = id(fn)
+    if fn_id in seen:
+        return ("<cycle>", fn.__qualname__)
+    seen = seen | {fn_id}
+    code = fn.__code__
+    globals_sig = []
+    for sym in code.co_names:
+        if sym in fn.__globals__:
+            val = fn.__globals__[sym]
+            if isinstance(val, FunctionType):
+                globals_sig.append((sym, _callable_signature(val, seen)))
+            elif callable(val):
+                globals_sig.append(
+                    (
+                        sym,
+                        getattr(val, "__module__", None),
+                        getattr(val, "__qualname__", repr(val)),
+                    )
+                )
+    closure_sig = (
+        tuple(
+            (type(cell.cell_contents).__qualname__, repr(cell.cell_contents))
+            for cell in fn.__closure__
+        )
+        if fn.__closure__
+        else None
     )
+    return (
+        code.co_code,
+        code.co_consts,
+        code.co_names,
+        code.co_varnames,
+        code.co_freevars,
+        code.co_cellvars,
+        fn.__defaults__,
+        tuple(sorted((fn.__kwdefaults__ or {}).items())),
+        closure_sig,
+        tuple(globals_sig),
+    )
+
+
+def _formula_signature(formulas):
+    """Return a deep signature for a variable's dated formulas and local helpers."""
+    return tuple((k, _callable_signature(f)) for k, f in formulas.items())
 
 
 _BASELINE_TAXABLE_SIGNATURE = _formula_signature(_BaselineTaxableIncome().formulas)
@@ -115,15 +163,88 @@ def _situation_person_entry_for_period(
     return False, None
 
 
+def _was_updated_by_set_input(person, name: str, period) -> bool:
+    """Return True if ``set_input`` wrote ``(name, period)`` after simulation init."""
+    sim = person.simulation
+    holder = sim.get_holder(name)
+    branch_chain = []
+    cur = sim
+    while cur is not None:
+        bname = getattr(cur, "branch_name", "default")
+        if bname not in branch_chain:
+            branch_chain.append(bname)
+        cur = getattr(cur, "parent_branch", None)
+    if "default" not in branch_chain:
+        branch_chain.append("default")
+
+    seq = None
+    matched_branch = None
+    for bname in branch_chain:
+        key = f"{bname}:{period}"
+        for storage in (
+            getattr(holder, "_memory_storage", None),
+            getattr(holder, "_disk_storage", None),
+        ):
+            seq_map = getattr(storage, "_sequence_numbers", None)
+            if isinstance(seq_map, dict) and key in seq_map:
+                seq = seq_map[key]
+                matched_branch = bname
+                break
+        if matched_branch is not None:
+            break
+
+    if matched_branch is not None and matched_branch != "default":
+        return True
+
+    store_history = getattr(sim, "_store_history", None)
+    first_stored_map = getattr(store_history, "_first_stored", None)
+    first_stored = (
+        first_stored_map.get(name, {}).get(period)
+        if isinstance(first_stored_map, dict)
+        else None
+    )
+    if seq is not None and first_stored is not None and seq > first_stored:
+        return True
+    return False
+
+
+def _axis_target_indices(
+    situation: dict, name: str, period, default_period
+) -> set[int]:
+    """Return base-person indices explicitly swept by ``situation['axes']``."""
+    indices: set[int] = set()
+    axes = situation.get("axes")
+    if not isinstance(axes, list):
+        return indices
+    for parallel_axes in axes:
+        if not isinstance(parallel_axes, list):
+            continue
+        for axis in parallel_axes:
+            if not isinstance(axis, dict) or axis.get("name") != name:
+                continue
+            axis_period_raw = axis.get("period") or default_period
+            if axis_period_raw is None:
+                continue
+            try:
+                axis_period = periods.period(axis_period_raw)
+            except Exception:
+                continue
+            if axis_period == period:
+                indices.add(int(axis.get("index", 0)))
+    return indices
+
+
 def _per_person_explicit_mask(person, name: str, period) -> np.ndarray:
     """Return per-person mask of records that explicitly supplied `name` at `period`.
 
-    Handles ``None`` entries as omitted and detects post-construction
-    ``sim.set_input(...)`` updates by comparing stored holder values against the
-    initial ``situation_input``.
+    Handles ``None`` entries as omitted, honours ``axes`` targets only for the
+    swept person index, and detects post-construction ``sim.set_input(...)``
+    writes via Core's storage sequence numbers without value-comparison guesses.
     """
     if not _has_recorded_explicit_input(person, name, period):
         return np.zeros(person.count, dtype=bool)
+    if _was_updated_by_set_input(person, name, period):
+        return np.ones(person.count, dtype=bool)
     situation = getattr(person.simulation, "situation_input", None)
     if not isinstance(situation, dict) or not isinstance(situation.get("people"), dict):
         return np.ones(person.count, dtype=bool)
@@ -133,49 +254,35 @@ def _per_person_explicit_mask(person, name: str, period) -> np.ndarray:
         return np.ones(person.count, dtype=bool)
     n_slices = person.count // n_base
 
-    var = person.simulation.tax_benefit_system.variables[name]
-    default_val = var.default_value
-    stored = entity_values(person, name, period)
+    default_period = getattr(person.simulation, "default_input_period", None)
+    axis_indices = _axis_target_indices(situation, name, period, default_period)
 
     base_mask = np.zeros(n_base, dtype=bool)
-    base_expected = []
     for i, p_data in enumerate(people):
-        found, raw_val = _situation_person_entry_for_period(
+        found, _ = _situation_person_entry_for_period(
             p_data, name, period, allow_carry=False
         )
-        base_mask[i] = found
-        base_expected.append(raw_val if found else default_val)
+        base_mask[i] = found or (i in axis_indices)
 
     mask = np.tile(base_mask, n_slices)
     if not np.any(mask):
         # Input was supplied via set_input() rather than situation_input.
         return np.ones(person.count, dtype=bool)
-
-    # If any slot's stored value differs from what situation_input populated,
-    # sim.set_input() updated this variable after construction -> mark all
-    # records explicit so the updated holder array is never discarded.
-    for s in range(n_slices):
-        for i in range(n_base):
-            idx = s * n_base + i
-            exp = base_expected[i]
-            cur = stored[idx]
-            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                if isinstance(cur, (bool, np.bool_)):
-                    same = bool(cur) == bool(exp)
-                else:
-                    exp_cast = np.asarray(float(exp), dtype=stored.dtype)
-                    same = bool(
-                        (np.isnan(exp_cast) and np.isnan(cur)) or (exp_cast == cur)
-                    )
-            if not same:
-                return np.ones(person.count, dtype=bool)
     return mask
+
+
+def _parse_numeric_input(raw_val):
+    """Parse a raw situation_input numeric or Core string expression into float64."""
+    val = eval_expression(raw_val) if isinstance(raw_val, str) else raw_val
+    return float(val)
 
 
 def _exact_float64_variable(person, name: str, period) -> np.ndarray:
     """Read `name` in float64, recovering full precision from situation_input when unchanged."""
     stored = entity_values(person, name, period)
     recovered = calculation_amount(stored)
+    if _was_updated_by_set_input(person, name, period):
+        return recovered
     situation = getattr(person.simulation, "situation_input", None)
     if not isinstance(situation, dict) or not isinstance(situation.get("people"), dict):
         return recovered
@@ -184,15 +291,19 @@ def _exact_float64_variable(person, name: str, period) -> np.ndarray:
     if n_base == 0 or person.count % n_base != 0:
         return recovered
     n_slices = person.count // n_base
+    default_period = getattr(person.simulation, "default_input_period", None)
+    axis_indices = _axis_target_indices(situation, name, period, default_period)
     out = recovered.copy()
     for base_idx, p_data in enumerate(people):
+        if base_idx in axis_indices:
+            continue
         found, raw_val = _situation_person_entry_for_period(
             p_data, name, period, allow_carry=True
         )
         if not found or raw_val is None:
             continue
         try:
-            f64_val = float(raw_val)
+            f64_val = _parse_numeric_input(raw_val)
         except (TypeError, ValueError):
             continue
         for s in range(n_slices):
@@ -206,30 +317,33 @@ def _exact_float64_variable(person, name: str, period) -> np.ndarray:
 
 
 def _sum_exact_cents_float64(components: list[np.ndarray]) -> np.ndarray:
-    """Sum currency arrays in whole cents where exact so binary drift never drops a cent."""
+    """Sum currency arrays in high-precision Decimal to prevent cent drift and cancellation."""
     n = len(components[0])
-    all_finite = np.ones(n, dtype=bool)
-    all_whole_cents = np.ones(n, dtype=bool)
-    cents_sum = np.zeros(n, dtype=np.float64)
-    float_sum = np.zeros(n, dtype=np.float64)
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        for c_val in components:
-            fin = np.isfinite(c_val)
-            all_finite &= fin
-            clean = np.where(fin, c_val, 0.0)
-            float_sum = float_sum + clean
-            scaled = clean * 100.0
-            rounded = np.round(scaled)
-            all_whole_cents &= ~fin | np.isclose(scaled, rounded, rtol=0.0, atol=1e-6)
-            cents_sum = cents_sum + rounded
-        exact_sum = np.where(all_whole_cents, cents_sum / 100.0, float_sum)
-        return np.where(all_finite, np.fmax(0.0, exact_sum), np.nan)
+    out = np.empty(n, dtype=np.float64)
+    with localcontext() as ctx:
+        ctx.prec = 50
+        for i in range(n):
+            total = Decimal(0)
+            finite = True
+            for c_val in components:
+                v = float(c_val[i])
+                if not np.isfinite(v):
+                    finite = False
+                    break
+                total += Decimal(str(v))
+            if not finite:
+                out[i] = np.nan
+            else:
+                out[i] = max(0.0, float(total))
+    return out
 
 
 def _taxable_income_is_reformed(person) -> bool:
-    """Return True if a Reform replaced or neutralized taxable_income's formulas."""
+    """Return True if a Reform replaced, neutralized, or altered taxable_income."""
     var = person.simulation.tax_benefit_system.variables.get("taxable_income")
     if var is None or getattr(var, "is_neutralized", False):
+        return True
+    if getattr(var, "adds", None) or getattr(var, "subtracts", None):
         return True
     return _formula_signature(var.formulas) != _BASELINE_TAXABLE_SIGNATURE
 
@@ -249,16 +363,14 @@ def _exact_taxable_income_float64(person, period):
         if not any_explicit:
             return stored_clean
         var = person.simulation.tax_benefit_system.variables.get("taxable_income")
-        formula = var.get_formula(period) if var is not None else None
-        if formula is not None:
+        raw_reformed = (
+            person.simulation._run_formula(var, person, period)
+            if var is not None
+            else None
+        )
+        if raw_reformed is not None:
             reformed_vals = calculation_amount(
-                np.asarray(
-                    formula(
-                        person,
-                        period,
-                        person.simulation.tax_benefit_system.parameters,
-                    )
-                )
+                np.broadcast_to(np.asarray(raw_reformed), (person.count,))
             )
             with np.errstate(over="ignore", under="ignore", invalid="ignore"):
                 reformed_clean = np.where(
