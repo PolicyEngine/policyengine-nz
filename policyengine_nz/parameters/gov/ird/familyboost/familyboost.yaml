@@ -1,0 +1,69 @@
+description: FamilyBoost tax credit parameters for licensed early childhood education fees (Income Tax Act 2007, Subpart MH, sections MH 1-MH 5; introduced 1 July 2024 by Taxation (Budget Measures) Act 2024 and expanded 1 July 2025 by Income Tax (FamilyBoost) Amendment Act 2025).
+metadata:
+  label: FamilyBoost tax credit parameters
+  reference:
+    - &ita_mh3
+      title: Income Tax Act 2007, section MH 3
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/LMS977049/
+    - &ita_mh5
+      title: Income Tax Act 2007, section MH 5
+      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/LMS977054/
+    - &budget_2024
+      title: Taxation (Budget Measures) Act 2024 (FamilyBoost introduction from 1 July 2024)
+      href: https://www.legislation.govt.nz/act/public/2024/0019/latest/whole.html
+    - &fb_amend_2025
+      title: Income Tax (FamilyBoost) Amendment Act 2025 (expansion from 1 July 2025)
+      href: https://www.legislation.govt.nz/act/public/2025/0044/latest/whole.html
+credit_rate:
+  description: Share of quarterly licensed early childhood education fees reimbursed before the quarterly cap and income abatement (section MH 3(2)).
+  metadata:
+    unit: /1
+    label: FamilyBoost reimbursement rate
+    reference:
+      - *ita_mh3
+  values:
+    2024-04-01: 0.0
+    2024-07-01: {value: 0.25, metadata: {reference: [*budget_2024]}}
+    2025-07-01: {value: 0.40, metadata: {reference: [*fb_amend_2025]}}
+max_quarterly_credit:
+  description: Maximum FamilyBoost tax credit per tax credit quarter before abatement (section MH 3(2)).
+  metadata:
+    unit: currency-NZD
+    label: Maximum quarterly FamilyBoost credit
+    reference:
+      - *ita_mh3
+  values:
+    2024-04-01: 0
+    2024-07-01: {value: 975, metadata: {reference: [*budget_2024]}}
+    2025-07-01: {value: 1560, metadata: {reference: [*fb_amend_2025]}}
+quarterly_abatement_threshold:
+  description: Quarterly combined tax credit income above which FamilyBoost abates (sections MH 3(3) and MH 5(1)-(2)).
+  metadata:
+    unit: currency-NZD
+    label: FamilyBoost quarterly abatement threshold
+    reference:
+      - *ita_mh5
+  values:
+    2024-04-01: 35000
+abatement_rate:
+  description: Abatement rate per complete dollar of quarterly combined tax credit income above the quarterly abatement threshold (section MH 5(2)).
+  metadata:
+    unit: /1
+    label: FamilyBoost quarterly abatement rate
+    reference:
+      - *ita_mh5
+  values:
+    2024-04-01: 0.0
+    2024-07-01: {value: 0.0975, metadata: {reference: [*budget_2024]}}
+    2025-07-01: {value: 0.07, metadata: {reference: [*fb_amend_2025]}}
+quarterly_zero_credit_income:
+  description: Quarterly combined tax credit income at or above which the abatement equals the maximum quarterly credit and FamilyBoost is zero (section MH 5(3)).
+  metadata:
+    unit: currency-NZD
+    label: FamilyBoost quarterly zero-credit income cut-out
+    reference:
+      - *ita_mh5
+  values:
+    2024-04-01: 0
+    2024-07-01: {value: 45000, metadata: {reference: [*budget_2024]}}
+    2025-07-01: {value: 57286, metadata: {reference: [*fb_amend_2025]}}
