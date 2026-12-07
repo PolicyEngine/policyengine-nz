@@ -2,6 +2,7 @@
 
 from decimal import Decimal, ROUND_FLOOR
 
+from policyengine_core import periods
 from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.variables import QuantityType
 
@@ -66,6 +67,40 @@ class receiving_unsupported_childs_benefit(Variable):
     reference = SSA + "DLM6783194.html"
 
 
+class receiving_orphans_benefit_is_explicit(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether receiving_orphans_benefit was explicitly supplied for this person"
+
+
+class receiving_unsupported_childs_benefit_is_explicit(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = (
+        "Whether receiving_unsupported_childs_benefit was explicitly supplied "
+        "for this person"
+    )
+
+
+class orphans_unsupported_child_approved_18_year_old(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "MSD-approved 18-year-old extension for OB/UCB (continuing in education)"
+    documentation = (
+        "Whether MSD approved continuing Orphan's Benefit or Unsupported "
+        "Child's Benefit for a financially dependent 18-year-old continuing "
+        "in education (paid at the age 14+ rate). Period-specific."
+    )
+    reference = (
+        "https://map.workandincome.govt.nz/map/income-support/main-benefits/"
+        "orphans-benefit-and-unsupported-childs-benefit/"
+        "changes-and-reviews-ob-and-ucb/child-turns-18-years-old-01.html"
+    )
+
+
 class orphans_unsupported_child_non_earned_annual_income(Variable):
     value_type = float
     entity = Person
@@ -106,25 +141,78 @@ def _exact_complete_dollar_reduction(
     return out
 
 
+def _person_explicit_mask(person, name: str, period) -> np.ndarray:
+    """Return per-person mask of whether `name` was explicitly supplied at `period`."""
+    if not _has_recorded_explicit_input(person, name, period):
+        return np.zeros(person.count, dtype=bool)
+    flag_var = f"{name}_is_explicit"
+    if (
+        flag_var in person.simulation.tax_benefit_system.variables
+        and _has_recorded_explicit_input(person, flag_var, period)
+    ):
+        return np.asarray(entity_values(person, flag_var, period), dtype=bool)
+    return np.ones(person.count, dtype=bool)
+
+
+def _per_person_carried_bool(
+    person, name: str, period
+) -> tuple[np.ndarray, np.ndarray]:
+    """Read a boolean grant flag with per-person carry-over across prior periods."""
+    explicit_cur = _person_explicit_mask(person, name, period)
+    if np.all(explicit_cur):
+        return (
+            np.asarray(entity_values(person, name, period), dtype=bool),
+            explicit_cur,
+        )
+    values = np.zeros(person.count, dtype=bool)
+    known = np.zeros(person.count, dtype=bool)
+    if np.any(explicit_cur):
+        cur_vals = np.asarray(entity_values(person, name, period), dtype=bool)
+        values = np.where(explicit_cur, cur_vals, values)
+        known |= explicit_cur
+
+    holder = person.get_holder(name)
+    storage = getattr(holder, "_memory_storage", None)
+    raw_arrays = getattr(storage, "_arrays", None)
+    if isinstance(raw_arrays, dict):
+        prior_periods = []
+        for raw_key in raw_arrays:
+            key_str = (
+                raw_key.split(":", 1)[1]
+                if isinstance(raw_key, str) and ":" in raw_key
+                else raw_key
+            )
+            try:
+                cand = periods.period(key_str)
+            except (ValueError, TypeError):
+                continue
+            if cand.start < period.start:
+                prior_periods.append(cand)
+        for cand in sorted(prior_periods, key=lambda p: p.start, reverse=True):
+            if np.all(known):
+                break
+            cand_explicit = _person_explicit_mask(person, name, cand)
+            take = cand_explicit & ~known
+            if np.any(take):
+                cand_vals = np.asarray(entity_values(person, name, cand), dtype=bool)
+                values = np.where(take, cand_vals, values)
+                known |= take
+    if not np.any(known):
+        values = np.asarray(entity_values(person, name, period), dtype=bool)
+    return values, explicit_cur
+
+
 def _resolved_grant_flags(person, period) -> tuple[np.ndarray, np.ndarray]:
-    """Resolve mutually exclusive OB/UCB flags (explicit current-period beats carry-over; OB wins ties)."""
-    ob_flag = np.asarray(
-        entity_values(person, "receiving_orphans_benefit", period), dtype=bool
-    )
-    ucb_flag = np.asarray(
-        entity_values(person, "receiving_unsupported_childs_benefit", period),
-        dtype=bool,
-    )
-    ob_explicit = _has_recorded_explicit_input(
+    """Resolve mutually exclusive OB/UCB flags per person (explicit beats carry-over; OB wins ties)."""
+    ob_flag, ob_explicit = _per_person_carried_bool(
         person, "receiving_orphans_benefit", period
     )
-    ucb_explicit = _has_recorded_explicit_input(
+    ucb_flag, ucb_explicit = _per_person_carried_bool(
         person, "receiving_unsupported_childs_benefit", period
     )
     both = ob_flag & ucb_flag
-    if ucb_explicit and not ob_explicit:
-        return ob_flag & ~both, ucb_flag
-    return ob_flag, ucb_flag & ~both
+    ucb_wins = both & ucb_explicit & ~ob_explicit
+    return ob_flag & ~ucb_wins, ucb_flag & (~both | ucb_wins)
 
 
 def _ocb_annual_payment(
@@ -154,6 +242,12 @@ def _ocb_annual_payment(
     fin_indep = np.asarray(
         entity_values(person, "is_financially_independent", period), dtype=bool
     )
+    approved_18 = np.asarray(
+        _period_only_values(
+            person, "orphans_unsupported_child_approved_18_year_old", period, False
+        ),
+        dtype=bool,
+    )
     max_child_age = float(p.eligibility.child_maximum_age)
     min_cg_age = float(p.eligibility.caregiver_minimum_age)
 
@@ -174,14 +268,11 @@ def _ocb_annual_payment(
     caregiver_ok = np.where(explicit_bu, bu_has_eligible_adult, True)
 
     with np.errstate(invalid="ignore"):
-        child_ok = (
-            flag_mask
-            & np.isfinite(age)
-            & (age >= 0.0)
-            & (age < max_child_age)
-            & ~fin_indep
-            & caregiver_ok
+        age_ok = np.isfinite(age) & (
+            ((age >= 0.0) & (age < max_child_age))
+            | (approved_18 & (age >= max_child_age) & (age < max_child_age + 1.0))
         )
+        child_ok = flag_mask & age_ok & ~fin_indep & caregiver_ok
     if not np.any(child_ok):
         return np.zeros(person.count, dtype=np.float64)
 

@@ -229,3 +229,74 @@ def test_ocb_caregiver_required_in_explicit_units_and_carryover_precedence():
     assert sim_switch.calculate("unsupported_childs_benefit", 2028)[1] == pytest.approx(
         18_230.16, abs=0.02
     )
+
+
+def test_ocb_per_child_carryover_ftc_jobseeker_exclusions_and_approved_18():
+    # 1. Child A's carried-over 2027 UCB grant must survive when Child B alone
+    #    supplies a 2028 UCB grant.
+    sim_carry = _sim(
+        {
+            "people": {
+                "child_a": {
+                    "age": {"2027": 10, "2028": 11},
+                    "receiving_unsupported_childs_benefit": {"2027": True},
+                },
+                "child_b": {
+                    "age": {"2027": 14, "2028": 15},
+                    "receiving_unsupported_childs_benefit": {"2028": True},
+                },
+            }
+        }
+    )
+    assert list(
+        sim_carry.calculate("unsupported_childs_benefit", 2028)
+    ) == pytest.approx([327.16 * 52.0, 350.58 * 52.0], abs=0.02)
+
+    # 2. A child paid OB/UCB is automatically excluded from Family Tax Credit
+    #    (ITA s YA 1) and from Jobseeker Support sole-parent child rates (Sch 4 Pt 1 cl 7).
+    sim_excl = _sim(
+        {
+            "people": {
+                "cg": {
+                    "age": {"2027": 40},
+                    "receiving_jobseeker_support": {"2027": True},
+                },
+                "child_ob": {
+                    "age": {"2027": 14},
+                    "receiving_orphans_benefit": {"2027": True},
+                },
+            },
+            "benefit_units": {"b1": {"adults": ["cg"], "children": ["child_ob"]}},
+            "families": {"f1": {"parents": ["cg"], "children": ["child_ob"]}},
+            "households": {"h1": {"members": ["cg", "child_ob"]}},
+        }
+    )
+    assert sim_excl.calculate("orphans_benefit", 2027)[1] == pytest.approx(
+        18_230.16, abs=0.02
+    )
+    assert sim_excl.calculate("family_tax_credit", 2027)[0] == 0.0
+    # Caregiver gets single 25+ Jobseeker rate (not sole-parent rate).
+    assert sim_excl.calculate("jobseeker_support", 2027)[0] == pytest.approx(
+        372.55 * 52.0, abs=0.50
+    )
+
+    # 3. Approved 18-year-old continuing in education receives the 14+ rate;
+    #    unapproved 18-year-old still receives $0.
+    sim_18 = _sim(
+        {
+            "people": {
+                "approved": {
+                    "age": {"2027": 18},
+                    "receiving_orphans_benefit": {"2027": True},
+                    "orphans_unsupported_child_approved_18_year_old": {"2027": True},
+                },
+                "unapproved": {
+                    "age": {"2027": 18},
+                    "receiving_orphans_benefit": {"2027": True},
+                },
+            }
+        }
+    )
+    assert list(sim_18.calculate("orphans_benefit", 2027)) == pytest.approx(
+        [350.58 * 52.0, 0.0], abs=0.02
+    )
