@@ -152,12 +152,80 @@ def test_ocb_child_income_diminution_exact_dollars_earnings_exemption_and_caregi
     sim_inf = _sim(
         {
             "people": {
-                "c": {
+                "c_pos": {
                     "age": {"2027": 10},
                     "investment_income": {"2027": np.inf},
                     "receiving_orphans_benefit": {"2027": True},
-                }
+                },
+                "c_neg": {
+                    "age": {"2027": 15},
+                    "investment_income": {"2027": -np.inf},
+                    "receiving_orphans_benefit": {"2027": True},
+                },
             }
         }
     )
-    assert sim_inf.calculate("orphans_benefit", 2027)[0] == 0.0
+    assert list(sim_inf.calculate("orphans_benefit", 2027)) == [0.0, 0.0]
+
+
+def test_ocb_caregiver_required_in_explicit_units_and_carryover_precedence():
+    # Explicit benefit units without an 18+ adult fail s 44(a)/s 47(a) whether
+    # the minor is listed under children or adults.
+    sim_no_adult = _sim(
+        {
+            "people": {
+                "c_child_only": {
+                    "age": {"2027": 15},
+                    "receiving_orphans_benefit": {"2027": True},
+                },
+                "c_minor_adult": {
+                    "age": {"2027": 15},
+                    "receiving_unsupported_childs_benefit": {"2027": True},
+                },
+            },
+            "benefit_units": {
+                "b1": {"children": ["c_child_only"]},
+                "b2": {"adults": ["c_minor_adult"]},
+            },
+            "households": {
+                "h1": {"members": ["c_child_only"]},
+                "h2": {"members": ["c_minor_adult"]},
+            },
+        }
+    )
+    assert list(sim_no_adult.calculate("orphans_benefit", 2027)) == [0.0, 0.0]
+    assert list(sim_no_adult.calculate("unsupported_childs_benefit", 2027)) == [
+        0.0,
+        0.0,
+    ]
+
+    # Explicit 2028 UCB grant takes precedence over a carried-over 2027 OB flag,
+    # and an unflagged adult's negative non-earned income override does not fail.
+    sim_switch = _sim(
+        {
+            "people": {
+                "cg": {
+                    "age": {"2027": 40, "2028": 41},
+                    "orphans_unsupported_child_non_earned_annual_income": {
+                        "2027": -10.0,
+                        "2028": -10.0,
+                    },
+                },
+                "c": {
+                    "age": {"2027": 14, "2028": 15},
+                    "receiving_orphans_benefit": {"2027": True},
+                    "receiving_unsupported_childs_benefit": {"2028": True},
+                },
+            },
+            "benefit_units": {"b1": {"adults": ["cg"], "children": ["c"]}},
+            "households": {"h1": {"members": ["cg", "c"]}},
+        }
+    )
+    assert sim_switch.calculate("orphans_benefit", 2027)[1] == pytest.approx(
+        18_230.16, abs=0.02
+    )
+    assert sim_switch.calculate("unsupported_childs_benefit", 2027)[1] == 0.0
+    assert sim_switch.calculate("orphans_benefit", 2028)[1] == 0.0
+    assert sim_switch.calculate("unsupported_childs_benefit", 2028)[1] == pytest.approx(
+        18_230.16, abs=0.02
+    )

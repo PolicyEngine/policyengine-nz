@@ -106,6 +106,27 @@ def _exact_complete_dollar_reduction(
     return out
 
 
+def _resolved_grant_flags(person, period) -> tuple[np.ndarray, np.ndarray]:
+    """Resolve mutually exclusive OB/UCB flags (explicit current-period beats carry-over; OB wins ties)."""
+    ob_flag = np.asarray(
+        entity_values(person, "receiving_orphans_benefit", period), dtype=bool
+    )
+    ucb_flag = np.asarray(
+        entity_values(person, "receiving_unsupported_childs_benefit", period),
+        dtype=bool,
+    )
+    ob_explicit = _has_recorded_explicit_input(
+        person, "receiving_orphans_benefit", period
+    )
+    ucb_explicit = _has_recorded_explicit_input(
+        person, "receiving_unsupported_childs_benefit", period
+    )
+    both = ob_flag & ucb_flag
+    if ucb_explicit and not ob_explicit:
+        return ob_flag & ~both, ucb_flag
+    return ob_flag, ucb_flag & ~both
+
+
 def _ocb_annual_payment(
     person, period, parameters, flag_mask: np.ndarray
 ) -> np.ndarray:
@@ -119,15 +140,15 @@ def _ocb_annual_payment(
             -1.0,
         )
     )
+    if not np.any(flag_mask):
+        return np.zeros(person.count, dtype=np.float64)
     with np.errstate(invalid="ignore"):
         inc_sent = raw_inc == -1.0
-        if np.any(~inc_sent & (raw_inc < 0.0)):
+        if np.any(flag_mask & ~inc_sent & (raw_inc < 0.0)):
             raise ValueError(
                 "orphans_unsupported_child_non_earned_annual_income must be "
                 "non-negative or -1 to derive from investment_income."
             )
-    if not np.any(flag_mask):
-        return np.zeros(person.count, dtype=np.float64)
 
     age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
     fin_indep = np.asarray(
@@ -136,25 +157,21 @@ def _ocb_annual_payment(
     max_child_age = float(p.eligibility.child_maximum_age)
     min_cg_age = float(p.eligibility.caregiver_minimum_age)
 
-    # When explicit benefit_units are supplied and the child has the CHILD role,
-    # enforce section 44(a) caregiver minimum age (18+) on at least one adult in
-    # the benefit unit; in standalone child-only tests without an explicit unit,
+    # When explicit benefit_units are supplied, enforce s 44(a)/s 47(a)
+    # caregiver minimum age (18+): the unit must contain at least one adult-role
+    # member aged 18+. In standalone child-only tests without an explicit unit,
     # treat caregiver eligibility as already satisfied by the grant flag.
     explicit_bu = np.asarray(
         entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
     )
     unit = person.benefit_unit
     adult_role = person.has_role(BenefitUnit.ADULT)
-    child_role = person.has_role(BenefitUnit.CHILD)
     with np.errstate(invalid="ignore"):
         eligible_adult = adult_role & np.isfinite(age) & (age >= min_cg_age)
-    bu_has_adults = unit.sum(adult_role.astype(int), role=BenefitUnit.ADULT) > 0
     bu_has_eligible_adult = (
         unit.sum(eligible_adult.astype(int), role=BenefitUnit.ADULT) > 0
     )
-    caregiver_ok = np.where(
-        explicit_bu & child_role & bu_has_adults, bu_has_eligible_adult, True
-    )
+    caregiver_ok = np.where(explicit_bu, bu_has_eligible_adult, True)
 
     with np.errstate(invalid="ignore"):
         child_ok = (
@@ -188,7 +205,7 @@ def _ocb_annual_payment(
 
     inv = calculation_amount(entity_values(person, "investment_income", period))
     with np.errstate(invalid="ignore"):
-        derived_inc = np.where(np.isnan(inv), np.nan, np.fmax(0.0, inv))
+        derived_inc = np.where(np.isfinite(inv), np.fmax(0.0, inv), np.nan)
         child_inc = np.where(inc_sent, derived_inc, raw_inc)
 
     reduction = _exact_complete_dollar_reduction(
@@ -219,9 +236,7 @@ class orphans_benefit(Variable):
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
-        ob_flag = np.asarray(
-            entity_values(person, "receiving_orphans_benefit", period), dtype=bool
-        )
+        ob_flag, _ = _resolved_grant_flags(person, period)
         return _ocb_annual_payment(person, period, parameters, ob_flag)
 
 
@@ -242,14 +257,5 @@ class unsupported_childs_benefit(Variable):
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
-        ob_flag = np.asarray(
-            entity_values(person, "receiving_orphans_benefit", period), dtype=bool
-        )
-        ucb_flag = (
-            np.asarray(
-                entity_values(person, "receiving_unsupported_childs_benefit", period),
-                dtype=bool,
-            )
-            & ~ob_flag
-        )
+        _, ucb_flag = _resolved_grant_flags(person, period)
         return _ocb_annual_payment(person, period, parameters, ucb_flag)
