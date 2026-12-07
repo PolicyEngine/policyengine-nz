@@ -138,15 +138,7 @@ class sole_parent_support_weekly_income_test_reduction(Variable):
             min_age = float(p.eligibility.minimum_age)
             unit = person.benefit_unit
             adult = person.has_role(BenefitUnit.ADULT)
-            household = person.household.members_entity_id
-            has_linked_partner = (
-                adult
-                & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-                & (
-                    (unit.sum(household, role=BenefitUnit.ADULT) - household)
-                    == household
-                )
-            )
+            has_linked_partner = adult & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
             with np.errstate(invalid="ignore"):
                 missing_partner_income = (
                     receiving
@@ -250,11 +242,10 @@ class sole_parent_support(Variable):
         if not np.any(eligible):
             return np.zeros(person.count, dtype=np.float64)
         rate = float(p.rates.weekly)
-        reduction = np.asarray(
+        reduction = calculation_amount(
             entity_values(
                 person, "sole_parent_support_weekly_income_test_reduction", period
-            ),
-            dtype=np.float64,
+            )
         )
         with np.errstate(invalid="ignore"):
             weekly = np.where(

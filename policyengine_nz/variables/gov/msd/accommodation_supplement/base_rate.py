@@ -276,6 +276,28 @@ class accommodation_supplement_weekly_base_rate(Variable):
         # An assessed override can supply rates outside the model's coverage.
         # When a partner is explicitly marked NON_BENEFICIARY (or supplied as
         # not a beneficiary), their addend is known to be zero rather than unknown.
+        sps_min_age = float(
+            p.msd.sole_parent_support.payment_rates.eligibility.minimum_age
+        )
+        partner_sps_grant = (
+            partner_value(
+                person,
+                (
+                    person("receiving_sole_parent_support", period)
+                    & (ages >= sps_min_age)
+                ).astype(int),
+            )
+            > 0
+        )
+        partner_jobseeker_grant = (
+            partner_value(
+                person,
+                (person("receiving_jobseeker_support", period) & (ages >= 16)).astype(
+                    int
+                ),
+            )
+            > 0
+        )
         partner_on_other_benefit = (
             (partner_value(person, beneficiary.astype(int)) > 0)
             & ~partner_jobseeker_paid
@@ -295,7 +317,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
                     jobseeker_paid
                     & partner_main
                     & ~partner_jobseeker_paid
+                    & ~partner_jobseeker_grant
                     & ~partner_sps_paid
+                    & ~partner_sps_grant
                     & ~partner_explicit_non_beneficiary
                 )
                 | (

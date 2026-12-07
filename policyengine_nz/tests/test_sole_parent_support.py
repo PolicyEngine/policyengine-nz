@@ -277,7 +277,9 @@ def test_sps_excludes_ietc_with_eligible_control():
 
 def test_sps_excludes_mftc_with_eligible_control():
     # Control: sole parent working 20 hrs/wk earning $15,000 with 1 child -> positive MFTC.
-    # With SPS paid -> MFTC = $0.
+    # With SPS paid at $600/wk explicit assessable income (small positive SPS so total
+    # family income stays well below the MFTC threshold): MFTC would be ~$11,177 without
+    # the SPS receipt exclusion, and drops to $0 because of the exclusion.
     def _sit(with_sps: bool):
         p = {
             "age": {"2027": 30},
@@ -287,6 +289,7 @@ def test_sps_excludes_mftc_with_eligible_control():
         }
         if with_sps:
             p["receiving_sole_parent_support"] = {"2027": True}
+            p["sole_parent_support_weekly_assessable_income"] = {"2027": 600}
         return {
             "people": {"parent": p, "child": {"age": {"2027": 5}}},
             "families": {"f": {"parents": ["parent"], "children": ["child"]}},
@@ -462,3 +465,143 @@ def test_sps_pre_2022_taxable_and_family_scheme_income_raise():
         sim.calculate("taxable_income", 2022)
     with pytest.raises(ValueError, match="Sole Parent Support.*1 April 2022"):
         sim.calculate("family_scheme_income", 2022)
+
+
+def test_sps_exact_2025_26_cutout_preserves_iwtc_and_pre_2022_grant_blocks_iwtc():
+    # 1. Exact 2025-26 MSD cut-out ($48,568/yr = $934/wk -> $505.80 reduction == $505.80 rate):
+    #    must produce exact $0.00 SPS (no float32 residue) and preserve IWTC!
+    sim_cutout = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2026": 30},
+                    "employment_income": {"2026": 48_568},
+                    "receiving_sole_parent_support": {"2026": True},
+                    "in_work_tax_credit_earner": {"2026": True},
+                },
+                "child": {"age": {"2026": 5}},
+            },
+            "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+            "benefit_units": {"bu": {"adults": ["parent"], "children": ["child"]}},
+        }
+    )
+    assert sim_cutout.calculate("sole_parent_support", 2026)[0] == 0.0
+    assert sim_cutout.calculate("in_work_tax_credit", 2026)[0] > 0.0
+
+    # 2. Pre-2022 (bare 2022) with family_income override: grant flag still blocks IWTC.
+    sim_2022 = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2022": 30},
+                    "receiving_sole_parent_support": {"2022": True},
+                    "in_work_tax_credit_earner": {"2022": True},
+                },
+                "child": {"age": {"2022": 5}},
+            },
+            "families": {
+                "f": {
+                    "parents": ["parent"],
+                    "children": ["child"],
+                    "family_income": {"2022": 40_000},
+                }
+            },
+            "benefit_units": {"bu": {"adults": ["parent"], "children": ["child"]}},
+        }
+    )
+    assert sim_2022.calculate("in_work_tax_credit", 2022)[0] == pytest.approx(0.0)
+
+
+def test_sps_abated_grant_direct_payment_is_sole_parent_and_living_apart_links():
+    # 1. Fully abated SPS grant ($1,000/wk) + Jobseeker partner in Area 1 ($350/wk rent):
+    #    Jobseeker partner keeps clause 1(g) + FTC ($487.03 base -> $8,320/yr AS), never -1!
+    sim_abated_as = _sim(
+        {
+            "people": {
+                "js_partner": {
+                    "age": {"2027": 32},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 350},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "sps_partner": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "sole_parent_support_weekly_assessable_income": {"2027": 1_000},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "families": {
+                "f": {"parents": ["js_partner", "sps_partner"], "children": ["child"]}
+            },
+            "benefit_units": {
+                "bu": {"adults": ["js_partner", "sps_partner"], "children": ["child"]}
+            },
+        }
+    )
+    assert sim_abated_as.calculate("sole_parent_support", 2027)[1] == 0.0
+    assert sim_abated_as.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+        0
+    ] == pytest.approx(334.70 + 7_921.0 / 52.0, abs=0.01)
+    assert sim_abated_as.calculate("accommodation_supplement", 2027)[
+        0
+    ] == pytest.approx(8_320.0, abs=0.01)
+
+    # 2. Direct positive sole_parent_support input + is_sole_parent=True on SPS partner:
+    #    Jobseeker partner still takes clause 1(g) with children ($334.70/wk),
+    #    and does NOT pay half of clause 1(j) to the SPS partner!
+    sim_direct_js = _sim(
+        {
+            "people": {
+                "js_partner": {
+                    "age": {"2027": 32},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "sps_partner": {
+                    "age": {"2027": 30},
+                    "sole_parent_support": {"2027": 20_000},
+                    "has_partner": {"2027": True},
+                    "is_sole_parent": {"2027": True},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "benefit_units": {
+                "bu": {"adults": ["js_partner", "sps_partner"], "children": ["child"]}
+            },
+        }
+    )
+    js_amounts = sim_direct_js.calculate("jobseeker_support", 2027)
+    assert js_amounts[0] == pytest.approx(334.70 * 52.0, abs=0.01)
+    assert js_amounts[1] == pytest.approx(0.0)
+
+    # 3. Linked partners in one benefit unit living in separate households:
+    #    fallback derives combined income without raising missing-partner error.
+    sim_apart = _sim(
+        {
+            "people": {
+                "sps_claimant": {
+                    "age": {"2027": 30},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "apart_partner": {
+                    "age": {"2027": 32},
+                    "has_partner": {"2027": True},
+                    "employment_income": {"2027": 15_600},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["sps_claimant", "apart_partner"]}},
+            "households": {
+                "h1": {"members": ["sps_claimant"]},
+                "h2": {"members": ["apart_partner"]},
+            },
+        }
+    )
+    assert sim_apart.calculate("sole_parent_support", 2027)[0] == pytest.approx(
+        (521.52 - 62.0) * 52.0, abs=0.01
+    )
