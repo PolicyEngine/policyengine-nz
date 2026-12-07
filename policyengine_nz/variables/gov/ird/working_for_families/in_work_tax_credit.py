@@ -1,5 +1,7 @@
 """In-Work Tax Credit calculation for Working for Families."""
 
+from datetime import date
+
 from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.working_for_families.family_tax_credit import (
@@ -210,11 +212,19 @@ class in_work_tax_credit_eligible(Variable):
             family,
             caregiver & entity_values(members, "in_work_tax_credit_earner", period),
         )
+        sps_paid = entity_values(members, "sole_parent_support", period) > 0
+        sps_excluded = (
+            sps_paid
+            if period.start.date >= date(2022, 4, 1)
+            else sps_paid
+            | entity_values(members, "receiving_sole_parent_support", period)
+        )
         excluded = family_any(
             family,
             caregiver
             & (
                 entity_values(members, "receiving_jobseeker_support", period)
+                | sps_excluded
                 | entity_values(members, "in_work_tax_credit_excluded_payment", period)
             ),
         )

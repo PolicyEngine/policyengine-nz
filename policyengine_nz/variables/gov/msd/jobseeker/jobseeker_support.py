@@ -3,6 +3,9 @@
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    has_explicit_input,
+)
 from policyengine_nz.working_for_families import entity_values
 
 # The youngest age in section 25(4). No formula tests entitlement, but a grant to
@@ -421,17 +424,51 @@ class jobseeker_support(Variable):
         own_child = np.asarray(
             entity_values(person, "jobseeker_has_dependent_child", period), dtype=bool
         )
-        has_child = (
-            sole_parent | own_child | (with_partner & (partner_sum(own_child) > 0))
-        )
-
-        # A partner's own grant is a fact about the award, whatever the amount.
+        # A linked partner who holds Sole Parent Support (via grant or direct
+        # payment) may also have is_sole_parent=True; recognize the partner
+        # link in a two-adult partnered benefit unit so the Jobseeker partner
+        # takes clause 1(g) and includes the partner's dependent children.
         msd = parameters(period).gov.msd
         super_age = msd.superannuation.payment_rates.eligibility.age_threshold
+        sps_min_age = msd.sole_parent_support.payment_rates.eligibility.minimum_age
         receiving_super = np.asarray(
             entity_values(person, "receiving_nz_super", period), dtype=bool
         ) & (age >= super_age)
-        linked_benefit = with_partner & (partner_sum(receiving) > 0)
+        direct_sps = (
+            np.asarray(
+                entity_values(person, "sole_parent_support", period),
+                dtype=np.float64,
+            )
+            > 0.0
+            if has_explicit_input(person, "sole_parent_support", period)
+            else np.zeros(person.count, dtype=bool)
+        )
+        receiving_sps = (
+            np.asarray(
+                entity_values(person, "receiving_sole_parent_support", period),
+                dtype=bool,
+            )
+            & (age >= sps_min_age)
+        ) | direct_sps
+        with_sps_partner = (
+            adult
+            & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
+            & has_partner
+            & (partner_sum(has_partner) > 0)
+            & (partner_sum(receiving_sps) > 0)
+            & (partner_sum(household) == household)
+        )
+        has_child = (
+            sole_parent
+            | own_child
+            | ((with_partner | with_sps_partner) & (partner_sum(own_child) > 0))
+            | (with_sps_partner & (partner_sum(sole_parent) > 0))
+        )
+
+        # A partner's own grant is a fact about the award, whatever the amount.
+        linked_benefit = (
+            with_partner & (partner_sum(receiving) > 0)
+        ) | with_sps_partner
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a
         # main benefit together with NZ Superannuation or a veteran's pension.

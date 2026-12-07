@@ -20,6 +20,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     regulation_community_spouse,
     schedule_4_has_children,
 )
+from policyengine_nz.working_for_families import entity_values
 
 
 class AccommodationSupplementBeneficiaryStatus(Enum):
@@ -75,6 +76,7 @@ class accommodation_supplement_is_beneficiary(Variable):
         options = status.possible_values
         automatic = (
             (person("jobseeker_support", period) > 0)
+            | (entity_values(person, "sole_parent_support", period) > 0)
             | (person("nz_superannuation", period) > 0)
             | person("receiving_veterans_pension", period)
         )
@@ -154,6 +156,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
             status == status.possible_values.NON_BENEFICIARY
         ) | direct_non_beneficiary
         jobseeker_paid = (person("jobseeker_support", period) > 0) & beneficiary
+        sps_paid = (
+            entity_values(person, "sole_parent_support", period) > 0
+        ) & beneficiary
         super_paid = (person("nz_superannuation", period) > 0) & beneficiary
         partnered = person("accommodation_supplement_is_partnered", period)
         partnered_for_rate = partnered & ~regulation_community_spouse(
@@ -189,7 +194,12 @@ class accommodation_supplement_weekly_base_rate(Variable):
         single_super = where(
             living_alone, super_rates.single_living_alone, super_rates.single_sharing
         )
-        single_rate = where(super_paid, single_super, single_jobseeker)
+        sps_weekly = float(p.msd.sole_parent_support.payment_rates.rates.weekly)
+        single_rate = where(
+            super_paid,
+            single_super,
+            where(sps_paid, sps_weekly, single_jobseeker),
+        )
 
         # Clauses 1(g) and (h) are individual rates, while 1(j) covers both
         # shares of one award. Regulation 17(2)(h) assumes Jobseeker rates.
@@ -200,14 +210,19 @@ class accommodation_supplement_weekly_base_rate(Variable):
             jobseeker, has_children
         )
         partner_jobseeker_paid = partner_value(person, jobseeker_paid.astype(int)) > 0
+        partner_sps_paid = partner_value(person, sps_paid.astype(int)) > 0
         partner_super_paid = partner_value(person, super_paid.astype(int)) > 0
         partnered_jobseeker = where(
             partner_main,
-            clause_g * (1 + partner_jobseeker_paid),
+            clause_g * (1 + partner_jobseeker_paid) + sps_weekly * partner_sps_paid,
             where(
                 partner_super,
                 clause_h + super_rates.couple_each * partner_super_paid,
-                clause_j,
+                where(
+                    partner_sps_paid,
+                    clause_g + sps_weekly,
+                    clause_j,
+                ),
             ),
         )
         # Schedule 4 Part 1 clause 6 changes the applicant's Jobseeker
@@ -217,17 +232,36 @@ class accommodation_supplement_weekly_base_rate(Variable):
             sole_parent & has_children,
             sole_parent_rate
             + clause_g * partner_jobseeker_paid
+            + sps_weekly * partner_sps_paid
             + super_rates.couple_each * partner_super_paid,
             partnered_jobseeker,
+        )
+        partner_jobseeker_paid_rate = partner_value(
+            person,
+            where(
+                jobseeker_paid,
+                where(sole_parent & has_children, sole_parent_rate, clause_g),
+                0.0,
+            ),
+        )
+        partnered_sps = (
+            sps_weekly * (1 + partner_sps_paid)
+            + partner_jobseeker_paid_rate
+            + super_rates.couple_each * partner_super_paid
         )
         partnered_super = (
             super_rates.couple_each * (1 + partner_super_paid)
             + clause_h * partner_jobseeker_paid
+            + sps_weekly * partner_sps_paid
         )
         couple_rate = where(
             super_paid,
             partnered_super,
-            where(jobseeker_paid, partnered_jobseeker, clause_j),
+            where(
+                sps_paid,
+                partnered_sps,
+                where(jobseeker_paid, partnered_jobseeker, clause_j),
+            ),
         )
         base_rate = where(partnered_for_rate, couple_rate, single_rate)
 
@@ -253,15 +287,29 @@ class accommodation_supplement_weekly_base_rate(Variable):
         # An assessed override can supply rates outside the model's coverage.
         # When a partner is explicitly marked NON_BENEFICIARY (or supplied as
         # not a beneficiary), their addend is known to be zero rather than unknown.
+        sps_min_age = float(
+            p.msd.sole_parent_support.payment_rates.eligibility.minimum_age
+        )
+        partner_sps_grant = (
+            partner_value(
+                person,
+                (
+                    entity_values(person, "receiving_sole_parent_support", period)
+                    & (ages >= sps_min_age)
+                ).astype(int),
+            )
+            > 0
+        )
         partner_on_other_benefit = (
             (partner_value(person, beneficiary.astype(int)) > 0)
             & ~partner_jobseeker_paid
+            & ~partner_sps_paid
             & ~partner_super_paid
         )
         partner_explicit_non_beneficiary = (
             partner_value(person, explicit_non_beneficiary.astype(int)) > 0
         )
-        unknown_benefit = beneficiary & ~(jobseeker_paid | super_paid)
+        unknown_benefit = beneficiary & ~(jobseeker_paid | sps_paid | super_paid)
         unknown_partner_rate = (
             partnered_for_rate
             & beneficiary
@@ -271,6 +319,8 @@ class accommodation_supplement_weekly_base_rate(Variable):
                     jobseeker_paid
                     & partner_main
                     & ~partner_jobseeker_paid
+                    & ~partner_sps_paid
+                    & ~partner_sps_grant
                     & ~partner_explicit_non_beneficiary
                 )
                 | (

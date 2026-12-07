@@ -98,8 +98,10 @@ def _benefit_exclusion(person, period):
     nil-rate Jobseeker grant paying $0 does not exclude), plus the
     ``receiving_veterans_pension`` flag.
     """
-    paid = (_flat_float64(person, "jobseeker_support", period) > 0) | (
-        _flat_float64(person, "nz_superannuation", period) > 0
+    paid = (
+        (_flat_float64(person, "jobseeker_support", period) > 0)
+        | (_flat_float64(person, "sole_parent_support", period) > 0)
+        | (_flat_float64(person, "nz_superannuation", period) > 0)
     )
     veterans = _flat_bool(person, "receiving_veterans_pension", period)
     return paid | veterans
