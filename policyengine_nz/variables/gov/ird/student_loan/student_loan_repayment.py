@@ -4,6 +4,8 @@ Statutory basis: Student Loan Scheme Act 2011, sections 4, 37, 72-78, 191,
 and Schedule 3.
 """
 
+from policyengine_core import periods
+from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
@@ -14,64 +16,181 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 from policyengine_nz.working_for_families import entity_values
 
 SLSA = "https://www.legislation.govt.nz/act/public/2011/62/en/latest/"
+SLSA_PDF = "https://www.legislation.govt.nz/act/public/2011/62/en/2025-03-29.pdf"
+ITA_RD5 = (
+    "https://www.legislation.govt.nz/act/public/2007/97/en/latest/parts/DLM1519723/"
+)
+
+
+def _has_recorded_explicit_input(person, name: str, period) -> bool:
+    """Check explicit input while recording a store_history dependency for branches."""
+    store_history = getattr(person.simulation, "_store_history", None)
+    if store_history is not None:
+        store_history.record_store(name, period, next_sequence_number())
+    return has_explicit_input(person, name, period)
 
 
 def _period_only_values(person, name: str, period, default):
     """Read an input only if explicitly supplied for `period` (no cross-year carry)."""
-    if not has_explicit_input(person, name, period):
+    if not _has_recorded_explicit_input(person, name, period):
         return np.full(person.count, default)
     return entity_values(person, name, period)
 
 
-def _validated_balance_cap(person, period):
-    """Return `(balance_cap, is_sentinel)` validated unconditionally across records."""
-    raw = calculation_amount(
-        _period_only_values(person, "student_loan_balance", period, -1.0)
-    )
+def _situation_person_entry_for_period(
+    p_data: dict, name: str, period, allow_carry: bool
+):
+    """Look up `(found, raw_value)` for `name` at `period` inside a situation dict."""
+    var_data = p_data.get(name)
+    if not isinstance(var_data, dict):
+        return False, None
+    best_period = None
+    best_value = None
+    for p_str, val in var_data.items():
+        try:
+            p = periods.period(p_str)
+        except Exception:
+            continue
+        if p == period:
+            return True, val
+        if allow_carry and p.start <= period.start:
+            if best_period is None or p.start > best_period.start:
+                best_period = p
+                best_value = val
+    if best_period is not None:
+        return True, best_value
+    return False, None
+
+
+def _exact_float64_variable(person, name: str, period) -> np.ndarray:
+    """Read `name` in float64, recovering full precision from situation_input when unchanged."""
+    stored = entity_values(person, name, period)
+    recovered = calculation_amount(stored)
+    situation = getattr(person.simulation, "situation_input", None)
+    if not isinstance(situation, dict) or not isinstance(situation.get("people"), dict):
+        return recovered
+    people = list(situation["people"].values())
+    n_base = len(people)
+    if n_base == 0 or person.count % n_base != 0:
+        return recovered
+    n_slices = person.count // n_base
+    out = recovered.copy()
+    for base_idx, p_data in enumerate(people):
+        found, raw_val = _situation_person_entry_for_period(
+            p_data, name, period, allow_carry=True
+        )
+        if not found or raw_val is None:
+            continue
+        try:
+            f64_val = float(raw_val)
+        except (TypeError, ValueError):
+            continue
+        for s in range(n_slices):
+            idx = s * n_base + base_idx
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                if np.isnan(f64_val) and np.isnan(stored[idx]):
+                    out[idx] = np.nan
+                elif np.asarray(f64_val, dtype=stored.dtype) == stored[idx]:
+                    out[idx] = f64_val
+    return out
+
+
+def _validated_nonneg_sentinel(person, name: str, period, msg: str):
+    """Return `(value, is_sentinel)` for a period-specific non-negative sentinel input."""
+    if not _has_recorded_explicit_input(person, name, period):
+        return np.full(person.count, -1.0, dtype=np.float64), np.ones(
+            person.count, dtype=bool
+        )
+    raw = _exact_float64_variable(person, name, period)
     with np.errstate(invalid="ignore"):
         is_sentinel = raw == -1.0
         if np.any(~is_sentinel & (raw < 0.0)):
-            raise ValueError(
-                "student_loan_balance must be non-negative or -1 for no balance cap."
-            )
+            raise ValueError(msg)
     return raw, is_sentinel
+
+
+def _validated_year_end_balance_cap(person, period):
+    """Return `(year_end_balance, is_sentinel)` validated across all records."""
+    return _validated_nonneg_sentinel(
+        person,
+        "student_loan_balance",
+        period,
+        "student_loan_balance must be non-negative or -1 for no year-end balance cap.",
+    )
+
+
+def _validated_opening_balance_cap(person, period):
+    """Return `(opening_balance, is_sentinel)` validated across all records."""
+    return _validated_nonneg_sentinel(
+        person,
+        "student_loan_opening_balance",
+        period,
+        "student_loan_opening_balance must be non-negative or -1 for no opening balance cap.",
+    )
 
 
 def _validated_adjusted_net_income(person, period):
     """Return non-wage adjusted net income under s 73 and Schedule 3.
 
-    Sentinel -1 sums non-negative self-employment and investment income without
-    offsetting positive income against a separate business loss (Schedule 3).
+    Sentinel -1 sums non-negative self-employment and investment income plus
+    any separate-activity losses (self_employment_activity_losses and
+    investment_activity_losses) added back under Schedule 3 clause 4 without
+    offsetting positive income against a separate business/investment loss.
     Callers with additional Schedule 3 adjustments (such as trust, company, or
     PIE adjustments) should supply student_loan_adjusted_net_income explicitly.
     """
-    raw = calculation_amount(
-        _period_only_values(person, "student_loan_adjusted_net_income", period, -1.0)
+    raw, is_sentinel = _validated_nonneg_sentinel(
+        person,
+        "student_loan_adjusted_net_income",
+        period,
+        "student_loan_adjusted_net_income must be non-negative or -1 to "
+        "derive from non-wage income.",
     )
-    with np.errstate(invalid="ignore"):
-        is_sentinel = raw == -1.0
-        if np.any(~is_sentinel & (raw < 0.0)):
-            raise ValueError(
-                "student_loan_adjusted_net_income must be non-negative or -1 to "
-                "derive from non-wage income."
-            )
     if np.all(~is_sentinel):
         derived = np.zeros(person.count, dtype=np.float64)
     else:
-        se = calculation_amount(entity_values(person, "self_employment_income", period))
-        inv = calculation_amount(entity_values(person, "investment_income", period))
+        se = _exact_float64_variable(person, "self_employment_income", period)
+        inv = _exact_float64_variable(person, "investment_income", period)
+        se_loss = _exact_float64_variable(
+            person, "self_employment_activity_losses", period
+        )
+        inv_loss = _exact_float64_variable(person, "investment_activity_losses", period)
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
             se_pos = np.where(np.isnan(se), np.nan, np.fmax(0.0, se))
             inv_pos = np.where(np.isnan(inv), np.nan, np.fmax(0.0, inv))
-            derived = se_pos + inv_pos
+            se_loss_pos = np.where(np.isnan(se_loss), np.nan, np.fmax(0.0, se_loss))
+            inv_loss_pos = np.where(np.isnan(inv_loss), np.nan, np.fmax(0.0, inv_loss))
+            derived = se_pos + se_loss_pos + inv_pos + inv_loss_pos
     return np.where(is_sentinel, derived, raw)
 
 
-def _validated_salary_or_wages(person, period):
-    """Return salary or wages liable for student loan payroll deductions (s 37)."""
-    emp = calculation_amount(entity_values(person, "employment_income", period))
+def _validated_payroll_wages(person, period):
+    """Return employment wages liable for student loan payroll deductions (s 37)."""
+    emp = _exact_float64_variable(person, "employment_income", period)
     with np.errstate(invalid="ignore"):
         return np.where(np.isnan(emp), np.nan, np.fmax(0.0, emp))
+
+
+def _validated_s4_salary_or_wages(person, period):
+    """Return SLSA s 4 / ITA RD 5 salary or wages (employment + modelled taxable benefits)."""
+    emp = _validated_payroll_wages(person, period)
+    nzs = _exact_float64_variable(person, "nz_superannuation", period)
+    js_net = _exact_float64_variable(person, "jobseeker_support", period)
+    js_tax = _exact_float64_variable(person, "jobseeker_support_tax", period)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        nzs_pos = np.where(np.isnan(nzs), np.nan, np.fmax(0.0, nzs))
+        js_gross = np.where(
+            np.isnan(js_net) | np.isnan(js_tax),
+            np.nan,
+            np.fmax(0.0, js_net + js_tax),
+        )
+        return emp + nzs_pos + js_gross
+
+
+def _to_whole_cents(values: np.ndarray) -> np.ndarray:
+    """Convert finite currency amounts to exact whole-cent float64 counts."""
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        return np.where(np.isfinite(values), np.round(values * 100.0), np.nan)
 
 
 class has_student_loan(Variable):
@@ -82,8 +201,10 @@ class has_student_loan(Variable):
     documentation = (
         "Whether the person is a New Zealand-based student loan borrower "
         "subject to income-contingent repayments under the Student Loan "
-        "Scheme Act 2011. Match input period keys to the queried tax year "
-        "(for example, use bare 2025 or year:2024-04 consistently)."
+        "Scheme Act 2011. Period-specific in repayment formulas (does not "
+        "auto-carry across tax years, ensuring borrower status is independent "
+        "of other simulated people). Match input period keys to the queried "
+        "tax year (for example, bare 2025 or year:2024-04)."
     )
     reference = SLSA
 
@@ -92,13 +213,15 @@ class student_loan_is_new_borrower(Variable):
     value_type = bool
     entity = Person
     definition_period = YEAR
-    label = "New student loan borrower exempt from end-of-year obligation (s 72(b))"
+    label = "New student loan borrower exempt from end-of-year obligation (s 72)"
     documentation = (
-        "Whether the borrower is a new borrower excluded from end-of-year "
-        "repayment obligations under section 72(b) of the Student Loan Scheme "
-        "Act 2011. Period-specific."
+        "Whether the borrower is a 'new borrower' under section 4 (a borrower "
+        "who first became a borrower during 1 January to 31 March of the tax "
+        "year) and therefore excluded from end-of-year repayment obligations "
+        "by the opening words of section 72 of the Student Loan Scheme Act "
+        "2011. Period-specific."
     )
-    reference = SLSA
+    reference = (f"{SLSA_PDF}#page=18", SLSA)
 
 
 class student_loan_balance(Variable):
@@ -107,18 +230,41 @@ class student_loan_balance(Variable):
     definition_period = YEAR
     default_value = -1.0
     quantity_type = QuantityType.STOCK
-    label = "Remaining student loan balance cap (s 191)"
+    label = "Year-end remaining student loan balance cap (s 191(2), (3A))"
     documentation = (
         "Remaining consolidated student loan balance measured at tax-year end "
-        "(or early filing) net of amounts already required under section "
-        "191(2) and (3A) of the Student Loan Scheme Act 2011. Sentinel -1 "
-        "(or +inf) applies no balance cap; supply a non-negative balance to "
-        "cap total annual repayments. Period-specific (sparse inputs do not "
-        "carry across years or depend on other simulated records)."
+        "(or early filing) net of amounts already required during the year "
+        "such as payroll deductions, under section 191(2) and (3A) of the "
+        "Student Loan Scheme Act 2011. Caps the end-of-year repayment "
+        "obligation only; supply student_loan_opening_balance to cap total "
+        "annual repayments including payroll deductions. Sentinel -1 (or "
+        "+inf) applies no year-end cap. Repayment formulas treat this input as "
+        "period-specific (note direct reads of this raw variable still reflect "
+        "Core auto-carry). In dataset runs without situation_input, Core's "
+        "float32 storage loses cent precision above $131,072."
     )
-    reference = (
-        "https://www.legislation.govt.nz/act/public/2011/62/en/2025-03-29.pdf#page=109"
+    reference = f"{SLSA_PDF}#page=109"
+    unit = NZD
+
+
+class student_loan_opening_balance(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    default_value = -1.0
+    quantity_type = QuantityType.STOCK
+    label = "Opening student loan balance cap for total annual repayments (s 191)"
+    documentation = (
+        "Consolidated student loan balance available at the start of the tax "
+        "year to satisfy total annual repayments (payroll deductions first, "
+        "with any remaining balance capping the end-of-year repayment "
+        "obligation) under section 191 of the Student Loan Scheme Act 2011. "
+        "Sentinel -1 (or +inf) applies no opening balance cap. Repayment "
+        "formulas treat this input as period-specific. In dataset runs "
+        "without situation_input, Core's float32 storage loses cent precision "
+        "above $131,072."
     )
+    reference = f"{SLSA_PDF}#page=109"
     unit = NZD
 
 
@@ -133,11 +279,15 @@ class student_loan_adjusted_net_income(Variable):
         "Borrower's annual adjusted net income excluding salary or wages "
         "under section 73 and Schedule 3 of the Student Loan Scheme Act 2011. "
         "Sentinel -1 sums non-negative self_employment_income and "
-        "investment_income without offsetting positive income against a "
-        "separate business loss. Supply a non-negative override when other "
-        "Schedule 3 adjustments apply. Period-specific."
+        "investment_income plus separate-activity losses "
+        "(self_employment_activity_losses and investment_activity_losses) "
+        "under Schedule 3 clause 4 without offsetting positive income against "
+        "a separate business or investment loss. Supply a non-negative "
+        "override when other Schedule 3 adjustments apply. Repayment formulas "
+        "treat this input as period-specific (direct reads of this raw "
+        "variable still reflect Core auto-carry)."
     )
-    reference = SLSA
+    reference = f"{SLSA_PDF}#page=135"
     unit = NZD
 
 
@@ -147,82 +297,134 @@ class student_loan_payroll_deduction(Variable):
     definition_period = YEAR
     label = "Annualised student loan payroll deductions (s 37)"
     documentation = (
-        "Annualised PAYE student loan deductions on salary or wages earned "
-        "evenly across the tax year under section 37 of the Student Loan "
-        "Scheme Act 2011: 12% of employment_income exceeding the annual "
-        "repayment threshold. Modelled from 1 April 2022; earlier periods "
-        "return 0."
+        "Annualised PAYE student loan deductions on salary or wages under "
+        "section 37 of the Student Loan Scheme Act 2011, assuming single "
+        "primary employment, uniform earnings across the tax year, and no "
+        "special deduction rate: 12% of employment_income exceeding the "
+        "annual repayment threshold (actual PAYE withholding truncates each "
+        "pay period's excess to whole dollars under s 37). Capped at "
+        "student_loan_opening_balance when supplied. Modelled from 1 April "
+        "2022; earlier periods return 0."
     )
     reference = SLSA + "sections/DLM3180105/"
     unit = NZD
 
     def formula_2022_04_01(person, period, parameters):
+        opening_bal, opening_sent = _validated_opening_balance_cap(person, period)
         borrower = np.asarray(
-            entity_values(person, "has_student_loan", period), dtype=bool
+            _period_only_values(person, "has_student_loan", period, False), dtype=bool
         )
-        wages = _validated_salary_or_wages(person, period)
+        wages = _validated_payroll_wages(person, period)
         if not np.any(borrower):
             return np.zeros(person.count, dtype=np.float64)
         p = parameters(period).gov.ird.student_loan.repayments
         rate = float(p.repayment_rate)
         threshold = float(p.annual_repayment_threshold)
-        with np.errstate(invalid="ignore"):
-            deduction = np.fmax(0.0, wages - threshold) * rate
-            valid = borrower & np.isfinite(deduction)
-            return np.where(valid, deduction, 0.0)
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            raw_deduction = np.where(
+                np.isposinf(wages),
+                np.inf,
+                np.fmax(0.0, wages - threshold) * rate,
+            )
+            has_finite_open = ~opening_sent & np.isfinite(opening_bal)
+            capped = np.where(
+                has_finite_open, np.minimum(raw_deduction, opening_bal), raw_deduction
+            )
+            valid = borrower & np.isfinite(capped)
+            return np.where(valid, np.fmax(0.0, capped), 0.0)
 
 
 class student_loan_end_of_year_repayment_obligation(Variable):
     value_type = float
     entity = Person
     definition_period = YEAR
-    label = "End-of-year student loan repayment obligation (ss 72-78)"
+    label = "End-of-year student loan repayment obligation (ss 72-78, 191)"
     documentation = (
         "End-of-year repayment obligation for a New Zealand-based borrower "
-        "under sections 72-78 of the Student Loan Scheme Act 2011. Applies "
-        "only when the borrower is not a new borrower (s 72(b)), adjusted net "
-        "income is at least $500 (s 72(a)(i)), and combined salary/wages plus "
-        "adjusted net income exceeds the annual repayment threshold by at "
-        "least $500 (s 72(a)(ii)). Uses s 77 (b * (wages + ani - threshold)) "
-        "when wages are below the threshold and s 78 (b * ani) when wages "
-        "meet or exceed the threshold. Modelled from 1 April 2022."
+        "under sections 72-78 and 191 of the Student Loan Scheme Act 2011. "
+        "Applies only when the borrower is not a new borrower (opening words "
+        "of s 72; defined in s 4), adjusted net income is at least $500 "
+        "(s 72(a)), and combined s 4 / ITA RD 5 salary or wages (employment "
+        "income plus modelled taxable benefits) plus adjusted net income "
+        "exceeds the annual repayment threshold by at least $500 (s 72(a)). "
+        "Uses s 77 (b * (s4_wages + ani - threshold)) when s 4 wages are "
+        "below the threshold and s 78 (b * ani) when s 4 wages meet or exceed "
+        "the threshold. Capped at student_loan_balance (s 191(2), (3A) year-"
+        "end remaining balance) and at any remaining "
+        "student_loan_opening_balance after payroll deductions. Modelled from "
+        "1 April 2022."
     )
-    reference = SLSA
+    reference = (SLSA, ITA_RD5, f"{SLSA_PDF}#page=109")
     unit = NZD
 
     def formula_2022_04_01(person, period, parameters):
+        year_end_bal, ye_sent = _validated_year_end_balance_cap(person, period)
+        opening_bal, open_sent = _validated_opening_balance_cap(person, period)
         borrower = np.asarray(
-            entity_values(person, "has_student_loan", period), dtype=bool
+            _period_only_values(person, "has_student_loan", period, False), dtype=bool
         )
         new_borrower = np.asarray(
             _period_only_values(person, "student_loan_is_new_borrower", period, False),
             dtype=bool,
         )
         ani = _validated_adjusted_net_income(person, period)
-        wages = _validated_salary_or_wages(person, period)
+        s4_wages = _validated_s4_salary_or_wages(person, period)
         if not np.any(borrower):
             return np.zeros(person.count, dtype=np.float64)
         p = parameters(period).gov.ird.student_loan.repayments
         rate = float(p.repayment_rate)
         threshold = float(p.annual_repayment_threshold)
         min_eoy = float(p.end_of_year_minimum_adjusted_net_income)
+
+        # Evaluate s 72(a) thresholds in whole cents so float addition drift
+        # never rejects an exact $500 boundary.
+        ani_cents = _to_whole_cents(ani)
+        wages_cents = _to_whole_cents(s4_wages)
+        min_eoy_cents = round(min_eoy * 100.0)
+        threshold_cents = round(threshold * 100.0)
+
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            combined = wages + ani
-            liable_s72 = (
+            finite_liable = (
                 borrower
                 & ~new_borrower
-                & np.isfinite(wages)
+                & np.isfinite(s4_wages)
                 & np.isfinite(ani)
-                & (ani >= min_eoy)
-                & (combined >= threshold + min_eoy)
+                & (ani_cents >= min_eoy_cents)
+                & ((wages_cents + ani_cents) >= (threshold_cents + min_eoy_cents))
             )
-            # Section 77 when wages < threshold; section 78 when wages >= threshold.
-            eoy_amount = np.where(
-                wages < threshold,
-                np.fmax(0.0, combined - threshold) * rate,
-                ani * rate,
+            # Eligible non-new borrower with +inf ANI (and non-NaN wages):
+            posinf_eoy_liable = (
+                borrower & ~new_borrower & np.isposinf(ani) & ~np.isnan(s4_wages)
             )
-            return np.where(liable_s72 & np.isfinite(eoy_amount), eoy_amount, 0.0)
+            # Section 77 when s 4 salary/wages < threshold; section 78 when >= threshold.
+            eoy_raw = np.where(
+                posinf_eoy_liable,
+                np.inf,
+                np.where(
+                    finite_liable,
+                    np.where(
+                        wages_cents < threshold_cents,
+                        np.fmax(0.0, (s4_wages + ani) - threshold) * rate,
+                        ani * rate,
+                    ),
+                    0.0,
+                ),
+            )
+            # Apply s 191(2)/(3A) year-end remaining balance cap AND any remaining
+            # opening balance cap after payroll deductions.
+            cap = np.full(person.count, np.inf, dtype=np.float64)
+            has_ye_cap = ~ye_sent & np.isfinite(year_end_bal)
+            cap = np.where(has_ye_cap, np.minimum(cap, year_end_bal), cap)
+            has_open_cap = ~open_sent & np.isfinite(opening_bal)
+            if np.any(has_open_cap):
+                payroll = calculation_amount(
+                    entity_values(person, "student_loan_payroll_deduction", period)
+                )
+                rem_open = np.fmax(0.0, opening_bal - payroll)
+                cap = np.where(has_open_cap, np.minimum(cap, rem_open), cap)
+            capped = np.minimum(eoy_raw, cap)
+            valid = (finite_liable | posinf_eoy_liable) & np.isfinite(capped)
+            return np.where(valid, np.fmax(0.0, capped), 0.0)
 
 
 class student_loan_repayment(Variable):
@@ -231,26 +433,21 @@ class student_loan_repayment(Variable):
     definition_period = YEAR
     label = "Total annual student loan repayment"
     documentation = (
-        "Total annual New Zealand-based student loan repayment combining "
-        "annualised payroll deductions (s 37) and any end-of-year repayment "
-        "obligation (ss 72-78), capped at student_loan_balance when a finite "
-        "non-negative section 191 remaining balance is supplied. Non-finite "
-        "income yields 0 unless capped by a finite balance (when +inf). "
-        "Modelled from 1 April 2022; earlier periods return 0."
+        "Total annual New Zealand-based student loan repayment equal to "
+        "annualised payroll deductions (s 37, capped by "
+        "student_loan_opening_balance) plus the end-of-year repayment "
+        "obligation (ss 72-78, capped by student_loan_balance under "
+        "s 191(2)/(3A) and any remaining opening balance). Modelled from "
+        "1 April 2022; earlier periods return 0."
     )
-    reference = SLSA
+    reference = (SLSA, f"{SLSA_PDF}#page=109")
     unit = NZD
 
     def formula_2022_04_01(person, period, parameters):
         # Validate explicit inputs unconditionally across all records.
-        balance, balance_sentinel = _validated_balance_cap(person, period)
-        ani = _validated_adjusted_net_income(person, period)
-        wages = _validated_salary_or_wages(person, period)
-        borrower = np.asarray(
-            entity_values(person, "has_student_loan", period), dtype=bool
-        )
-        if not np.any(borrower):
-            return np.zeros(person.count, dtype=np.float64)
+        _validated_year_end_balance_cap(person, period)
+        _validated_opening_balance_cap(person, period)
+        _validated_adjusted_net_income(person, period)
         payroll = calculation_amount(
             entity_values(person, "student_loan_payroll_deduction", period)
         )
@@ -261,15 +458,7 @@ class student_loan_repayment(Variable):
         )
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
             total = payroll + eoy
-            # Handle +inf income with a finite balance cap cleanly.
-            posinf_income = (np.isposinf(wages) | np.isposinf(ani)) & ~(
-                np.isnan(wages) | np.isnan(ani)
-            )
-            has_finite_cap = ~balance_sentinel & np.isfinite(balance)
-            uncapped = np.where(posinf_income, np.inf, total)
-            capped = np.where(has_finite_cap, np.minimum(uncapped, balance), uncapped)
-            valid = borrower & np.isfinite(capped)
-            return np.where(valid, np.fmax(0.0, capped), 0.0)
+            return np.where(np.isfinite(total), np.fmax(0.0, total), 0.0)
 
 
 class student_loan_weekly_repayment_threshold(Variable):

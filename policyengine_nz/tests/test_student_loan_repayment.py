@@ -133,7 +133,8 @@ def test_student_loan_s72_s77_s78_branches_500_thresholds_and_sch3_losses():
 
 
 def test_student_loan_sparse_inputs_period_isolation_cent_consistency_and_validation():
-    # 1. Sparse inputs are strictly period-specific and independent of other simulated people!
+    # 1. Sparse inputs (including opening balance & borrower status) are strictly
+    #    period-specific and independent of other simulated people!
     sim_alone = _sim(
         {
             "people": {
@@ -141,7 +142,7 @@ def test_student_loan_sparse_inputs_period_isolation_cent_consistency_and_valida
                     "age": {"2026": 26, "2027": 27},
                     "employment_income": {"2026": 50_000, "2027": 50_000},
                     "has_student_loan": {"2026": True, "2027": True},
-                    "student_loan_balance": {"2026": 1_500},
+                    "student_loan_opening_balance": {"2026": 1_500},
                 }
             }
         }
@@ -153,13 +154,13 @@ def test_student_loan_sparse_inputs_period_isolation_cent_consistency_and_valida
                     "age": {"2026": 26, "2027": 27},
                     "employment_income": {"2026": 50_000, "2027": 50_000},
                     "has_student_loan": {"2026": True, "2027": True},
-                    "student_loan_balance": {"2026": 1_500},
+                    "student_loan_opening_balance": {"2026": 1_500},
                 },
                 "p2": {
                     "age": {"2026": 26, "2027": 27},
                     "employment_income": {"2026": 50_000, "2027": 50_000},
                     "has_student_loan": {"2026": True, "2027": True},
-                    "student_loan_balance": {"2027": 500},
+                    "student_loan_opening_balance": {"2027": 500},
                 },
             }
         }
@@ -230,3 +231,149 @@ def test_student_loan_sparse_inputs_period_isolation_cent_consistency_and_valida
     inf_res = sim_inf.calculate("student_loan_repayment", 2027)
     assert inf_res[0] == pytest.approx(2_000.0, abs=0.01)
     assert inf_res[1] == pytest.approx(0.0)
+
+
+def test_student_loan_sol_r2_s191_borrower_isolation_activity_losses_cents_benefits_and_new_borrower_inf():
+    # 1. Section 191 year-end remaining balance ($1,000) caps EOY only:
+    #    $50k wages -> payroll $3,104.64; $10k ANI -> EOY $1,200 capped at $1,000; total = $4,104.64!
+    sim_s191 = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 28},
+                    "employment_income": {"2027": 50_000},
+                    "student_loan_adjusted_net_income": {"2027": 10_000},
+                    "student_loan_balance": {"2027": 1_000},
+                    "has_student_loan": {"2027": True},
+                }
+            }
+        }
+    )
+    assert sim_s191.calculate("student_loan_payroll_deduction", 2027)[
+        0
+    ] == pytest.approx(3_104.64, abs=0.01)
+    assert sim_s191.calculate("student_loan_end_of_year_repayment_obligation", 2027)[
+        0
+    ] == pytest.approx(1_000.0, abs=0.01)
+    assert sim_s191.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
+        4_104.64, abs=0.01
+    )
+
+    # 2. Sparse has_student_loan is period-specific & population-independent:
+    #    2026 True does NOT carry to 2027 either alone or with another borrower.
+    sim_b_alone = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2026": 26, "2027": 27},
+                    "employment_income": {"2026": 50_000, "2027": 50_000},
+                    "has_student_loan": {"2026": True},
+                }
+            }
+        }
+    )
+    sim_b_pair = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2026": 26, "2027": 27},
+                    "employment_income": {"2026": 50_000, "2027": 50_000},
+                    "has_student_loan": {"2026": True},
+                },
+                "p2": {
+                    "age": {"2026": 26, "2027": 27},
+                    "employment_income": {"2026": 50_000, "2027": 50_000},
+                    "has_student_loan": {"2027": True},
+                },
+            }
+        }
+    )
+    assert sim_b_alone.calculate("student_loan_repayment", 2026)[0] == pytest.approx(
+        3_104.64, abs=0.01
+    )
+    assert sim_b_alone.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
+        0.0
+    )
+    assert sim_b_pair.calculate("student_loan_repayment", 2027)[0] == pytest.approx(0.0)
+    assert sim_b_pair.calculate("student_loan_repayment", 2027)[1] == pytest.approx(
+        3_104.64, abs=0.01
+    )
+
+    # 3. Schedule 3 cl 4 adds back self_employment_activity_losses ($1k + $9k = $10k -> $1,200 EOY).
+    sim_act_loss = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 30},
+                    "employment_income": {"2027": 50_000},
+                    "self_employment_income": {"2027": 1_000},
+                    "self_employment_activity_losses": {"2027": 9_000},
+                    "has_student_loan": {"2027": True},
+                }
+            }
+        }
+    )
+    assert sim_act_loss.calculate(
+        "student_loan_end_of_year_repayment_obligation", 2027
+    )[0] == pytest.approx(1_200.0, abs=0.01)
+
+    # 4. Exact cent $500 boundary: $816.05 + $12,594.98 + $11,216.97 = $24,628.00 -> $60.00 EOY!
+    sim_cent_500 = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 28},
+                    "employment_income": {"2027": 816.05},
+                    "self_employment_income": {"2027": 12_594.98},
+                    "investment_income": {"2027": 11_216.97},
+                    "has_student_loan": {"2027": True},
+                }
+            }
+        }
+    )
+    assert sim_cent_500.calculate(
+        "student_loan_end_of_year_repayment_obligation", 2027
+    )[0] == pytest.approx(60.0, abs=0.01)
+
+    # 5. SLSA s 4 / ITA RD 5(6) taxable benefits count toward unused threshold:
+    #    $20,000 gross Jobseeker Support + $5,000 investment -> ($25,000 - $24,128)*0.12 = $104.64!
+    sim_ben = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 30},
+                    "jobseeker_support": {"2027": 17_000},
+                    "jobseeker_support_tax": {"2027": 3_000},
+                    "investment_income": {"2027": 5_000},
+                    "has_student_loan": {"2027": True},
+                }
+            }
+        }
+    )
+    assert sim_ben.calculate("student_loan_payroll_deduction", 2027)[
+        0
+    ] == pytest.approx(0.0)
+    assert sim_ben.calculate("student_loan_end_of_year_repayment_obligation", 2027)[
+        0
+    ] == pytest.approx(104.64, abs=0.01)
+
+    # 6. Qualifying new borrower with +inf ANI and $2,000 balance still owes $0!
+    sim_new_inf = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 20},
+                    "student_loan_adjusted_net_income": {"2027": np.inf},
+                    "student_loan_balance": {"2027": 2_000},
+                    "has_student_loan": {"2027": True},
+                    "student_loan_is_new_borrower": {"2027": True},
+                }
+            }
+        }
+    )
+    assert sim_new_inf.calculate("student_loan_end_of_year_repayment_obligation", 2027)[
+        0
+    ] == pytest.approx(0.0)
+    assert sim_new_inf.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
+        0.0
+    )
