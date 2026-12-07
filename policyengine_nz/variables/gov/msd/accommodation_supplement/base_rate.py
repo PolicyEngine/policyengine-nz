@@ -20,6 +20,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     regulation_community_spouse,
     schedule_4_has_children,
 )
+from policyengine_nz.working_for_families import entity_values
 
 
 class AccommodationSupplementBeneficiaryStatus(Enum):
@@ -75,7 +76,7 @@ class accommodation_supplement_is_beneficiary(Variable):
         options = status.possible_values
         automatic = (
             (person("jobseeker_support", period) > 0)
-            | (person("sole_parent_support", period) > 0)
+            | (entity_values(person, "sole_parent_support", period) > 0)
             | (person("nz_superannuation", period) > 0)
             | person("receiving_veterans_pension", period)
         )
@@ -155,7 +156,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
             status == status.possible_values.NON_BENEFICIARY
         ) | direct_non_beneficiary
         jobseeker_paid = (person("jobseeker_support", period) > 0) & beneficiary
-        sps_paid = (person("sole_parent_support", period) > 0) & beneficiary
+        sps_paid = (
+            entity_values(person, "sole_parent_support", period) > 0
+        ) & beneficiary
         super_paid = (person("nz_superannuation", period) > 0) & beneficiary
         partnered = person("accommodation_supplement_is_partnered", period)
         partnered_for_rate = partnered & ~regulation_community_spouse(
@@ -291,7 +294,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
             partner_value(
                 person,
                 (
-                    person("receiving_sole_parent_support", period)
+                    entity_values(person, "receiving_sole_parent_support", period)
                     & (ages >= sps_min_age)
                 ).astype(int),
             )

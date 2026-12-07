@@ -200,7 +200,8 @@ def partner_jobseeker_awards(person, period, parameters):
         else np.zeros(person.count, dtype=bool)
     )
     sps = (
-        person("receiving_sole_parent_support", period) & (age >= sps_min_age)
+        entity_values(person, "receiving_sole_parent_support", period)
+        & (age >= sps_min_age)
     ) | direct_sps
     super_or_pension = (
         person("receiving_nz_super", period) & (age >= super_age)

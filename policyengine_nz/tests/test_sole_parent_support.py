@@ -854,3 +854,58 @@ def test_sps_jobseeker_isolation_sole_parent_child_evidence_as_equivalence_and_2
     assert list(
         sim_cl6_sps.calculate("accommodation_supplement", 2027)[:2]
     ) == pytest.approx([1_872.0, 1_872.0], abs=0.01)
+
+    # 9. Column-shaped direct SPS input [[0], [20000]] in 2027 does NOT crash AS.
+    sim_col_2027 = _sim(
+        {
+            "people": {
+                "applicant": {
+                    "age": {"2027": 35},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 350},
+                    "accommodation_supplement_assessed_weekly_base_rate": {"2027": 500},
+                    "accommodation_supplement_beneficiary_status": {
+                        "2027": "BENEFICIARY"
+                    },
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "other": {"age": {"2027": 30}},
+            },
+            "benefit_units": {
+                "bu1": {"adults": ["applicant"]},
+                "bu2": {"adults": ["other"]},
+            },
+        }
+    )
+    sim_col_2027.set_input("sole_parent_support", 2027, [[0.0], [20_000.0]])
+    assert sim_col_2027.calculate("accommodation_supplement", 2027)[0] == pytest.approx(
+        8_216.0, abs=0.01
+    )
+
+    # 10. Omitted benefit_units with unrelated partnered SPS recipient in another
+    #     household must NOT link across households ($316.97/wk childless rate).
+    sim_omitted_hh = _sim(
+        {
+            "people": {
+                "js_a": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "jobseeker_partner_has_main_benefit": {"2027": True},
+                },
+                "sps_b": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "is_sole_parent": {"2027": True},
+                    "receiving_sole_parent_support": {"2027": True},
+                },
+            },
+            "households": {
+                "h1": {"members": ["js_a"]},
+                "h2": {"members": ["sps_b"]},
+            },
+        }
+    )
+    assert sim_omitted_hh.calculate("jobseeker_support", 2027)[0] == pytest.approx(
+        316.97 * 52.0, abs=0.01
+    )

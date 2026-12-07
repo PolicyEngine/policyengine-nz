@@ -456,6 +456,7 @@ class jobseeker_support(Variable):
             & has_partner
             & (partner_sum(has_partner) > 0)
             & (partner_sum(receiving_sps) > 0)
+            & (partner_sum(household) == household)
         )
         has_child = (
             sole_parent
