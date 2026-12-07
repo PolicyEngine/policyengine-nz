@@ -414,3 +414,125 @@ def test_familyboost_omitted_bu_child_claimant_selection_overrides_and_quarterly
     assert sim_res.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
         6_240.0, abs=0.01
     )
+
+
+def test_familyboost_sol_r2_quarterly_precedence_conflicts_null_set_input_cents_and_reforms():
+    from policyengine_core.reforms import Reform
+
+    # 1. Partner A $30k uniform annual fallback + Partner B $50k Q4 override ->
+    #    Q1-Q3 at $30k ($1,560*3 = $4,680) + Q4 at $50k ($510) = $5,190 (no conflict!).
+    sim_q_prec = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                    "familyboost_quarterly_tax_credit_income": {"2027": 30_000},
+                },
+                "p2": {
+                    "age": {"2027": 34},
+                    "has_partner": {"2027": True},
+                    "familyboost_tax_credit_income_q4": {"2027": 50_000},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["p1", "p2"]}},
+        }
+    )
+    assert sim_q_prec.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        5_190.0, abs=0.01
+    )
+
+    # 2. Conflicting couple overrides raise ValueError even when fees are zero.
+    sim_conflict_zero = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "familyboost_quarterly_tax_credit_income": {"2027": 30_000},
+                },
+                "p2": {
+                    "age": {"2027": 34},
+                    "has_partner": {"2027": True},
+                    "familyboost_quarterly_tax_credit_income": {"2027": 40_000},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["p1", "p2"]}},
+        }
+    )
+    with pytest.raises(ValueError, match="conflicting"):
+        sim_conflict_zero.calculate("familyboost_tax_credit", 2027)
+
+    # 3. taxable_income: None on person A with $200k employment is NOT treated as $0 override
+    #    ($200k -> $50k/qtr -> $510*4 = $2,040), and later sim.set_input updates take effect.
+    sim_null = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200_000},
+                    "taxable_income": {"2027": None},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "p2": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": 50_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+            },
+            "benefit_units": {"bu1": {"adults": ["p1"]}, "bu2": {"adults": ["p2"]}},
+        }
+    )
+    c_null = sim_null.calculate("familyboost_tax_credit", 2027)
+    assert c_null[0] == pytest.approx(2_040.0, abs=0.01)
+    assert c_null[1] == pytest.approx(6_240.0, abs=0.01)
+
+    branch = sim_null.get_branch("update_ti")
+    branch.set_input("taxable_income", 2027, [100_000.0, 200_000.0])
+    c_upd = branch.calculate("familyboost_tax_credit", 2027)
+    assert c_upd[0] == pytest.approx(6_240.0, abs=0.01)
+    assert c_upd[1] == pytest.approx(2_040.0, abs=0.01)
+
+    # 4. Exact cent sum across 3 components: $66,024.68 + $67,417.67 + $6,561.65 = $140,004 -> $6,239.72!
+    sim_3comp = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 66_024.68},
+                    "self_employment_income": {"2027": 67_417.67},
+                    "investment_income": {"2027": 6_561.65},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        }
+    )
+    assert sim_3comp.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_239.72, abs=1e-4
+    )
+
+    # 5. Reform rounding $140,003.99 to $140,004.00 (same float32 bit pattern!) is detected -> $6,239.72!
+    class _RoundUpTaxable(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                def formula(person, period, parameters):
+                    return np.ceil(person("employment_income", period))
+
+            self.update_variable(taxable_income)
+
+    sim_ref = Simulation(
+        tax_benefit_system=_RoundUpTaxable(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "p": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 140_003.99},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        },
+    )
+    assert sim_ref.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_239.72, abs=1e-4
+    )

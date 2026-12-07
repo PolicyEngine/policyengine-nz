@@ -3,8 +3,8 @@ metadata:
   label: FamilyBoost tax credit parameters
   reference:
     - &budget_2024
-      title: Taxation (Budget Measures) Act 2024, section 60 (inserting Income Tax Act 2007 Subpart MH from 1 July 2024)
-      href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/sections/LMS964764/
+      title: Taxation (Budget Measures) Act 2024, section 14 (inserting Income Tax Act 2007 Subpart MH from 1 July 2024)
+      href: https://www.legislation.govt.nz/act/public/2024/0019/latest/LMS964702.html
     - &remedial_2025
       title: Taxation (Annual Rates for 2024-25, Emergency Response, and Remedial Measures) Act 2025, sections 111-112 (retrospective MH 3 and MH 4 amendments)
       href: https://www.legislation.govt.nz/act/public/2025/0009/latest/LMS978264.html
