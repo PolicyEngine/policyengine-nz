@@ -9,7 +9,8 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - **Tax**: income tax on earnings, investment income, NZ Superannuation and Jobseeker Support, and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start
 - **Benefits**: annualised Jobseeker Support net of tax, from a supplied grant and supplied weekly assessable income, including a linked partner's share of a couple rate; annualised gross NZ Superannuation for a supplied recipient; the annualised Accommodation Supplement before income abatement and rounding; and a separate Accommodation Supplement cash assets test
-- **Parameters that no formula uses yet**: the GST rate, the KiwiSaver contribution rates and the government contribution's settings
+- **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
+- **Parameters that no formula uses yet**: the GST rate
 
 ## Quick Start
 
@@ -77,7 +78,7 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 - **Accommodation Supplement**: the annualised amount for the area before income abatement and rounding, and a separate cash assets test
 
 ### Retirement Savings
-- **KiwiSaver**: the model stores the standard default employee and employer contribution rates (3.5% from 1 April 2026 and 4% from 1 April 2028), separate employee election rates of 4%, 6%, 8% and 10%, the reduced employee and employer rates, and the government contribution's maximum, match rate and income threshold as parameters, and calculates no contributions.
+- **KiwiSaver**: calculates annual employee payroll deductions (`kiwisaver_employee_contribution`), compulsory employer contributions (`kiwisaver_employer_contribution`), and government contributions / member tax credit (`kiwisaver_government_contribution`), including the Budget 2025 phase-in (3.5% from 1 April 2026, 4% from 1 April 2028, subpart 3B 3% temporary rate reduction, 25% match up to $260.72, and the $180,000 taxable-income cap from 1 July 2025).
 
 ## Data Sources
 
