@@ -1,0 +1,82 @@
+- name: Single Jobseeker Support recipient receives $450 Winter Energy Payment
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      adult:
+        age: 30
+        receiving_jobseeker_support: true
+  output:
+    entitled_to_winter_energy_payment: true
+    winter_energy_payment_payable: true
+    winter_energy_payment: 450
+    winter_energy_payment_weekly_instalment: 20.46
+    winter_energy_payment_fortnightly_instalment: 40.91
+
+- name: Single NZ Super recipient with dependent child receives $700 Winter Energy Payment
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 66
+        receiving_nz_super: true
+      child:
+        age: 14
+    benefit_units:
+      bu:
+        adults: [parent]
+        children: [child]
+  output:
+    winter_energy_payment: [700, 0]
+    winter_energy_payment_weekly_instalment: [31.82, 0]
+    winter_energy_payment_fortnightly_instalment: [63.64, 0]
+
+- name: Partnered NZ Super couple receives one $700 Winter Energy Payment
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      partner_a:
+        age: 70
+        receiving_nz_super: true
+        has_partner: true
+      partner_b:
+        age: 68
+        receiving_nz_super: true
+        has_partner: true
+    benefit_units:
+      bu:
+        adults: [partner_a, partner_b]
+    households:
+      hh:
+        members: [partner_a, partner_b]
+  output:
+    winter_energy_payment: [700, 0]
+
+- name: Non-beneficiary receives $0 Winter Energy Payment
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      worker:
+        age: 35
+        employment_income: 60000
+  output:
+    entitled_to_winter_energy_payment: false
+    winter_energy_payment: 0
+
+- name: Temporary 2020 COVID doubling pays $900 single and $1400 couple
+  period: 2021
+  absolute_error_margin: 0.01
+  input:
+    people:
+      single_super:
+        age: 67
+        receiving_nz_super: true
+      partnered_vp:
+        age: 67
+        receiving_veterans_pension: true
+        has_partner: true
+  output:
+    winter_energy_payment: [900, 1400]

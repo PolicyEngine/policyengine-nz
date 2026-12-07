@@ -1,0 +1,97 @@
+description: Winter Energy Payment rates, period length, absence limit, and residential-care age thresholds (Social Security Act 2018, sections 70-75, 220, and Schedule 4 Part 8).
+metadata:
+  label: Winter Energy Payment parameters
+  reference:
+    - &ssa_2018_sch4_pt8
+      title: Social Security Act 2018, Schedule 4 Part 8
+      href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118454/
+    - &covid_2020_s35
+      title: COVID-19 Response (Taxation and Social Assistance Urgent Measures) Act 2020, section 35
+      href: https://www.legislation.govt.nz/act/public/2020/0008/latest/LMS328408.html
+    - &covid_2020_s36
+      title: COVID-19 Response (Taxation and Social Assistance Urgent Measures) Act 2020, section 36
+      href: https://www.legislation.govt.nz/act/public/2020/0008/latest/LMS328409.html
+rates:
+  single_no_dependent_children:
+    description: Total payment per winter period for a single person with no dependent children (Schedule 4 Part 8 clause 1(a)). Temporarily doubled for the 2020 winter period (1 May 2020 to 30 April 2021).
+    metadata:
+      unit: currency-NZD
+      label: Single without dependent children winter rate
+      reference:
+        - *ssa_2018_sch4_pt8
+    values:
+      2018-11-26: {value: 450, metadata: {reference: [*ssa_2018_sch4_pt8]}}
+      2020-05-01: {value: 900, metadata: {reference: [*covid_2020_s35]}}
+      2021-05-01: {value: 450, metadata: {reference: [*covid_2020_s36]}}
+  couple_or_with_dependent_children:
+    description: Total payment per winter period for a single person with one or more dependent children, or a couple (paid to the entitled partner) (Schedule 4 Part 8 clause 1(b) and (c)). Temporarily doubled for the 2020 winter period (1 May 2020 to 30 April 2021).
+    metadata:
+      unit: currency-NZD
+      label: Couple or with dependent children winter rate
+      reference:
+        - *ssa_2018_sch4_pt8
+    values:
+      2018-11-26: {value: 700, metadata: {reference: [*ssa_2018_sch4_pt8]}}
+      2020-05-01: {value: 1400, metadata: {reference: [*covid_2020_s35]}}
+      2021-05-01: {value: 700, metadata: {reference: [*covid_2020_s36]}}
+winter_period_weeks:
+  description: Number of weekly instalments in a standard winter period (1 May to 1 October; sections 71 and 74(1)(a)).
+  metadata:
+    unit: weeks
+    label: Winter period weeks
+    reference:
+      - title: Social Security Act 2018, sections 71 and 74(1)(a)
+        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783232.html
+  values:
+    2018-11-26: 22
+winter_period_fortnights:
+  description: Number of fortnightly instalments in a standard winter period (section 74(1)(b)).
+  metadata:
+    unit: fortnights
+    label: Winter period fortnights
+    reference:
+      - title: Social Security Act 2018, section 74(1)(b)
+        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783236.html
+  values:
+    2018-11-26: 11
+absence_payable_days_limit:
+  description: Maximum days absent from New Zealand during a winter period for which Winter Energy Payment remains payable (section 220(2)).
+  metadata:
+    unit: days
+    label: Maximum payable absence days
+    reference:
+      - title: Social Security Act 2018, section 220(2)
+        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783556.html
+  values:
+    2018-11-26: 28
+residential_care:
+  older_age_threshold:
+    description: Minimum age for residential care subsidy disqualification under section 72(2)(c).
+    metadata:
+      unit: year
+      label: Residential care older age threshold
+      reference:
+        - title: Social Security Act 2018, section 72(2)(c)
+          href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783233.html
+    values:
+      2018-11-26: 65
+  middle_age_minimum:
+    description: Minimum age for single 50-64 residential care subsidy disqualification under section 72(2)(ca).
+    metadata:
+      unit: year
+      label: Residential care 50-64 minimum age
+      reference:
+        - title: Social Security Act 2018, section 72(2)(ca)
+          href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783233.html
+    values:
+      2018-11-26: 50
+  middle_age_maximum:
+    description: Maximum age for single 50-64 residential care subsidy disqualification under section 72(2)(ca).
+    metadata:
+      unit: year
+      label: Residential care 50-64 maximum age
+      reference:
+        - title: Social Security Act 2018, section 72(2)(ca)
+          href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783233.html
+    values:
+      2018-11-26: 64
