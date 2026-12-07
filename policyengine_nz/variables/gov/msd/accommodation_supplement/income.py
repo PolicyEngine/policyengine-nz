@@ -203,10 +203,15 @@ def partner_jobseeker_awards(person, period, parameters):
         entity_values(person, "receiving_sole_parent_support", period)
         & (age >= sps_min_age)
     ) | direct_sps
+    from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+        slp_eligible_grant_mask,
+    )
+
+    slp = slp_eligible_grant_mask(person, period, parameters)
     super_or_pension = (
         person("receiving_nz_super", period) & (age >= super_age)
     ) | person("receiving_veterans_pension", period)
-    linked_main = partner_value(person, (jobseeker | sps).astype(int)) > 0
+    linked_main = partner_value(person, (jobseeker | sps | slp).astype(int)) > 0
     linked_super = partner_value(person, super_or_pension.astype(int)) > 0
     partner_main = linked_main | (
         person("jobseeker_partner_has_main_benefit", period) & ~linked_super

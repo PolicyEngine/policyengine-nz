@@ -465,9 +465,14 @@ class jobseeker_support(Variable):
             | (with_sps_partner & (partner_sum(sole_parent) > 0))
         )
 
+        from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+            slp_eligible_grant_mask,
+        )
+
+        receiving_slp = slp_eligible_grant_mask(person, period, parameters)
         # A partner's own grant is a fact about the award, whatever the amount.
         linked_benefit = (
-            with_partner & (partner_sum(receiving) > 0)
+            with_partner & (partner_sum((receiving | receiving_slp).astype(int)) > 0)
         ) | with_sps_partner
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a

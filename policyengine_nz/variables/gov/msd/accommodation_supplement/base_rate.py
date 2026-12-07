@@ -1,5 +1,7 @@
 """Regulation 17 base rates for Accommodation Supplement."""
 
+from datetime import date
+
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import (
@@ -10,6 +12,7 @@ from policyengine_nz.model_api import (
     Enum,
     Person,
     Variable,
+    np,
     where,
 )
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
@@ -77,6 +80,7 @@ class accommodation_supplement_is_beneficiary(Variable):
         automatic = (
             (person("jobseeker_support", period) > 0)
             | (entity_values(person, "sole_parent_support", period) > 0)
+            | (entity_values(person, "supported_living_payment", period) > 0)
             | (person("nz_superannuation", period) > 0)
             | person("receiving_veterans_pension", period)
         )
@@ -159,6 +163,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
         sps_paid = (
             entity_values(person, "sole_parent_support", period) > 0
         ) & beneficiary
+        slp_paid = (
+            entity_values(person, "supported_living_payment", period) > 0
+        ) & beneficiary
         super_paid = (person("nz_superannuation", period) > 0) & beneficiary
         partnered = person("accommodation_supplement_is_partnered", period)
         partnered_for_rate = partnered & ~regulation_community_spouse(
@@ -195,10 +202,25 @@ class accommodation_supplement_weekly_base_rate(Variable):
             living_alone, super_rates.single_living_alone, super_rates.single_sharing
         )
         sps_weekly = float(p.msd.sole_parent_support.payment_rates.rates.weekly)
+        if period.start.date >= date(2026, 4, 1) and (
+            np.any(slp_paid) or np.any(partner_value(person, slp_paid.astype(int)) > 0)
+        ):
+            from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+                slp_regulation_17_weekly_rate,
+            )
+
+            slp_weekly = slp_regulation_17_weekly_rate(person, period, parameters)
+        else:
+            slp_weekly = np.zeros(person.count, dtype=np.float64)
+        slp_modeled_rate = slp_paid & (slp_weekly > 0)
         single_rate = where(
             super_paid,
             single_super,
-            where(sps_paid, sps_weekly, single_jobseeker),
+            where(
+                slp_modeled_rate,
+                slp_weekly,
+                where(sps_paid, sps_weekly, single_jobseeker),
+            ),
         )
 
         # Clauses 1(g) and (h) are individual rates, while 1(j) covers both
@@ -211,10 +233,16 @@ class accommodation_supplement_weekly_base_rate(Variable):
         )
         partner_jobseeker_paid = partner_value(person, jobseeker_paid.astype(int)) > 0
         partner_sps_paid = partner_value(person, sps_paid.astype(int)) > 0
+        partner_slp_paid = partner_value(person, slp_modeled_rate.astype(int)) > 0
+        partner_slp_rate = partner_value(
+            person, where(slp_modeled_rate, slp_weekly, 0.0)
+        )
         partner_super_paid = partner_value(person, super_paid.astype(int)) > 0
         partnered_jobseeker = where(
             partner_main,
-            clause_g * (1 + partner_jobseeker_paid) + sps_weekly * partner_sps_paid,
+            clause_g * (1 + partner_jobseeker_paid)
+            + sps_weekly * partner_sps_paid
+            + partner_slp_rate,
             where(
                 partner_super,
                 clause_h + super_rates.couple_each * partner_super_paid,
@@ -233,6 +261,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
             sole_parent_rate
             + clause_g * partner_jobseeker_paid
             + sps_weekly * partner_sps_paid
+            + partner_slp_rate
             + super_rates.couple_each * partner_super_paid,
             partnered_jobseeker,
         )
@@ -247,20 +276,33 @@ class accommodation_supplement_weekly_base_rate(Variable):
         partnered_sps = (
             sps_weekly * (1 + partner_sps_paid)
             + partner_jobseeker_paid_rate
+            + partner_slp_rate
+            + super_rates.couple_each * partner_super_paid
+        )
+        partnered_slp = (
+            slp_weekly
+            + partner_slp_rate
+            + partner_jobseeker_paid_rate
+            + sps_weekly * partner_sps_paid
             + super_rates.couple_each * partner_super_paid
         )
         partnered_super = (
             super_rates.couple_each * (1 + partner_super_paid)
             + clause_h * partner_jobseeker_paid
             + sps_weekly * partner_sps_paid
+            + partner_slp_rate
         )
         couple_rate = where(
             super_paid,
             partnered_super,
             where(
-                sps_paid,
-                partnered_sps,
-                where(jobseeker_paid, partnered_jobseeker, clause_j),
+                slp_modeled_rate,
+                partnered_slp,
+                where(
+                    sps_paid,
+                    partnered_sps,
+                    where(jobseeker_paid, partnered_jobseeker, clause_j),
+                ),
             ),
         )
         base_rate = where(partnered_for_rate, couple_rate, single_rate)
@@ -304,12 +346,15 @@ class accommodation_supplement_weekly_base_rate(Variable):
             (partner_value(person, beneficiary.astype(int)) > 0)
             & ~partner_jobseeker_paid
             & ~partner_sps_paid
+            & ~partner_slp_paid
             & ~partner_super_paid
         )
         partner_explicit_non_beneficiary = (
             partner_value(person, explicit_non_beneficiary.astype(int)) > 0
         )
-        unknown_benefit = beneficiary & ~(jobseeker_paid | sps_paid | super_paid)
+        unknown_benefit = beneficiary & ~(
+            jobseeker_paid | sps_paid | slp_modeled_rate | super_paid
+        )
         unknown_partner_rate = (
             partnered_for_rate
             & beneficiary
@@ -320,6 +365,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
                     & partner_main
                     & ~partner_jobseeker_paid
                     & ~partner_sps_paid
+                    & ~partner_slp_paid
                     & ~partner_sps_grant
                     & ~partner_explicit_non_beneficiary
                 )

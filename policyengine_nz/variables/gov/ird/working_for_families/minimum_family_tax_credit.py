@@ -149,8 +149,10 @@ def _family_has_barred_payment(family, period):
     veterans_bar = _flat_bool(members, "wff_veterans_payment", period)
     js_bar = _flat_float64(members, "jobseeker_support", period) > 0
     sps_bar = _flat_float64(members, "sole_parent_support", period) > 0
+    slp_bar = _flat_float64(members, "supported_living_payment", period) > 0
     return family_any(
-        family, is_caregiver & (explicit_bar | veterans_bar | js_bar | sps_bar)
+        family,
+        is_caregiver & (explicit_bar | veterans_bar | js_bar | sps_bar | slp_bar),
     )
 
 

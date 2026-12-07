@@ -38,6 +38,8 @@ _DERIVED_INCOME_COMPONENTS = (
     "jobseeker_support_tax",
     "sole_parent_support",
     "sole_parent_support_tax",
+    "supported_living_payment",
+    "supported_living_payment_tax",
 )
 
 
