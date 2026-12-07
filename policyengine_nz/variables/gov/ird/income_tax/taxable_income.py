@@ -49,17 +49,21 @@ def _other_income(person, period):
 
 
 def benefit_recipients(person, period):
-    """Who receives NZ Superannuation or Jobseeker Support, by flag.
+    """Who receives NZ Superannuation, Jobseeker Support, or Sole Parent Support, by flag.
 
-    A person counts when receiving_nz_super or receiving_jobseeker_support
-    marks them as a recipient. The function reads only the flags, so neither
-    benefit's formula runs. Both formulas raise for a period that starts
-    before their rates do on 1 April 2022.
+    A person counts when receiving_nz_super, receiving_jobseeker_support, or
+    receiving_sole_parent_support marks them as a recipient. The function reads
+    only the flags, so none of the benefit formulas run. Those formulas raise
+    for a period that starts before their rates do on 1 April 2022.
     """
-    return np.asarray(
-        entity_values(person, "receiving_nz_super", period), dtype=bool
-    ) | np.asarray(
-        entity_values(person, "receiving_jobseeker_support", period), dtype=bool
+    return (
+        np.asarray(entity_values(person, "receiving_nz_super", period), dtype=bool)
+        | np.asarray(
+            entity_values(person, "receiving_jobseeker_support", period), dtype=bool
+        )
+        | np.asarray(
+            entity_values(person, "receiving_sole_parent_support", period), dtype=bool
+        )
     )
 
 
@@ -111,6 +115,8 @@ class taxable_income(Variable):
                 "nz_superannuation",
                 "jobseeker_support",
                 "jobseeker_support_tax",
+                "sole_parent_support",
+                "sole_parent_support_tax",
             ),
             period,
         )

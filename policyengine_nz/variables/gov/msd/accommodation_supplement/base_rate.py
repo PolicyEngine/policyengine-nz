@@ -75,6 +75,7 @@ class accommodation_supplement_is_beneficiary(Variable):
         options = status.possible_values
         automatic = (
             (person("jobseeker_support", period) > 0)
+            | (person("sole_parent_support", period) > 0)
             | (person("nz_superannuation", period) > 0)
             | person("receiving_veterans_pension", period)
         )
@@ -154,6 +155,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
             status == status.possible_values.NON_BENEFICIARY
         ) | direct_non_beneficiary
         jobseeker_paid = (person("jobseeker_support", period) > 0) & beneficiary
+        sps_paid = (person("sole_parent_support", period) > 0) & beneficiary
         super_paid = (person("nz_superannuation", period) > 0) & beneficiary
         partnered = person("accommodation_supplement_is_partnered", period)
         partnered_for_rate = partnered & ~regulation_community_spouse(
@@ -189,7 +191,12 @@ class accommodation_supplement_weekly_base_rate(Variable):
         single_super = where(
             living_alone, super_rates.single_living_alone, super_rates.single_sharing
         )
-        single_rate = where(super_paid, single_super, single_jobseeker)
+        sps_weekly = float(p.msd.sole_parent_support.payment_rates.rates.weekly)
+        single_rate = where(
+            super_paid,
+            single_super,
+            where(sps_paid, sps_weekly, single_jobseeker),
+        )
 
         # Clauses 1(g) and (h) are individual rates, while 1(j) covers both
         # shares of one award. Regulation 17(2)(h) assumes Jobseeker rates.
@@ -261,7 +268,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
         partner_explicit_non_beneficiary = (
             partner_value(person, explicit_non_beneficiary.astype(int)) > 0
         )
-        unknown_benefit = beneficiary & ~(jobseeker_paid | super_paid)
+        unknown_benefit = beneficiary & ~(jobseeker_paid | sps_paid | super_paid)
         unknown_partner_rate = (
             partnered_for_rate
             & beneficiary

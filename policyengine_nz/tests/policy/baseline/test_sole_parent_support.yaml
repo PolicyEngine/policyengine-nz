@@ -1,0 +1,36 @@
+- name: Full-rate Sole Parent Support in TY2026-27
+  period: 2027
+  absolute_error_margin: 0.05
+  input:
+    people:
+      parent:
+        age: 30
+        receiving_sole_parent_support: true
+  output:
+    sole_parent_support: 27119.04
+
+- name: Sole Parent Support with $300/wk income and $20/wk childcare disregard
+  period: 2027
+  absolute_error_margin: 0.05
+  input:
+    people:
+      parent:
+        age: 29
+        receiving_sole_parent_support: true
+        sole_parent_support_weekly_assessable_income: 300
+        sole_parent_support_childcare_earnings_weekly: 25
+  output:
+    sole_parent_support_weekly_income_disregard: 20
+    sole_parent_support_weekly_income_test_reduction: 48
+    sole_parent_support: 24623.04
+
+- name: Under-20 parent receives $0 Sole Parent Support
+  period: 2027
+  absolute_error_margin: 0.01
+  input:
+    people:
+      parent:
+        age: 19
+        receiving_sole_parent_support: true
+  output:
+    sole_parent_support: 0

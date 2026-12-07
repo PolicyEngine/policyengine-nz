@@ -215,6 +215,7 @@ class in_work_tax_credit_eligible(Variable):
             caregiver
             & (
                 entity_values(members, "receiving_jobseeker_support", period)
+                | entity_values(members, "receiving_sole_parent_support", period)
                 | entity_values(members, "in_work_tax_credit_excluded_payment", period)
             ),
         )

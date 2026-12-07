@@ -1,0 +1,82 @@
+description: Sole Parent Support weekly rate, eligibility minimum age, childcare earnings disregard, and Income Test 1 schedule (Social Security Act 2018, ss 29-33, Schedule 2, and Schedule 4 Part 2). The model assumes MSD pays the income tax on the payments to Inland Revenue on top of them, as section 350(2) allows.
+metadata:
+  label: Sole Parent Support payment rates and rules
+  reference:
+    - &ssa_sch4_pt2
+      title: Social Security Act 2018, Schedule 4 Part 2
+      href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118467/
+    - &order_2022
+      title: Social Security (Rates of Benefits and Allowances) Order 2022, clause 8(1) and Schedule 2 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2022/28/en/latest/sections/LMS645845/
+    - &order_2023
+      title: Social Security (Rates of Benefits and Allowances) Order 2023, clause 8(1) and Schedule 2 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/38/en/latest/sections/LMS821586/
+    - &order_2024
+      title: Social Security (Rates of Benefits and Allowances) Order 2024, clause 5 and Schedule 1 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2024/11/en/latest/sections/LMS937569/
+    - &order_2025
+      title: Social Security (Rates of Benefits and Allowances) Order 2025, clause 5 and Schedule 1 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2025/9/en/latest/sections/LMS1025771/
+    - &order_2026
+      title: Social Security (Rates of Benefits and Allowances) Order 2026, clause 5 and Schedule 1 Part 1
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/36/en/latest/sections/LMS1574007/
+    - &li_2021_16
+      title: Social Security (Definitions of Income Test 1, Income Test 2, Income Test 3, and Income Test 4) Order 2021, clause 3
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2021/16/en/latest/
+rates:
+  weekly:
+    description: Weekly net rate for Sole Parent Support before Income Test 1 (Schedule 4 Part 2 clause 1).
+    metadata:
+      unit: currency-NZD
+      label: Sole Parent Support weekly rate
+      reference:
+        - *ssa_sch4_pt2
+    values:
+      2022-04-01: {value: 440.96, metadata: {reference: [*order_2022]}}
+      2023-04-01: {value: 472.79, metadata: {reference: [*order_2023]}}
+      2024-04-01: {value: 494.80, metadata: {reference: [*order_2024]}}
+      2025-04-01: {value: 505.80, metadata: {reference: [*order_2025]}}
+      2026-04-01: {value: 521.52, metadata: {reference: [*order_2026]}}
+eligibility:
+  minimum_age:
+    description: Minimum age for Sole Parent Support under section 29(1)(a).
+    metadata:
+      unit: year
+      label: Sole Parent Support minimum age
+      reference:
+        - title: Social Security Act 2018, section 29(1)(a)
+          href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783164.html
+    values:
+      2022-04-01: 20
+childcare_earnings_disregard_maximum:
+  description: Maximum weekly personal earnings used to pay for childcare disregarded from assessable income under Schedule 4 Part 2 clause 2.
+  metadata:
+    unit: currency-NZD
+    label: Childcare earnings weekly disregard maximum
+    reference:
+      - *ssa_sch4_pt2
+  values:
+    2022-04-01: 20
+income_test_1:
+  description: Income Test 1 reduction of the weekly rate per dollar of assessable weekly income above each threshold (Schedule 2, definition of Income Test 1).
+  metadata:
+    type: marginal_rate
+    threshold_unit: currency-NZD
+    rate_unit: /1
+    label: Sole Parent Support Income Test 1
+    reference:
+      - title: Social Security Act 2018, Schedule 2, definition of Income Test 1
+        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6784552.html
+  brackets:
+    - threshold:
+        2021-04-01: 0
+      rate:
+        2021-04-01: 0
+    - threshold:
+        2021-04-01: {value: 160, metadata: {reference: [*li_2021_16]}}
+      rate:
+        2021-04-01: 0.3
+    - threshold:
+        2021-04-01: {value: 250, metadata: {reference: [*li_2021_16]}}
+      rate:
+        2021-04-01: 0.7

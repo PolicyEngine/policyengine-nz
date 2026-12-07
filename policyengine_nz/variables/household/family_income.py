@@ -156,6 +156,8 @@ class family_scheme_income(Variable):
         nz_super = amount("nz_superannuation")
         jobseeker = amount("jobseeker_support")
         jobseeker_tax = amount("jobseeker_support_tax")
+        sole_parent = amount("sole_parent_support")
+        sole_parent_tax = amount("sole_parent_support_tax")
         return stored(
             add_cents(
                 employment,
@@ -164,6 +166,8 @@ class family_scheme_income(Variable):
                 nz_super,
                 jobseeker,
                 jobseeker_tax,
+                sole_parent,
+                sole_parent_tax,
             ),
             100,
         )

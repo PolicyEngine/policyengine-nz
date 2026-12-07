@@ -148,7 +148,10 @@ def _family_has_barred_payment(family, period):
     explicit_bar = _flat_bool(members, "mftc_excluded_payment", period)
     veterans_bar = _flat_bool(members, "wff_veterans_payment", period)
     js_bar = _flat_float64(members, "jobseeker_support", period) > 0
-    return family_any(family, is_caregiver & (explicit_bar | veterans_bar | js_bar))
+    sps_bar = _flat_float64(members, "sole_parent_support", period) > 0
+    return family_any(
+        family, is_caregiver & (explicit_bar | veterans_bar | js_bar | sps_bar)
+    )
 
 
 def _family_care_day_mask(family, period):
