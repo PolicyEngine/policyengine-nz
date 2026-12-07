@@ -137,10 +137,12 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 situation,
                 default_period,
                 (
+                    "age",
                     "employment_income",
                     "kiwisaver_gross_salary_or_wages",
                     "kiwisaver_employee_rate",
                     "kiwisaver_has_rate_reduction",
+                    "rates_rebate_is_supergold_cardholder",
                 ),
             )
         return situation

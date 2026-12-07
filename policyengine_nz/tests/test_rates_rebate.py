@@ -15,25 +15,26 @@ def _sim(situation: dict) -> Simulation:
 
 
 def test_rates_rebate_standard_supergold_dependants_and_caps_across_years():
-    # Rating year 2026-27 (period 2027, effective 2026-07-01):
+    # Rating year 2026-27 (period 2027 or year:2026-07, effective 2026-07-01):
+    # - Preceding tax year for default taxable_income is 2026 (1 Apr 2025 - 31 Mar 2026).
     # - Standard threshold $33,210; SuperGold threshold $46,400; max rebate $830.
     # - Base excess $160; formula: min(830, max(0, (rates - 160) * 2/3 - floor(max(0, inc - thr) / 8))).
     sim = _sim(
         {
             "people": {
-                # Rates $3,160 -> (3160-160)*2/3 = $2,000; inc $33,210 -> $0 red -> capped $830.
+                # Rates $3,160 -> (3160-160)*2/3 = $2,000; 2026 inc $33,210 -> $0 red -> capped $830.
                 "std_cap": {
                     "age": {"2027": 45},
                     "rates_rebate_is_residential_ratepayer": {"2027": True},
                     "rates_payable_before_rebate": {"2027": 3_160.0},
-                    "employment_income": {"2027": 33_210.0},
+                    "employment_income": {"2026": 33_210.0, "2027": 99_000.0},
                 },
-                # Rates $1,360 -> (1360-160)*2/3 = $800; inc $34,010 -> excess $800 / 8 = $100 -> $700.
+                # Rates $1,360 -> (1360-160)*2/3 = $800; 2026 inc $34,010 -> excess $800 / 8 = $100 -> $700.
                 "std_abated": {
                     "age": {"2027": 45},
                     "rates_rebate_is_residential_ratepayer": {"2027": True},
                     "rates_payable_before_rebate": {"2027": 1_360.0},
-                    "employment_income": {"2027": 34_010.0},
+                    "employment_income": {"2026": 34_010.0, "2027": 10_000.0},
                 },
                 # SuperGold (age 68), inc $46,400 (at threshold -> $0 red), rates $3,160 -> $830.
                 "supergold": {
@@ -63,6 +64,11 @@ def test_rates_rebate_standard_supergold_dependants_and_caps_across_years():
     )
     reb = sim.calculate("rates_rebate", 2027)
     assert list(reb) == pytest.approx([830.0, 700.0, 830.0, 800.0, 799.0], abs=0.01)
+    # Equivalent July-start rating-year key must produce the exact same awards.
+    reb_july = sim.calculate("rates_rebate", "year:2026-07")
+    assert list(reb_july) == pytest.approx(
+        [830.0, 700.0, 830.0, 800.0, 799.0], abs=0.01
+    )
 
     # Check 2024-25 (period 2025: max $790, no separate SuperGold threshold -> $31,510)
     # and 2025-26 (period 2026: max $805, SuperGold threshold $45,000).
@@ -91,22 +97,24 @@ def test_rates_rebate_standard_supergold_dependants_and_caps_across_years():
 
 
 def test_rates_rebate_partner_income_and_validation():
-    # Linked couple combining taxable_income: $20k + $20k = $40k; thr $33,210 -> excess $6,790;
-    # floor(6790/8) = 848; rates $2,560 -> (2560-160)*2/3 = 1600 -> 1600 - 848 = $752.
+    # Linked couple combining preceding-tax-year (2026) taxable_income:
+    # $20k + $20k = $40k (even if one carries is_sole_parent=True); thr $33,210 ->
+    # excess $6,790; floor(6790/8) = 848; rates $2,560 -> 1600 - 848 = $752.
     sim = _sim(
         {
             "people": {
                 "a": {
                     "age": {"2027": 45},
                     "has_partner": {"2027": True},
-                    "employment_income": {"2027": 20_000.0},
+                    "is_sole_parent": {"2027": True},
+                    "employment_income": {"2026": 20_000.0},
                     "rates_rebate_is_residential_ratepayer": {"2027": True},
                     "rates_payable_before_rebate": {"2027": 2_560.0},
                 },
                 "b": {
                     "age": {"2027": 45},
                     "has_partner": {"2027": True},
-                    "employment_income": {"2027": 20_000.0},
+                    "employment_income": {"2026": 20_000.0},
                 },
             },
             "benefit_units": {"bu": {"adults": ["a", "b"]}},
@@ -131,18 +139,118 @@ def test_rates_rebate_partner_income_and_validation():
     with pytest.raises(ValueError, match="rates_rebate_household_income_override"):
         sim_unlinked.calculate("rates_rebate", 2027)
 
-    # Non-finite income returns $0; pre-2024-07 period returns $0.
+    # Non-finite income (+inf and -inf) returns $0; pre-2024-07 period returns $0.
     sim_inf = _sim(
         {
             "people": {
-                "a": {
+                "a_pos": {
                     "age": {"2027": 45},
-                    "employment_income": {"2027": np.inf},
+                    "employment_income": {"2026": np.inf},
                     "rates_rebate_is_residential_ratepayer": {"2027": True},
                     "rates_payable_before_rebate": {"2027": 2_560.0},
-                }
+                },
+                "a_neg": {
+                    "age": {"2027": 45},
+                    "taxable_income": {"2026": -np.inf},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                },
             }
         }
     )
-    assert sim_inf.calculate("rates_rebate", 2027)[0] == 0.0
+    assert list(sim_inf.calculate("rates_rebate", 2027)) == [0.0, 0.0]
     assert sim_inf.calculate("rates_rebate", 2024)[0] == 0.0
+
+
+def test_rates_rebate_supergold_false_july1_dependants_override_isolation_and_age_carryover():
+    # 1. Explicit rates_rebate_is_supergold_cardholder=False overrides age>=65 inference.
+    # 2. Automatic dependant counting checks 1 July age (17 on 1 July -> included;
+    #    born after 1 July -> excluded) and same-household residence.
+    # 3. Applicant with age=66 entered in 2026 keeps SuperGold when an unrelated
+    #    person enters age=40 in 2027.
+    # 4. Explicit income override skips taxable_income so an unrelated unlinked
+    #    SPS household does not abort the calculation.
+    sim = _sim(
+        {
+            "people": {
+                "no_sg": {
+                    "age": {"2027": 66},
+                    "rates_rebate_is_supergold_cardholder": {"2027": False},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 46_400.0},
+                },
+                "p_turn18": {
+                    "age": {"2027": 45},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 33_710.0},
+                },
+                # Born 2008-10-01 -> 17 on 2026-07-01, turns 18 before 2027-03-31 -> dependant!
+                "c_17_on_jul1": {
+                    "age": {"2027": 18},
+                    "child_birth_date": {"2027": "2008-10-01"},
+                },
+                "p_after_jul1": {
+                    "age": {"2027": 40},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 33_710.0},
+                },
+                # Born 2026-09-01 -> born after 2026-07-01 -> NOT dependant on 1 July.
+                "c_after_jul1": {
+                    "age": {"2027": 0},
+                    "child_birth_date": {"2027": "2026-09-01"},
+                },
+                "p_sep_hh": {
+                    "age": {"2027": 42},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 33_710.0},
+                },
+                # Child in same benefit_unit but different household -> NOT resident dependant.
+                "c_sep_hh": {"age": {"2027": 10}},
+                # Age 66 entered only in 2026 must still qualify as SuperGold in 2027.
+                "sg_carried_age": {
+                    "age": {"2026": 66},
+                    "rates_rebate_is_residential_ratepayer": {"2027": True},
+                    "rates_payable_before_rebate": {"2027": 1_360.0},
+                    "rates_rebate_household_income_override": {"2027": 35_500.0},
+                },
+                # Unrelated unlinked partnered SPS recipient whose taxable_income would raise.
+                "unrelated_sps": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "receiving_sole_parent_support": {"2027": True},
+                },
+            },
+            "benefit_units": {
+                "b0": {"adults": ["no_sg"]},
+                "b1": {"adults": ["p_turn18"], "children": ["c_17_on_jul1"]},
+                "b2": {"adults": ["p_after_jul1"], "children": ["c_after_jul1"]},
+                "b3": {"adults": ["p_sep_hh"], "children": ["c_sep_hh"]},
+                "b4": {"adults": ["sg_carried_age"]},
+                "b5": {"adults": ["unrelated_sps"]},
+            },
+            "households": {
+                "h0": {"members": ["no_sg"]},
+                "h1": {"members": ["p_turn18", "c_17_on_jul1"]},
+                "h2": {"members": ["p_after_jul1", "c_after_jul1"]},
+                "h3a": {"members": ["p_sep_hh"]},
+                "h3b": {"members": ["c_sep_hh"]},
+                "h4": {"members": ["sg_carried_age"]},
+                "h5": {"members": ["unrelated_sps"]},
+            },
+        }
+    )
+    reb = sim.calculate("rates_rebate", 2027)
+    # no_sg: standard threshold $33,210, excess $13,190 -> floor/8 = 1648 -> $0.
+    assert reb[0] == 0.0
+    # p_turn18: 1 dependant -> thr $33,710 -> $0 red -> $800.
+    assert reb[1] == pytest.approx(800.0, abs=0.01)
+    # p_after_jul1: 0 dependants -> thr $33,210, excess $500 -> floor(500/8)=62 -> $738.
+    assert reb[3] == pytest.approx(738.0, abs=0.01)
+    # p_sep_hh: child in other household -> 0 dependants -> $738.
+    assert reb[5] == pytest.approx(738.0, abs=0.01)
+    # sg_carried_age: age 66 carried from 2026 -> SuperGold thr $46,400 -> $800.
+    assert reb[7] == pytest.approx(800.0, abs=0.01)
