@@ -257,11 +257,14 @@ def _taxable_income_float64(person, period) -> np.ndarray:
             stored_clean = np.where(
                 np.isfinite(stored_vals), np.fmax(0.0, stored_vals), np.nan
             )
+            default_val = float(var.default_value)
+            omitted_changed = np.any(~override_mask & (stored_vals != default_val))
         # Custom-formula / declarative / defined_for reform kept explicit inputs
         # on taxable_income while recording omitted rows in the partial mask.
         if (
             has_partial_mask
             and np.any(~override_mask)
+            and not omitted_changed
             and not _input_overwritten_after_load(person, "taxable_income", period)
             and (formula_fn is not None or has_declarative)
             and not is_baseline

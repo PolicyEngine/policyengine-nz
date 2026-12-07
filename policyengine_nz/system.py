@@ -121,7 +121,27 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 self, situation, default_period
             )
             situation = NewZealandTaxBenefitSystem._relocate_partial_formula_overrides(
-                self, situation, default_period, ("taxable_income",)
+                self,
+                situation,
+                default_period,
+                (
+                    "taxable_income",
+                    "kiwisaver_employee_contribution",
+                    "kiwisaver_member",
+                    "kiwisaver_pre_2009_member",
+                    "kiwisaver_on_savings_suspension",
+                ),
+            )
+            situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(
+                self,
+                situation,
+                default_period,
+                (
+                    "employment_income",
+                    "kiwisaver_gross_salary_or_wages",
+                    "kiwisaver_employee_rate",
+                    "kiwisaver_has_rate_reduction",
+                ),
             )
         return situation
 
@@ -353,7 +373,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 ):
                     relocate_periods[ckey] = explicit_ids
                 elif formula_fn is None and not has_declarative:
-                    if float(var.default_value) != 0.0:
+                    if var.default_value != 0:
                         fill_default_periods[ckey] = explicit_ids
                 else:
                     custom_formula_periods[ckey] = explicit_ids
@@ -397,7 +417,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
 
                 for ckey, explicit_ids in fill_default_periods.items():
                     if person_id not in explicit_ids:
-                        kept_vals[ckey] = float(var.default_value)
+                        kept_vals[ckey] = var.default_value
 
                 if kept_vals:
                     updated[var_name] = kept_vals
@@ -453,6 +473,95 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 situation["axes"] = rebuilt_axes
                 axes = rebuilt_axes
 
+        return situation
+
+    def _collect_partial_explicit_periods(
+        self, people_dict: dict, axes, default_period, var_name: str
+    ) -> dict[str, set[str]]:
+        """Return canonical period -> explicit person_id set for partial multi-person inputs."""
+        person_ids = list(people_dict.keys())
+        explicit_by_period: dict[str, set[str]] = {}
+        for person_id, person_inputs in people_dict.items():
+            if not isinstance(person_inputs, dict) or var_name not in person_inputs:
+                continue
+            vals = person_inputs[var_name]
+            if vals is None:
+                continue
+            if not isinstance(vals, dict):
+                if default_period is not None:
+                    try:
+                        ckey = str(periods.period(default_period))
+                    except ValueError:
+                        continue
+                    explicit_by_period.setdefault(ckey, set()).add(person_id)
+            else:
+                for p_str, val in vals.items():
+                    if val is None:
+                        continue
+                    try:
+                        ckey = str(periods.period(p_str))
+                    except ValueError:
+                        continue
+                    explicit_by_period.setdefault(ckey, set()).add(person_id)
+
+        if isinstance(axes, list):
+            for parallel_axes in axes:
+                if not isinstance(parallel_axes, list):
+                    continue
+                for axis in parallel_axes:
+                    if not isinstance(axis, dict) or axis.get("name") != var_name:
+                        continue
+                    axis_period_raw = axis.get("period") or default_period
+                    if axis_period_raw is None:
+                        continue
+                    try:
+                        ckey = str(periods.period(axis_period_raw))
+                    except ValueError:
+                        continue
+                    axis_idx = int(axis.get("index", 0))
+                    if 0 <= axis_idx < len(person_ids):
+                        explicit_by_period.setdefault(ckey, set()).add(
+                            person_ids[axis_idx]
+                        )
+
+        return {
+            ckey: explicit_ids
+            for ckey, explicit_ids in explicit_by_period.items()
+            if 0 < len(explicit_ids) < len(person_ids)
+        }
+
+    def _mark_partial_explicit_flags(
+        self, situation: dict, default_period, variable_names: tuple[str, ...]
+    ) -> dict:
+        """Record ``<var>_is_explicit`` masks for partial multi-person input periods."""
+        people_dict = situation["people"]
+        axes = situation.get("axes")
+        for var_name in variable_names:
+            flag_var = f"{var_name}_is_explicit"
+            if var_name not in self.variables or flag_var not in self.variables:
+                continue
+            partial_periods = (
+                NewZealandTaxBenefitSystem._collect_partial_explicit_periods(
+                    self, people_dict, axes, default_period, var_name
+                )
+            )
+            if not partial_periods:
+                continue
+            situation = dict(situation)
+            people = {}
+            for person_id, person_inputs in situation["people"].items():
+                if not isinstance(person_inputs, dict):
+                    people[person_id] = person_inputs
+                    continue
+                updated = dict(person_inputs)
+                existing = updated.get(flag_var)
+                flags = dict(existing) if isinstance(existing, dict) else {}
+                for ckey, explicit_ids in partial_periods.items():
+                    flags[ckey] = person_id in explicit_ids
+                updated[flag_var] = flags
+                people[person_id] = updated
+            situation["people"] = people
+            people_dict = people
         return situation
 
 

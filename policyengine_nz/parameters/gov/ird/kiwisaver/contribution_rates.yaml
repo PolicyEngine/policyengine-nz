@@ -176,3 +176,52 @@ rates:
               href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441512/
             - title: Taxation (Budget Measures) Act 2025, section 11
               href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441515/
+eligibility:
+  employer_minimum_age:
+    description: Minimum age for compulsory employer contributions under KiwiSaver Act 2006 section 101C(b), lowered from 18 to 16 on 1 April 2026 by the Taxation (Budget Measures) Act 2025 section 21.
+    metadata:
+      unit: year
+      label: Compulsory employer contribution minimum age
+      reference:
+        - title: KiwiSaver Act 2006, section 101C(b)
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/latest/sections/DLM1233471/
+        - title: Taxation (Budget Measures) Act 2025, section 21
+          href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441538/
+    values:
+      2022-04-01: 18
+      2026-04-01: 16
+  employer_maximum_age:
+    description: Upper age limit (exclusive; NZ Superannuation qualification age) for compulsory employer contributions under KiwiSaver Act 2006 section 101C(c).
+    metadata:
+      unit: year
+      label: Compulsory employer contribution maximum age (exclusive)
+      reference:
+        - title: KiwiSaver Act 2006, section 101C(c)
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/latest/sections/DLM1233471/
+    values:
+      2022-04-01: 65
+  government_contribution_minimum_age:
+    description: Minimum age for KiwiSaver government contributions under Income Tax Act 2007 section MK 2(1)(a), lowered from 18 to 16 from the tax credit year starting 1 July 2025 by the Taxation (Budget Measures) Act 2025 section 10(2) and (5).
+    metadata:
+      unit: year
+      label: Government contribution minimum age
+      reference:
+        - title: Income Tax Act 2007, section MK 2(1)(a)
+          href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/DLM1518602/
+        - title: Taxation (Budget Measures) Act 2025, section 10(2) and (5)
+          href: https://www.legislation.govt.nz/act/public/2025/26/en/latest/sections/LMS1441512/
+    values:
+      2022-04-01: 18
+      2025-07-01: 16
+  government_contribution_maximum_age:
+    description: Upper age limit (exclusive; NZ Superannuation qualification age) for KiwiSaver government contributions under Income Tax Act 2007 section MK 2(1)(c) and KiwiSaver Act 2006 Schedule 1 clause 4.
+    metadata:
+      unit: year
+      label: Government contribution maximum age (exclusive)
+      reference:
+        - title: Income Tax Act 2007, section MK 2(1)(c)
+          href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/DLM1518602/
+        - title: KiwiSaver Act 2006, Schedule 1 clause 4
+          href: https://www.legislation.govt.nz/act/public/2006/40/en/2026-02-01.pdf#page=167
+    values:
+      2022-04-01: 65

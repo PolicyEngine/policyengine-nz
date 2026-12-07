@@ -1,0 +1,1 @@
+Add KiwiSaver employee, compulsory employer, and government contribution variables (KiwiSaver Act 2006 ss 64, 101B-101D; Income Tax Act 2007 ss MK 2, MK 2B, MK 4; Taxation (Budget Measures) Act 2025).
