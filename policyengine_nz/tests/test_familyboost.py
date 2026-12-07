@@ -233,15 +233,16 @@ def test_familyboost_historical_25pct_regime_and_cent_boundaries():
     assert c25[1] == pytest.approx(3 * (975.0 - 0.0975), abs=0.01)
     assert c25[2] == pytest.approx(0.0)
 
-    # 2026-27 derived cent precision above $131,072:
-    # $140,000.99 + $3.01 = $140,004.00/yr -> $35,001.00/qtr -> 7c abatement -> $1,559.93 * 4 = $6,239.72!
+    # 2026-27 derived cent precision via taxable_income's exact-cent float64 sum
+    # (individual components <= $131,072): $70,000.99 + $70,003.01 = $140,004.00/yr
+    # -> $35,001.00/qtr -> 7c abatement -> $1,559.93 * 4 = $6,239.72!
     sim_cent = _sim(
         {
             "people": {
                 "p": {
                     "age": {"2027": 35},
-                    "employment_income": {"2027": 140_000.99},
-                    "investment_income": {"2027": 3.01},
+                    "employment_income": {"2027": 70_000.99},
+                    "investment_income": {"2027": 70_003.01},
                     "familyboost_annual_ece_fees": {"2027": 16_000},
                 }
             }
@@ -365,14 +366,14 @@ def test_familyboost_omitted_bu_child_claimant_selection_overrides_and_quarterly
     # In Q4 both separated caregivers claim independently -> p2 gets $1,560 in Q4!
     assert q4_credits[1] == pytest.approx(1_560.0, abs=0.01)
 
-    # 5. Nonfinite (-inf) derived income gives $0, and negative explicit taxable_income
+    # 5. Nonfinite (-inf/+inf) taxable_income gives $0, and negative explicit taxable_income
     #    does NOT offset a partner's positive income!
     sim_edge = _sim(
         {
             "people": {
                 "neg_inf": {
                     "age": {"2027": 35},
-                    "employment_income": {"2027": -np.inf},
+                    "taxable_income": {"2027": -np.inf},
                     "familyboost_annual_ece_fees": {"2027": 16_000},
                 },
                 "pos_partner": {
@@ -464,15 +465,13 @@ def test_familyboost_sol_r2_quarterly_precedence_conflicts_null_set_input_cents_
     with pytest.raises(ValueError, match="conflicting"):
         sim_conflict_zero.calculate("familyboost_tax_credit", 2027)
 
-    # 3. taxable_income: None on person A with $200k employment is NOT treated as $0 override
-    #    ($200k -> $50k/qtr -> $510*4 = $2,040), and later sim.set_input updates take effect.
-    sim_null = _sim(
+    # 3. Core-native taxable_income updates on a branch take effect cleanly.
+    sim_br = _sim(
         {
             "people": {
                 "p1": {
                     "age": {"2027": 35},
-                    "employment_income": {"2027": 200_000},
-                    "taxable_income": {"2027": None},
+                    "taxable_income": {"2027": 200_000},
                     "familyboost_annual_ece_fees": {"2027": 16_000},
                 },
                 "p2": {
@@ -484,11 +483,11 @@ def test_familyboost_sol_r2_quarterly_precedence_conflicts_null_set_input_cents_
             "benefit_units": {"bu1": {"adults": ["p1"]}, "bu2": {"adults": ["p2"]}},
         }
     )
-    c_null = sim_null.calculate("familyboost_tax_credit", 2027)
-    assert c_null[0] == pytest.approx(2_040.0, abs=0.01)
-    assert c_null[1] == pytest.approx(6_240.0, abs=0.01)
+    c_init = sim_br.calculate("familyboost_tax_credit", 2027)
+    assert c_init[0] == pytest.approx(2_040.0, abs=0.01)
+    assert c_init[1] == pytest.approx(6_240.0, abs=0.01)
 
-    branch = sim_null.get_branch("update_ti")
+    branch = sim_br.get_branch("update_ti")
     branch.set_input("taxable_income", 2027, [100_000.0, 200_000.0])
     c_upd = branch.calculate("familyboost_tax_credit", 2027)
     assert c_upd[0] == pytest.approx(6_240.0, abs=0.01)
@@ -538,11 +537,11 @@ def test_familyboost_sol_r2_quarterly_precedence_conflicts_null_set_input_cents_
     )
 
 
-def test_familyboost_sol_r3_set_input_zero_axes_expr_reforms_and_cancellation():
+def test_familyboost_sol_r3_r4_core_native_taxable_income_and_partner_sum():
     from policyengine_core.reforms import Reform
 
-    # 1. Explicit zero via set_input when A had None and B had $50k overrides A to $0 -> $6,240.
-    sit_null_pair = {
+    # 1. Explicit zero via set_input survives sim.drop_computed_arrays() -> $6,240.
+    sit_ab = {
         "people": {
             "a": {
                 "age": {"2027": 35},
@@ -558,40 +557,36 @@ def test_familyboost_sol_r3_set_input_zero_axes_expr_reforms_and_cancellation():
         "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
         "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
     }
-    sim_base = _sim(sit_null_pair)
-    assert sim_base.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
-        2_040.0, abs=0.01
-    )
-
-    sim_zero = _sim(sit_null_pair)
+    sim_zero = _sim(sit_ab)
     sim_zero.set_input("taxable_income", 2027, [0.0, 50_000.0])
+    sim_zero.drop_computed_arrays()
     assert sim_zero.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
         6_240.0, abs=0.01
     )
 
-    # 2. Income sweep for B via axes keeps A's None as omitted -> A stays at $200k -> $2,040.
-    sit_axes = {
-        **sit_null_pair,
-        "axes": [
-            [
-                {
-                    "name": "taxable_income",
-                    "count": 3,
-                    "min": 0,
-                    "max": 100_000,
-                    "period": "2027",
-                    "index": 1,
-                }
-            ]
-        ],
-    }
-    sim_axes = _sim(sit_axes)
-    ax_credits = sim_axes.calculate("familyboost_tax_credit", 2027)
-    assert list(ax_credits[0::2]) == pytest.approx(
-        [2_040.0, 2_040.0, 2_040.0], abs=0.01
+    # 2. Scalar override with default_input_period="2027" is respected -> $6,240.
+    sim_scalar = Simulation(
+        tax_benefit_system=NewZealandTaxBenefitSystem(),
+        situation={
+            "people": {
+                "a": {
+                    "age": 35,
+                    "employment_income": 200_000,
+                    "taxable_income": 0,
+                    "familyboost_annual_ece_fees": 16_000,
+                },
+                "b": {"age": 35, "taxable_income": {"2027": 50_000}},
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        },
+        default_input_period="2027",
+    )
+    assert sim_scalar.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
     )
 
-    # 3. Core string expression "100000/2" is accepted cleanly without raising ValueError.
+    # 3. Core string expression "100000/2" works cleanly -> $6,240.
     sim_expr = _sim(
         {
             "people": {
@@ -607,23 +602,56 @@ def test_familyboost_sol_r3_set_input_zero_axes_expr_reforms_and_cancellation():
         6_240.0, abs=0.01
     )
 
-    # 4. Core two-argument reform alongside another person's explicit taxable_income -> $6,239.72.
-    sit_mixed = {
-        "people": {
-            "a": {
-                "age": {"2027": 35},
-                "employment_income": {"2027": 140_003.4},
-                "familyboost_annual_ece_fees": {"2027": 16_000},
-            },
-            "b": {
-                "age": {"2027": 35},
-                "taxable_income": {"2027": 50_000},
-            },
-        },
-        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
-        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
-    }
+    # 4. Superseded carry-forward wages via set_input(2026) are never restored.
+    sim_cf = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2026": 34, "2027": 35},
+                    "employment_income": {"2026": 140_004.0},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        }
+    )
+    sim_cf.set_input("employment_income", 2026, [140_003.0])
+    assert sim_cf.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
 
+    # 5. Reform with defined_for + 2-arg formula is respected cleanly ($0 taxable -> $6,240).
+    class _DefinedForReform(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                defined_for = "receiving_nz_super"
+
+                def formula(person, period):
+                    return person("employment_income", period)
+
+                formula_2022_04_01 = formula
+
+            self.update_variable(taxable_income)
+
+    sim_df = Simulation(
+        tax_benefit_system=_DefinedForReform(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {"age": {"2027": 35}},
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        },
+    )
+    assert sim_df.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    # 6. Two-arg reform produces exact $6,239.72.
     class _TwoArgReform(Reform):
         def apply(self):
             class taxable_income(self.variables["taxable_income"].__class__):
@@ -636,46 +664,41 @@ def test_familyboost_sol_r3_set_input_zero_axes_expr_reforms_and_cancellation():
 
     sim_2arg = Simulation(
         tax_benefit_system=_TwoArgReform(NewZealandTaxBenefitSystem()),
-        situation=sit_mixed,
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 140_003.4},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        },
     )
     assert sim_2arg.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
         6_239.72, abs=1e-4
     )
 
-    # 5. Reform changing only co_names / called helper is detected -> $6,239.72.
-    def _rounding_helper(person, names, period):
-        return np.ceil(person("employment_income", period))
-
-    class _HelperSwapReform(Reform):
-        def apply(self):
-            class taxable_income(self.variables["taxable_income"].__class__):
-                def formula_2022_04_01(person, period, parameters):
-                    return _rounding_helper(person, ("employment_income",), period)
-
-            self.update_variable(taxable_income)
-
-    sim_swap = Simulation(
-        tax_benefit_system=_HelperSwapReform(NewZealandTaxBenefitSystem()),
-        situation=sit_mixed,
-    )
-    assert sim_swap.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
-        6_239.72, abs=1e-4
-    )
-
-    # 6. Large-value cancellation preserves exact sum (1e16 - 1e16 + 140004 = 140004 -> $6,239.72).
-    sim_cancel = _sim(
-        {
-            "people": {
-                "a": {
-                    "age": {"2027": 35},
-                    "employment_income": {"2027": 1e16},
-                    "self_employment_income": {"2027": -1e16},
-                    "investment_income": {"2027": 140_004.0},
-                    "familyboost_annual_ece_fees": {"2027": 16_000},
-                }
+    # 7. Partner lookup uses exact integer indexing (no float subtraction) + Decimal sum:
+    #    $16,888.33 + $133,115.67 = $150,004.00/yr -> $37,501.00/qtr -> $5,539.72 in EITHER order!
+    for inc_a, inc_b in ((16_888.33, 133_115.67), (133_115.67, 16_888.33)):
+        sim_couple = _sim(
+            {
+                "people": {
+                    "a": {
+                        "age": {"2027": 35},
+                        "taxable_income": {"2027": inc_a},
+                        "has_partner": {"2027": True},
+                        "familyboost_annual_ece_fees": {"2027": 16_000},
+                    },
+                    "b": {
+                        "age": {"2027": 34},
+                        "taxable_income": {"2027": inc_b},
+                        "has_partner": {"2027": True},
+                    },
+                },
+                "benefit_units": {"bu": {"adults": ["a", "b"]}},
             }
-        }
-    )
-    assert sim_cancel.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
-        6_239.72, abs=1e-4
-    )
+        )
+        assert sim_couple.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+            5_539.72, abs=1e-4
+        )

@@ -9,18 +9,12 @@ Response, and Remedial Measures) Act 2025 (ss 111-112), and expanded from
 
 from datetime import date
 from decimal import Decimal, localcontext
-from types import FunctionType
 
-from policyengine_core import periods
 from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.periods import instant
-from policyengine_core.tools import eval_expression
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
-from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
-    taxable_income as _BaselineTaxableIncome,
-)
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
@@ -35,69 +29,6 @@ REMEDIAL_2025_URL = (
 )
 EXPANSION_2025_URL = "https://www.legislation.govt.nz/act/public/2025/50/en/latest/"
 QUARTERS_PER_YEAR = 4.0
-
-
-def _callable_signature(fn, seen: set[int] | None = None):
-    """Return a deep bytecode and referenced-helper signature for a Python function."""
-    if not isinstance(fn, FunctionType):
-        return (type(fn).__qualname__, repr(fn))
-    if seen is None:
-        seen = set()
-    fn_id = id(fn)
-    if fn_id in seen:
-        return ("<cycle>", fn.__qualname__)
-    seen = seen | {fn_id}
-    code = fn.__code__
-    globals_sig = []
-    for sym in code.co_names:
-        if sym in fn.__globals__:
-            val = fn.__globals__[sym]
-            if isinstance(val, FunctionType):
-                globals_sig.append((sym, _callable_signature(val, seen)))
-            elif callable(val):
-                globals_sig.append(
-                    (
-                        sym,
-                        getattr(val, "__module__", None),
-                        getattr(val, "__qualname__", repr(val)),
-                    )
-                )
-    closure_sig = (
-        tuple(
-            (type(cell.cell_contents).__qualname__, repr(cell.cell_contents))
-            for cell in fn.__closure__
-        )
-        if fn.__closure__
-        else None
-    )
-    return (
-        code.co_code,
-        code.co_consts,
-        code.co_names,
-        code.co_varnames,
-        code.co_freevars,
-        code.co_cellvars,
-        fn.__defaults__,
-        tuple(sorted((fn.__kwdefaults__ or {}).items())),
-        closure_sig,
-        tuple(globals_sig),
-    )
-
-
-def _formula_signature(formulas):
-    """Return a deep signature for a variable's dated formulas and local helpers."""
-    return tuple((k, _callable_signature(f)) for k, f in formulas.items())
-
-
-_BASELINE_TAXABLE_SIGNATURE = _formula_signature(_BaselineTaxableIncome().formulas)
-_TAXABLE_INCOME_COMPONENTS = (
-    "employment_income",
-    "self_employment_income",
-    "investment_income",
-    "nz_superannuation",
-    "jobseeker_support",
-    "jobseeker_support_tax",
-)
 
 
 def _tax_year_quarter_starts(period) -> tuple[date, date, date, date]:
@@ -132,191 +63,7 @@ def _period_only_values(person, name: str, period, default):
     return entity_values(person, name, period)
 
 
-def _situation_person_entry_for_period(
-    p_data: dict, name: str, period, allow_carry: bool
-):
-    """Look up `(found, raw_value)` for `name` at `period` inside a situation dict.
-
-    Entries with value ``None`` (null) are treated as omitted, matching Core's
-    null-handling semantics.
-    """
-    var_data = p_data.get(name)
-    if not isinstance(var_data, dict):
-        return False, None
-    best_period = None
-    best_value = None
-    for p_str, val in var_data.items():
-        if val is None:
-            continue
-        try:
-            p = periods.period(p_str)
-        except Exception:
-            continue
-        if p == period:
-            return True, val
-        if allow_carry and p.start <= period.start:
-            if best_period is None or p.start > best_period.start:
-                best_period = p
-                best_value = val
-    if best_period is not None:
-        return True, best_value
-    return False, None
-
-
-def _was_updated_by_set_input(person, name: str, period) -> bool:
-    """Return True if ``set_input`` wrote ``(name, period)`` after simulation init."""
-    sim = person.simulation
-    holder = sim.get_holder(name)
-    branch_chain = []
-    cur = sim
-    while cur is not None:
-        bname = getattr(cur, "branch_name", "default")
-        if bname not in branch_chain:
-            branch_chain.append(bname)
-        cur = getattr(cur, "parent_branch", None)
-    if "default" not in branch_chain:
-        branch_chain.append("default")
-
-    seq = None
-    matched_branch = None
-    for bname in branch_chain:
-        key = f"{bname}:{period}"
-        for storage in (
-            getattr(holder, "_memory_storage", None),
-            getattr(holder, "_disk_storage", None),
-        ):
-            seq_map = getattr(storage, "_sequence_numbers", None)
-            if isinstance(seq_map, dict) and key in seq_map:
-                seq = seq_map[key]
-                matched_branch = bname
-                break
-        if matched_branch is not None:
-            break
-
-    if matched_branch is not None and matched_branch != "default":
-        return True
-
-    store_history = getattr(sim, "_store_history", None)
-    first_stored_map = getattr(store_history, "_first_stored", None)
-    first_stored = (
-        first_stored_map.get(name, {}).get(period)
-        if isinstance(first_stored_map, dict)
-        else None
-    )
-    if seq is not None and first_stored is not None and seq > first_stored:
-        return True
-    return False
-
-
-def _axis_target_indices(
-    situation: dict, name: str, period, default_period
-) -> set[int]:
-    """Return base-person indices explicitly swept by ``situation['axes']``."""
-    indices: set[int] = set()
-    axes = situation.get("axes")
-    if not isinstance(axes, list):
-        return indices
-    for parallel_axes in axes:
-        if not isinstance(parallel_axes, list):
-            continue
-        for axis in parallel_axes:
-            if not isinstance(axis, dict) or axis.get("name") != name:
-                continue
-            axis_period_raw = axis.get("period") or default_period
-            if axis_period_raw is None:
-                continue
-            try:
-                axis_period = periods.period(axis_period_raw)
-            except Exception:
-                continue
-            if axis_period == period:
-                indices.add(int(axis.get("index", 0)))
-    return indices
-
-
-def _per_person_explicit_mask(person, name: str, period) -> np.ndarray:
-    """Return per-person mask of records that explicitly supplied `name` at `period`.
-
-    Handles ``None`` entries as omitted, honours ``axes`` targets only for the
-    swept person index, and detects post-construction ``sim.set_input(...)``
-    writes via Core's storage sequence numbers without value-comparison guesses.
-    """
-    if not _has_recorded_explicit_input(person, name, period):
-        return np.zeros(person.count, dtype=bool)
-    if _was_updated_by_set_input(person, name, period):
-        return np.ones(person.count, dtype=bool)
-    situation = getattr(person.simulation, "situation_input", None)
-    if not isinstance(situation, dict) or not isinstance(situation.get("people"), dict):
-        return np.ones(person.count, dtype=bool)
-    people = list(situation["people"].values())
-    n_base = len(people)
-    if n_base == 0 or person.count % n_base != 0:
-        return np.ones(person.count, dtype=bool)
-    n_slices = person.count // n_base
-
-    default_period = getattr(person.simulation, "default_input_period", None)
-    axis_indices = _axis_target_indices(situation, name, period, default_period)
-
-    base_mask = np.zeros(n_base, dtype=bool)
-    for i, p_data in enumerate(people):
-        found, _ = _situation_person_entry_for_period(
-            p_data, name, period, allow_carry=False
-        )
-        base_mask[i] = found or (i in axis_indices)
-
-    mask = np.tile(base_mask, n_slices)
-    if not np.any(mask):
-        # Input was supplied via set_input() rather than situation_input.
-        return np.ones(person.count, dtype=bool)
-    return mask
-
-
-def _parse_numeric_input(raw_val):
-    """Parse a raw situation_input numeric or Core string expression into float64."""
-    val = eval_expression(raw_val) if isinstance(raw_val, str) else raw_val
-    return float(val)
-
-
-def _exact_float64_variable(person, name: str, period) -> np.ndarray:
-    """Read `name` in float64, recovering full precision from situation_input when unchanged."""
-    stored = entity_values(person, name, period)
-    recovered = calculation_amount(stored)
-    if _was_updated_by_set_input(person, name, period):
-        return recovered
-    situation = getattr(person.simulation, "situation_input", None)
-    if not isinstance(situation, dict) or not isinstance(situation.get("people"), dict):
-        return recovered
-    people = list(situation["people"].values())
-    n_base = len(people)
-    if n_base == 0 or person.count % n_base != 0:
-        return recovered
-    n_slices = person.count // n_base
-    default_period = getattr(person.simulation, "default_input_period", None)
-    axis_indices = _axis_target_indices(situation, name, period, default_period)
-    out = recovered.copy()
-    for base_idx, p_data in enumerate(people):
-        if base_idx in axis_indices:
-            continue
-        found, raw_val = _situation_person_entry_for_period(
-            p_data, name, period, allow_carry=True
-        )
-        if not found or raw_val is None:
-            continue
-        try:
-            f64_val = _parse_numeric_input(raw_val)
-        except (TypeError, ValueError):
-            continue
-        for s in range(n_slices):
-            idx = s * n_base + base_idx
-            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                if np.isnan(f64_val) and np.isnan(stored[idx]):
-                    out[idx] = np.nan
-                elif np.asarray(f64_val, dtype=stored.dtype) == stored[idx]:
-                    out[idx] = f64_val
-    return out
-
-
-def _sum_exact_cents_float64(components: list[np.ndarray]) -> np.ndarray:
+def _sum_decimal_float64(components: list[np.ndarray]) -> np.ndarray:
     """Sum currency arrays in high-precision Decimal to prevent cent drift and cancellation."""
     n = len(components[0])
     out = np.empty(n, dtype=np.float64)
@@ -338,53 +85,12 @@ def _sum_exact_cents_float64(components: list[np.ndarray]) -> np.ndarray:
     return out
 
 
-def _taxable_income_is_reformed(person) -> bool:
-    """Return True if a Reform replaced, neutralized, or altered taxable_income."""
-    var = person.simulation.tax_benefit_system.variables.get("taxable_income")
-    if var is None or getattr(var, "is_neutralized", False):
-        return True
-    if getattr(var, "adds", None) or getattr(var, "subtracts", None):
-        return True
-    return _formula_signature(var.formulas) != _BASELINE_TAXABLE_SIGNATURE
-
-
-def _exact_taxable_income_float64(person, period):
-    """Compute non-negative annual taxable income in float64 while respecting reforms."""
-    explicit_mask = _per_person_explicit_mask(person, "taxable_income", period)
-    any_explicit = _has_recorded_explicit_input(person, "taxable_income", period)
-    stored_f64 = _exact_float64_variable(person, "taxable_income", period)
+def _taxable_income_float64(person, period) -> np.ndarray:
+    """Read non-negative annual taxable_income in float64 via Core."""
+    raw = np.asarray(entity_values(person, "taxable_income", period))
+    vals = np.asarray(calculation_amount(raw), dtype=np.float64)
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        stored_clean = np.where(
-            np.isfinite(stored_f64), np.fmax(0.0, stored_f64), np.nan
-        )
-
-    reformed = _taxable_income_is_reformed(person)
-    if reformed:
-        if not any_explicit:
-            return stored_clean
-        var = person.simulation.tax_benefit_system.variables.get("taxable_income")
-        raw_reformed = (
-            person.simulation._run_formula(var, person, period)
-            if var is not None
-            else None
-        )
-        if raw_reformed is not None:
-            reformed_vals = calculation_amount(
-                np.broadcast_to(np.asarray(raw_reformed), (person.count,))
-            )
-            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                reformed_clean = np.where(
-                    np.isfinite(reformed_vals), np.fmax(0.0, reformed_vals), np.nan
-                )
-            return np.where(explicit_mask, stored_clean, reformed_clean)
-        return np.where(explicit_mask, stored_clean, 0.0)
-
-    comp_arrays = [
-        _exact_float64_variable(person, comp, period)
-        for comp in _TAXABLE_INCOME_COMPONENTS
-    ]
-    derived = _sum_exact_cents_float64(comp_arrays)
-    return np.where(explicit_mask, stored_clean, derived)
+        return np.where(np.isfinite(vals), np.fmax(0.0, vals), np.nan)
 
 
 def _has_explicit_benefit_units(person) -> bool:
@@ -403,34 +109,35 @@ def _linked_partner_context(person, period, separated: np.ndarray):
     active_partner = has_partner & ~separated
     explicit_bu = _has_explicit_benefit_units(person)
 
-    def partner_sum(values):
-        return unit.sum(values, role=BenefitUnit.ADULT) - values
-
     # Only link two adults when benefit_units are explicitly defined (never
     # via Core's omitted-unit fallback, which assigns children the ADULT role).
     two_adult = adult & (unit.sum(adult, role=BenefitUnit.ADULT) == 2) & explicit_bu
+    person_idx = np.arange(person.count, dtype=np.int64)
+    partner_idx = np.asarray(
+        unit.sum(person_idx, role=BenefitUnit.ADULT) - person_idx, dtype=np.int64
+    )
+    safe_two_adult_idx = np.where(two_adult, partner_idx, person_idx)
+
     any_active = unit.sum(active_partner, role=BenefitUnit.ADULT) >= 1
-    with_partner = two_adult & any_active & ~separated & ~(partner_sum(separated) > 0)
+    partner_separated = np.where(two_adult, separated[safe_two_adult_idx], False)
+    with_partner = two_adult & any_active & ~separated & ~partner_separated
     effective_partner = active_partner | with_partner
-    return with_partner, effective_partner, partner_sum
+
+    def partner_value(values, default=0.0):
+        arr = np.asarray(values)
+        return np.where(with_partner, arr[safe_two_adult_idx], default)
+
+    return with_partner, effective_partner, partner_value
 
 
 def _resolve_couple_income_override(
-    raw_values: np.ndarray, with_partner: np.ndarray, partner_sum, label: str
+    raw_values: np.ndarray, with_partner: np.ndarray, partner_value, label: str
 ) -> tuple[np.ndarray, np.ndarray]:
     """Share a single-partner override across a linked couple and reject conflicts."""
     with np.errstate(invalid="ignore"):
         own_sent = raw_values == -1.0
-        partner_has_ov = np.where(
-            with_partner,
-            partner_sum((~own_sent).astype(int)) > 0,
-            False,
-        )
-        partner_ov_val = np.where(
-            with_partner,
-            partner_sum(np.where(~own_sent, raw_values, 0.0)),
-            -1.0,
-        )
+        partner_has_ov = np.asarray(partner_value(~own_sent, False), dtype=bool)
+        partner_ov_val = np.asarray(partner_value(raw_values, -1.0), dtype=np.float64)
         both_ov = with_partner & ~own_sent & partner_has_ov
         if np.any(both_ov):
             conflict = both_ov & ~(
@@ -479,10 +186,11 @@ class familyboost_quarterly_tax_credit_income(Variable):
         "quarter unless overridden per quarter via "
         "familyboost_tax_credit_income_q1..q4. Sentinel -1 derives 25% of "
         "combined annual taxable income (including a linked partner's taxable "
-        "income under s MH 4(7)). In dataset runs without situation_input, "
-        "Core's float32 storage loses sub-cent precision above $131,072; "
-        "supply this quarterly override when exact cents matter near the "
-        "abatement threshold. Period-specific."
+        "income under s MH 4(7)). Because PolicyEngine Core stores currency "
+        "variables in float32, individual taxable_income values are exact to "
+        "the cent up to $131,072 (and exact for whole dollars up to $16.7M); "
+        "supply this quarterly override when sub-cent precision above "
+        "$131,072 matters near the abatement threshold. Period-specific."
     )
     reference = (BUDGET_2024_URL, REMEDIAL_2025_URL)
     unit = NZD
@@ -578,15 +286,18 @@ def _make_quarter_income_var(q: int, label_q: str):
 
 def _make_quarter_separated_var(q: int, label_q: str):
     class _QuarterSeparated(Variable):
-        value_type = bool
+        value_type = int
         entity = Person
         definition_period = YEAR
+        quantity_type = QuantityType.STOCK
+        default_value = -1
         label = f"Separated with no partner at end of quarter {q} ({label_q})"
         documentation = (
             f"Quarter-specific override of separation status at the end of "
             f"quarter {q} ({label_q}) under Income Tax Act 2007 ss MH 3(7) "
-            "and MH 4(8). When omitted for a person, falls back to "
-            "familyboost_separated_no_partner_at_quarter_end. Period-specific."
+            "and MH 4(8). Accepts True/1, False/0, or sentinel -1 (default) "
+            "to fall back to familyboost_separated_no_partner_at_quarter_end. "
+            "Period-specific."
         )
         reference = REMEDIAL_2025_URL
 
@@ -596,16 +307,18 @@ def _make_quarter_separated_var(q: int, label_q: str):
 
 def _make_quarter_partner_claimant_var(q: int, label_q: str):
     class _QuarterPartnerClaimant(Variable):
-        value_type = bool
+        value_type = int
         entity = Person
         definition_period = YEAR
+        quantity_type = QuantityType.STOCK
+        default_value = -1
         label = f"Partner is FamilyBoost claimant for quarter {q} ({label_q})"
         documentation = (
             f"Quarter-specific override indicating whether the person's "
             f"relationship partner is the couple's FamilyBoost claimant for "
             f"quarter {q} ({label_q}) under Income Tax Act 2007 s MH 3(6). "
-            "When omitted for a person, falls back to "
-            "familyboost_partner_is_claimant. Period-specific."
+            "Accepts True/1, False/0, or sentinel -1 (default) to fall back "
+            "to familyboost_partner_is_claimant. Period-specific."
         )
         reference = (BUDGET_2024_URL, REMEDIAL_2025_URL)
 
@@ -635,12 +348,15 @@ familyboost_partner_is_claimant_q4 = _make_quarter_partner_claimant_var(4, "Jan-
 
 
 def _resolve_quarter_bool(person, q_var: str, annual_vals: np.ndarray, period):
-    """Apply per-person explicit quarter bool override on top of annual fallback."""
-    explicit = _per_person_explicit_mask(person, q_var, period)
-    if not np.any(explicit):
+    """Apply per-person explicit quarter bool override (-1 fallback, 0/1) on annual fallback."""
+    if not _has_recorded_explicit_input(person, q_var, period):
         return annual_vals
-    q_vals = np.asarray(entity_values(person, q_var, period), dtype=bool)
-    return np.where(explicit, q_vals, annual_vals)
+    q_raw = np.asarray(entity_values(person, q_var, period), dtype=np.int64)
+    if np.any((q_raw < -1) | (q_raw > 1)):
+        raise ValueError(
+            f"{q_var} must be True/1, False/0, or -1 to inherit the annual fallback."
+        )
+    return np.where(q_raw == -1, annual_vals, q_raw == 1)
 
 
 class familyboost_tax_credit(Variable):
@@ -766,7 +482,7 @@ class familyboost_tax_credit(Variable):
                 period,
             )
 
-            with_partner, effective_partner, partner_sum = _linked_partner_context(
+            with_partner, effective_partner, partner_value = _linked_partner_context(
                 person, period, q_separated
             )
 
@@ -778,13 +494,13 @@ class familyboost_tax_credit(Variable):
             q_only_resolved, q_only_sent = _resolve_couple_income_override(
                 q_inc_raw_inputs[q_idx - 1],
                 with_partner,
-                partner_sum,
+                partner_value,
                 f"familyboost_tax_credit_income_q{q_idx}",
             )
             annual_resolved, annual_sent = _resolve_couple_income_override(
                 raw_annual_q_income,
                 with_partner,
-                partner_sum,
+                partner_value,
                 "familyboost_quarterly_tax_credit_income",
             )
             effective_q_inc_raw = np.where(
@@ -797,16 +513,17 @@ class familyboost_tax_credit(Variable):
             with np.errstate(invalid="ignore"):
                 own_fee_valid = np.isfinite(q_fees_own) & (q_fees_own >= 0.0)
                 own_fee_clean = np.where(own_fee_valid, q_fees_own, 0.0)
-                partner_fee_nan = np.where(
-                    with_partner,
-                    partner_sum((~own_fee_valid).astype(int)) > 0,
-                    False,
+                partner_fee_valid = np.asarray(
+                    partner_value(own_fee_valid, True), dtype=bool
+                )
+                partner_fee_clean = np.asarray(
+                    partner_value(own_fee_clean, 0.0), dtype=np.float64
                 )
                 household_fees = np.where(
                     with_partner,
                     np.where(
-                        own_fee_valid & ~partner_fee_nan,
-                        own_fee_clean + partner_sum(own_fee_clean),
+                        own_fee_valid & partner_fee_valid,
+                        _sum_decimal_float64([own_fee_clean, partner_fee_clean]),
                         np.nan,
                     ),
                     q_fees_own,
@@ -817,9 +534,14 @@ class familyboost_tax_credit(Variable):
                 )
 
             # Under s MH 3(6), only one partner in a linked couple receives FamilyBoost.
-            both_can_claim = with_partner & can_claim & (partner_sum(can_claim) > 0)
+            both_can_claim = (
+                with_partner
+                & can_claim
+                & np.asarray(partner_value(can_claim, False), dtype=bool)
+            )
             if np.any(both_can_claim):
-                is_second = both_can_claim & (idx > partner_sum(idx))
+                partner_idx = np.asarray(partner_value(idx, -1), dtype=np.int64)
+                is_second = both_can_claim & (idx > partner_idx)
                 entitled = can_claim & ~is_second
             else:
                 entitled = can_claim
@@ -839,23 +561,21 @@ class familyboost_tax_credit(Variable):
                 derived_q_income = np.zeros(person.count, dtype=np.float64)
             else:
                 if own_taxable is None:
-                    own_taxable = _exact_taxable_income_float64(person, period)
+                    own_taxable = _taxable_income_float64(person, period)
                 with np.errstate(invalid="ignore"):
                     own_finite = np.isfinite(own_taxable)
                     own_clean = np.where(own_finite, own_taxable, 0.0)
-                    partner_taxable = np.where(
-                        with_partner, partner_sum(own_clean), 0.0
+                    partner_taxable = np.asarray(
+                        partner_value(own_clean, 0.0), dtype=np.float64
                     )
-                    partner_nonfinite = np.where(
-                        with_partner,
-                        partner_sum((~own_finite).astype(int)) > 0,
-                        False,
+                    partner_finite = np.asarray(
+                        partner_value(own_finite, True), dtype=bool
                     )
                     combined_annual = np.where(
                         with_partner,
                         np.where(
-                            own_finite & ~partner_nonfinite,
-                            _sum_exact_cents_float64([own_clean, partner_taxable]),
+                            own_finite & partner_finite,
+                            _sum_decimal_float64([own_clean, partner_taxable]),
                             np.nan,
                         ),
                         own_taxable,
