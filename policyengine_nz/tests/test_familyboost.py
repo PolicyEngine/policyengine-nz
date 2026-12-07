@@ -1278,3 +1278,247 @@ def test_familyboost_sol_r9_null_alias_neutralized_end_date_2022_override_and_fl
     assert sim_cent.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
         6_240.0, abs=0.01
     )
+
+
+def test_familyboost_sol_r10_reforms_set_input_abolitions_shape_and_carryover():
+    from policyengine_core.parameters import ParameterNode
+    from policyengine_core.periods import YEAR
+    from policyengine_core.reforms import Reform
+    from policyengine_core.variables import Variable
+    from policyengine_nz.entities import Person
+
+    sit_partial_high = {
+        "people": {
+            "a": {
+                "age": {"2027": 35},
+                "employment_income": {"2027": 200_000},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+            "b": {
+                "age": {"2027": 35},
+                "taxable_income": {"2027": 230_000},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+        },
+        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+    }
+
+    # 1a. Metadata-only defined_for reform preserves B's explicit $230k override.
+    class _DefinedForMetaReform(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                defined_for = "receiving_nz_super"
+
+            self.update_variable(taxable_income)
+
+    sim_df = Simulation(
+        tax_benefit_system=_DefinedForMetaReform(NewZealandTaxBenefitSystem()),
+        situation=sit_partial_high,
+    )
+    assert sim_df.calculate("income_tax", 2027)[1] == pytest.approx(68_777.5, abs=0.1)
+    assert list(sim_df.calculate("familyboost_tax_credit", 2027)) == pytest.approx(
+        [6_240.0, 0.0], abs=0.01
+    )
+
+    # 1b. Post-load Simulation.apply_reform preserves previously relocated $50k override.
+    class _ReplacementFormula(Reform):
+        def apply(self):
+            class taxable_income(Variable):
+                value_type = float
+                entity = Person
+                definition_period = YEAR
+
+                def formula(person, period):
+                    return person("employment_income", period)
+
+            self.update_variable(taxable_income)
+
+    sit_post = {
+        "people": {
+            "a": {
+                "age": {"2027": 35},
+                "employment_income": {"2027": 200_000},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+            "b": {
+                "age": {"2027": 35},
+                "employment_income": {"2027": 230_000},
+                "taxable_income": {"2027": 50_000},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+        },
+        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+    }
+    sim_post = _sim(sit_post)
+    sim_post.apply_reform(_ReplacementFormula)
+    assert list(sim_post.calculate("familyboost_tax_credit", 2027)) == pytest.approx(
+        [2_040.0, 6_240.0], abs=0.01
+    )
+
+    # 1c. Declarative replacement (adds = ["employment_income"]) computes A=$200k ($2,040) & B=$50k ($6,240).
+    class _DeclarativeAdds(Reform):
+        def apply(self):
+            class taxable_income(Variable):
+                value_type = float
+                entity = Person
+                definition_period = YEAR
+                adds = ["employment_income"]
+
+            self.update_variable(taxable_income)
+
+    sim_adds = Simulation(
+        tax_benefit_system=_DeclarativeAdds(NewZealandTaxBenefitSystem()),
+        situation=sit_post,
+    )
+    assert list(sim_adds.calculate("familyboost_tax_credit", 2027)) == pytest.approx(
+        [2_040.0, 6_240.0], abs=0.01
+    )
+
+    # 2. sim.set_input("taxable_income", 2027, [230_000, 50_000]) supersedes original partial mask.
+    sim_set = Simulation(
+        tax_benefit_system=_ReplacementFormula(NewZealandTaxBenefitSystem()),
+        situation=sit_post,
+    )
+    sim_set.set_input("taxable_income", 2027, [230_000.0, 50_000.0])
+    assert list(sim_set.calculate("familyboost_tax_credit", 2027)) == pytest.approx(
+        [0.0, 6_240.0], abs=0.01
+    )
+
+    # 3a. gov.abolitions.taxable_income abolishes taxable_income -> $6,240 even with $200k wages.
+    class _AbolishParam(Reform):
+        def apply(self):
+            def _modify(parameters):
+                parameters.gov.abolitions.taxable_income.update(
+                    period="year:2000:100", value=True
+                )
+                return parameters
+
+            self.modify_parameters(_modify)
+
+    sim_abol = Simulation(
+        tax_benefit_system=_AbolishParam(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        },
+    )
+    assert sim_abol.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    # 3b. Neutralized variable with reformed default_value = 200_000 uses $200k -> $2,040.
+    class _NeutralNonZeroDefault(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                default_value = 200_000.0
+
+            self.update_variable(taxable_income)
+            self.neutralize_variable("taxable_income")
+
+    sim_nzdef = Simulation(
+        tax_benefit_system=_NeutralNonZeroDefault(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        },
+    )
+    assert sim_nzdef.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        2_040.0, abs=0.01
+    )
+
+    # 4a. Column-shaped (n, 1) replacement formula result does not raise broadcasting error.
+    class _ColumnShapeReform(Reform):
+        def apply(self):
+            class taxable_income(Variable):
+                value_type = float
+                entity = Person
+                definition_period = YEAR
+
+                def formula(person, period):
+                    return person("employment_income", period).reshape((-1, 1))
+
+            self.update_variable(taxable_income)
+
+    sim_col = Simulation(
+        tax_benefit_system=_ColumnShapeReform(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        },
+    )
+    assert sim_col.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        2_040.0, abs=0.01
+    )
+
+    # 4b. Formula returning None with carry-over keeps prior $230k input -> $0 credit.
+    class _NoneFormulaReform(Reform):
+        def apply(self):
+            class taxable_income(Variable):
+                value_type = float
+                entity = Person
+                definition_period = YEAR
+
+                def formula(person, period):
+                    return None
+
+            self.update_variable(taxable_income)
+
+    tbs_carry = _NoneFormulaReform(NewZealandTaxBenefitSystem())
+    tbs_carry.auto_carry_over_input_variables = True
+    sim_carry = Simulation(
+        tax_benefit_system=tbs_carry,
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2026": 34, "2027": 35},
+                    "taxable_income": {"2026": 230_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        },
+    )
+    assert sim_carry.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        0.0, abs=0.01
+    )
+
+    # 4c. Period after var.end with carry-over keeps valid prior-year $230k input -> $0 credit.
+    class _EndedFormulaReform(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                end = "2026-12-31"
+
+            self.update_variable(taxable_income)
+
+    tbs_dated = _EndedFormulaReform(NewZealandTaxBenefitSystem())
+    tbs_dated.auto_carry_over_input_variables = True
+    sim_dated = Simulation(
+        tax_benefit_system=tbs_dated,
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2026": 34, "2027": 35},
+                    "taxable_income": {"2026": 230_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        },
+    )
+    assert sim_dated.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        0.0, abs=0.01
+    )

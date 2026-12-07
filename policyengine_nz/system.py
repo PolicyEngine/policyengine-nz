@@ -337,13 +337,22 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
             relocate_periods: dict[str, set[str]] = {}
             fill_default_periods: dict[str, set[str]] = {}
             custom_formula_periods: dict[str, set[str]] = {}
+            has_declarative = bool(
+                getattr(var, "adds", None) or getattr(var, "subtracts", None)
+            )
+            has_defined_for = getattr(var, "defined_for", None) is not None
             for ckey, explicit_ids in partial_periods.items():
                 formula_fn = var.get_formula(periods.period(ckey))
-                if formula_fn is not None and getattr(
-                    formula_fn, "_supports_partial_override_relocation", False
+                if (
+                    formula_fn is not None
+                    and getattr(
+                        formula_fn, "_supports_partial_override_relocation", False
+                    )
+                    and not has_defined_for
+                    and not has_declarative
                 ):
                     relocate_periods[ckey] = explicit_ids
-                elif formula_fn is None:
+                elif formula_fn is None and not has_declarative:
                     if float(var.default_value) != 0.0:
                         fill_default_periods[ckey] = explicit_ids
                 else:
