@@ -287,17 +287,21 @@ class winter_energy_payment_has_dependent_children(Variable):
         child_role = person.has_role(BenefitUnit.CHILD)
         with np.errstate(invalid="ignore"):
             dep_child = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
-        # Require the dependent child to belong to both the same benefit unit
-        # and the same household so unrelated households sharing a default
-        # benefit unit do not affect each other.
-        hh_has_dep_child = person.household.sum(dep_child) > 0
-        unit_has_dep_child = (
-            person.benefit_unit.sum(dep_child, role=BenefitUnit.CHILD) > 0
+        # Require at least one dependent child to belong to BOTH the same
+        # benefit unit AND the same household as the adult (never satisfied by
+        # one child in the benefit unit elsewhere and a different child in the
+        # household).
+        bu_ids = person.benefit_unit.members_entity_id
+        hh_ids = person.household.members_entity_id
+        dep_pairs = set(zip(bu_ids[dep_child].tolist(), hh_ids[dep_child].tolist()))
+        has_same_bu_hh_dep_child = np.array(
+            [(b, h) in dep_pairs for b, h in zip(bu_ids.tolist(), hh_ids.tolist())],
+            dtype=bool,
         )
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
-        auto = (adult & unit_has_dep_child & hh_has_dep_child) | sole_parent
+        auto = (adult & has_same_bu_hh_dep_child) | sole_parent
         status = entity_values(
             person, "winter_energy_payment_dependent_child_status", period
         )
@@ -413,10 +417,17 @@ def _payable_winter_days(person, period, parameters):
     )
     with np.errstate(invalid="ignore"):
         valid = np.isfinite(absent_days)
-        excess = np.where(valid, np.maximum(0.0, absent_days - limit), winter_days)
+        # When absence_disq is true (s 220(2)(b)), the absent days themselves
+        # are not payable, while the remaining winter days in NZ remain payable.
+        # Otherwise, up to `limit` (28) absent days remain payable.
+        unpaid_absent = np.where(
+            absence_disq,
+            absent_days,
+            np.maximum(0.0, absent_days - limit),
+        )
         days = np.where(
-            valid & ~(absence_disq & (absent_days > 0.0)),
-            np.maximum(0.0, winter_days - excess),
+            valid,
+            np.maximum(0.0, winter_days - unpaid_absent),
             0.0,
         )
     return days, winter_days
@@ -484,21 +495,27 @@ def _compute_entitled(person, period, parameters, use_modelled_amounts):
     )
     with_partner, _, partner_sum = _linked_couple_context(person, period)
 
-    # Under section 73(2), opting out of a partnered-rate payment requires both
-    # partners to elect out. For an unlinked person or when only one partner is
-    # otherwise eligible, their own opt-out applies directly.
+    # Under section 73(2), opting out of a relationship-rate payment requires
+    # both partners to elect out whenever the person is in a linked couple
+    # (even if the other partner is individually disqualified). For an unlinked
+    # person, their own opt-out applies directly.
     base_eligible = qualifying & ~hospital_terminated & ~care_disqualified
-    both_base_eligible = with_partner & base_eligible & (partner_sum(base_eligible) > 0)
     effective_opt_out = np.where(
-        both_base_eligible,
+        with_partner,
         opted_out & (partner_sum(opted_out) > 0),
         opted_out,
     )
     eligible_after_opt_out = base_eligible & ~effective_opt_out
 
+    payable_days, _ = _payable_winter_days(person, period, parameters)
+    has_payable_days = payable_days > 0.0
+
     # Do not let a stale partner_determined_entitled flag suppress an eligible
-    # partner when the linked partner is disqualified or opted out.
-    partner_can_take = with_partner & (partner_sum(eligible_after_opt_out) > 0)
+    # partner when the linked partner is disqualified, opted out, or has zero
+    # payable winter days (e.g. absent all winter under s 220).
+    partner_can_take = with_partner & (
+        partner_sum(eligible_after_opt_out & has_payable_days) > 0
+    )
     effective_partner_determined = np.where(
         with_partner,
         partner_entitled & partner_can_take,
@@ -514,8 +531,6 @@ def _compute_entitled(person, period, parameters, use_modelled_amounts):
         with_partner & individual_entitled & (partner_sum(individual_entitled) > 0)
     )
     if np.any(both_entitled):
-        payable_days, _ = _payable_winter_days(person, period, parameters)
-        has_payable_days = payable_days > 0.0
         partner_has_payable_days = partner_sum(has_payable_days) > 0
         defer_due_to_absence = (
             both_entitled & ~has_payable_days & partner_has_payable_days
