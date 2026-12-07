@@ -90,26 +90,26 @@ def test_student_loan_s72_s77_s78_branches_500_thresholds_and_sch3_losses():
                     "self_employment_income": {"2027": -5_000},
                     "has_student_loan": {"2027": True},
                 },
-                # s 72(a)(i): ANI = $499.99 (< $500) -> EOY = $0
+                # s 72(a): ANI = $499.99 (< $500) -> EOY = $0
                 "below_500_ani": {
                     "age": {"2027": 28},
                     "employment_income": {"2027": 50_000},
                     "investment_income": {"2027": 499.99},
                     "has_student_loan": {"2027": True},
                 },
-                # s 72(a)(ii): combined = $24,627.99 (< $24,128 + $500 = $24,628) -> EOY = $0
+                # s 72(a): combined = $24,627.99 (< $24,128 + $500 = $24,628) -> EOY = $0
                 "below_500_excess": {
                     "age": {"2027": 28},
                     "investment_income": {"2027": 24_627.99},
                     "has_student_loan": {"2027": True},
                 },
-                # s 72(a)(ii): combined = $24,628 exact -> EOY = $60.00
+                # s 72(a): combined = $24,628 exact -> EOY = $60.00
                 "at_500_excess": {
                     "age": {"2027": 28},
                     "investment_income": {"2027": 24_628.00},
                     "has_student_loan": {"2027": True},
                 },
-                # s 72(b): new borrower exempt from EOY
+                # s 72 opening words: new borrower exempt from EOY
                 "new_borrower": {
                     "age": {"2027": 20},
                     "investment_income": {"2027": 35_000},
@@ -376,4 +376,76 @@ def test_student_loan_sol_r2_s191_borrower_isolation_activity_losses_cents_benef
     ] == pytest.approx(0.0)
     assert sim_new_inf.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
         0.0
+    )
+
+
+def test_student_loan_sol_r3_negative_net_with_losses_override_caps_and_nz_super_payroll():
+    # 1. Negative net self-employment (-$9,000) + $10,000 separate business losses:
+    #    add back before flooring -> $1,000 positive activity income -> $120 EOY (NOT $1,200!).
+    sim_neg_loss = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 30},
+                    "employment_income": {"2027": 50_000},
+                    "self_employment_income": {"2027": -9_000},
+                    "self_employment_activity_losses": {"2027": 10_000},
+                    "has_student_loan": {"2027": True},
+                }
+            }
+        }
+    )
+    assert sim_neg_loss.calculate(
+        "student_loan_end_of_year_repayment_obligation", 2027
+    )[0] == pytest.approx(120.0, abs=0.01)
+
+    # 2. Direct payroll override respects period-only borrower status AND opening balance cap!
+    sim_ov_no_loan = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2026": 26, "2027": 27},
+                    "has_student_loan": {"2026": True},
+                    "student_loan_payroll_deduction": {"2027": 500.0},
+                }
+            }
+        }
+    )
+    assert sim_ov_no_loan.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
+        0.0
+    )
+
+    sim_ov_cap = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 27},
+                    "has_student_loan": {"2027": True},
+                    "student_loan_payroll_deduction": {"2027": 500.0},
+                    "student_loan_opening_balance": {"2027": 100.0},
+                }
+            }
+        }
+    )
+    assert sim_ov_cap.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
+        100.0, abs=0.01
+    )
+
+    # 3. $30,000 gross NZ Super as sole PAYE income -> ($30,000 - $24,128)*0.12 = $704.64 payroll!
+    sim_nzs = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 67},
+                    "nz_superannuation": {"2027": 30_000},
+                    "has_student_loan": {"2027": True},
+                }
+            }
+        }
+    )
+    assert sim_nzs.calculate("student_loan_payroll_deduction", 2027)[
+        0
+    ] == pytest.approx(704.64, abs=0.01)
+    assert sim_nzs.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
+        704.64, abs=0.01
     )
