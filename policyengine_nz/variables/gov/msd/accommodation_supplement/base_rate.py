@@ -233,9 +233,17 @@ class accommodation_supplement_weekly_base_rate(Variable):
             + super_rates.couple_each * partner_super_paid,
             partnered_jobseeker,
         )
+        partner_jobseeker_paid_rate = partner_value(
+            person,
+            where(
+                jobseeker_paid,
+                where(sole_parent & has_children, sole_parent_rate, clause_g),
+                0.0,
+            ),
+        )
         partnered_sps = (
             sps_weekly * (1 + partner_sps_paid)
-            + clause_g * partner_jobseeker_paid
+            + partner_jobseeker_paid_rate
             + super_rates.couple_each * partner_super_paid
         )
         partnered_super = (

@@ -37,6 +37,7 @@ def total_dependent_children(person, period):
 def _partner_sps_sole_parent(person, period):
     """Whether a linked partnered adult receives Sole Parent Support as a sole parent."""
     from policyengine_core.errors import ParameterNotFoundError
+    from policyengine_nz.working_for_families import entity_values
 
     try:
         sps_min_age = person.simulation.tax_benefit_system.parameters(
@@ -44,17 +45,25 @@ def _partner_sps_sole_parent(person, period):
         ).gov.msd.sole_parent_support.payment_rates.eligibility.minimum_age
     except ParameterNotFoundError:
         sps_min_age = 20
-    age = person("age", period)
+    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
     direct_sps = (
-        person("sole_parent_support", period) > 0
+        np.asarray(
+            entity_values(person, "sole_parent_support", period), dtype=np.float64
+        )
+        > 0.0
         if has_explicit_input(person, "sole_parent_support", period)
-        else False
+        else np.zeros(person.count, dtype=bool)
     )
     receiving_sps = (
-        person("receiving_sole_parent_support", period) & (age >= sps_min_age)
+        np.asarray(
+            entity_values(person, "receiving_sole_parent_support", period), dtype=bool
+        )
+        & (age >= sps_min_age)
     ) | direct_sps
-    sps_sole_parent = receiving_sps & person("is_sole_parent", period)
-    has_partner = person("has_partner", period)
+    sps_sole_parent = receiving_sps & np.asarray(
+        entity_values(person, "is_sole_parent", period), dtype=bool
+    )
+    has_partner = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
     partnered_pair = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
     return partnered_pair & (partner_value(person, sps_sole_parent.astype(int)) > 0)
 
@@ -180,10 +189,15 @@ def partner_jobseeker_awards(person, period, parameters):
     sps_min_age = parameters(
         period
     ).gov.msd.sole_parent_support.payment_rates.eligibility.minimum_age
+    from policyengine_nz.working_for_families import entity_values
+
     direct_sps = (
-        person("sole_parent_support", period) > 0
+        np.asarray(
+            entity_values(person, "sole_parent_support", period), dtype=np.float64
+        )
+        > 0.0
         if has_explicit_input(person, "sole_parent_support", period)
-        else False
+        else np.zeros(person.count, dtype=bool)
     )
     sps = (
         person("receiving_sole_parent_support", period) & (age >= sps_min_age)

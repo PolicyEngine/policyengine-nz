@@ -788,3 +788,69 @@ def test_sps_jobseeker_isolation_sole_parent_child_evidence_as_equivalence_and_2
     assert list(
         sim_as_partner_sp.calculate("accommodation_supplement", 2027)
     ) == pytest.approx([1_768.0, 1_768.0], abs=0.01)
+
+    # 7. Column-shaped direct SPS input [[0], [20000]] in 2021 does NOT crash
+    #    Accommodation Supplement for an unrelated applicant.
+    sim_col_sps = _sim(
+        {
+            "people": {
+                "applicant": {
+                    "age": {"2021": 35},
+                    "accommodation_supplement_area": {"2021": 1},
+                    "accommodation_supplement_weekly_costs": {"2021": 350},
+                    "accommodation_supplement_assessed_weekly_base_rate": {"2021": 500},
+                    "accommodation_supplement_beneficiary_status": {
+                        "2021": "BENEFICIARY"
+                    },
+                    "accommodation_supplement_cash_assets": {"2021": 0},
+                },
+                "other": {"age": {"2021": 30}},
+            },
+            "benefit_units": {
+                "bu1": {"adults": ["applicant"]},
+                "bu2": {"adults": ["other"]},
+            },
+        }
+    )
+    sim_col_sps.set_input("sole_parent_support", 2021, [[0.0], [20_000.0]])
+    assert sim_col_sps.calculate("accommodation_supplement", 2021)[0] == pytest.approx(
+        8_216.0, abs=0.01
+    )
+
+    # 8. SPS-side AS base rate counts a linked Jobseeker partner's clause 6
+    #    sole-parent rate ($521.52) rather than clause 1(g) ($334.70).
+    sim_cl6_sps = _sim(
+        {
+            "people": {
+                "js_cl6": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "is_sole_parent": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 350},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "sps_partner": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "is_sole_parent": {"2027": True},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 350},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "benefit_units": {
+                "bu": {"adults": ["js_cl6", "sps_partner"], "children": ["child"]}
+            },
+        }
+    )
+    expected_cl6_base = 521.52 + 521.52 + 7_921.0 / 52.0
+    assert list(
+        sim_cl6_sps.calculate("accommodation_supplement_weekly_base_rate", 2027)[:2]
+    ) == pytest.approx([expected_cl6_base, expected_cl6_base], abs=0.01)
+    assert list(
+        sim_cl6_sps.calculate("accommodation_supplement", 2027)[:2]
+    ) == pytest.approx([1_872.0, 1_872.0], abs=0.01)
