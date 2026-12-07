@@ -1,0 +1,1 @@
+Add Winter Energy Payment (`winter_energy_payment`, `entitled_to_winter_energy_payment`, `winter_energy_payment_payable`, `winter_energy_payment_rate`, and weekly/fortnightly instalments) under Social Security Act 2018 sections 70-75, 220, and Schedule 4 Part 8, including the temporary 2020 COVID-19 doubling and linked-couple single-payment allocation.
