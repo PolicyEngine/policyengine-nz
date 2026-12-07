@@ -1,8 +1,12 @@
 """Winter Energy Payment calculation (Social Security Act 2018, ss 70-75, 220, Sch 4 Pt 8)."""
 
+from policyengine_core.periods import Instant
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    calculation_amount,
+)
 from policyengine_nz.working_for_families import entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
@@ -10,19 +14,53 @@ SCH4_PT8 = (
     "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118454/"
 )
 DEPENDENT_CHILD_AGE_LIMIT = 18
+DAYS_PER_WEEK = 7.0
 
 
-def _ceil_to_cent(values):
-    """Round positive currency amounts up to the nearest cent (SSA s 74(3)).
+def _winter_instant(period):
+    """Return the winter-start Instant corresponding to a NZ tax year period.
 
-    Computes ``ceil(values * 100) / 100`` in float64 with a small tolerance
-    (``1e-11``) so exact cent multiples (e.g. ``700 / 20 = 35.00``) do not
-    round up by an extra cent due to binary floating-point representation.
+    Bare year ``N`` (starting 1 January ``N``) represents NZ tax year
+    ``(N-1)-N`` ending 31 March ``N``, whose winter period falls in calendar
+    year ``N - 1``. An April-anchored tax year ``year:Y-04`` (starting 1 April
+    ``Y``) has its winter period in calendar year ``Y``. The initial 2018
+    transitional winter began on 1 July 2018; subsequent winters begin on
+    1 May.
     """
-    arr = np.asarray(values, dtype=np.float64)
-    scaled = arr * 100.0
+    start = period.start
+    winter_year = start.year - 1 if start.month < 4 else start.year
+    if winter_year == 2018:
+        return Instant((2018, 7, 1))
+    return Instant((winter_year, 5, 1))
+
+
+def _wep_params(parameters, period):
+    """Read Winter Energy Payment parameters at the period's winter instant."""
+    return parameters(_winter_instant(period)).gov.msd.winter_energy.payment_rates
+
+
+def _positive_divisor(value, name):
+    divisor = float(value)
+    if not np.isfinite(divisor) or divisor <= 0.0:
+        raise ValueError(
+            f"Winter Energy Payment parameter {name} must be finite and positive, "
+            f"got {divisor!r}."
+        )
+    return divisor
+
+
+def _ceil_to_cent(amounts, divisor):
+    """Round ``amounts / divisor`` up to the nearest cent (SSA s 74(3)).
+
+    Recovers exact cents from Core's float32 storage via ``calculation_amount``
+    before dividing in float64 so cents-valued reforms (such as ``$440.22 / 22``
+    = ``$20.01``) do not suffer spurious one-cent round-ups from float32 noise.
+    """
+    recovered = np.asarray(calculation_amount(amounts), dtype=np.float64)
+    quotient = recovered / divisor
+    scaled = quotient * 100.0
     ceiled = np.ceil(scaled - 1e-11) / 100.0
-    return np.where(np.isfinite(arr), np.maximum(0.0, ceiled), np.nan)
+    return np.where(np.isfinite(recovered), np.maximum(0.0, ceiled), np.nan)
 
 
 class WinterEnergyQualifyingBenefitStatus(Enum):
@@ -32,7 +70,10 @@ class WinterEnergyQualifyingBenefitStatus(Enum):
 
 
 class WinterEnergyDependentChildStatus(Enum):
-    AUTOMATIC = "Inferred from benefit unit children under 18 or is_sole_parent"
+    AUTOMATIC = (
+        "Inferred from non-independent benefit unit children under 18 in the "
+        "same household or is_sole_parent"
+    )
     HAS_CHILDREN = "Has one or more dependent children"
     NO_CHILDREN = "Has no dependent children"
 
@@ -79,8 +120,9 @@ class winter_energy_payment_dependent_child_status(Variable):
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
         "Part 8 clause 1(b). AUTOMATIC treats an adult in a benefit unit with "
-        "a child-role member aged under 18, or anyone with is_sole_parent=True, "
-        "as having dependent children."
+        "a child-role member aged under 18 in the same household who is not "
+        "marked is_financially_independent, or anyone with "
+        "is_sole_parent=True, as having dependent children."
     )
     reference = SCH4_PT8
 
@@ -92,7 +134,9 @@ class winter_energy_payment_opted_out(Variable):
     label = "Valid election not to receive Winter Energy Payment (s 73)"
     documentation = (
         "Whether the person has a valid election in force under section 73 not "
-        "to receive the Winter Energy Payment."
+        "to receive the Winter Energy Payment. For a linked couple in a "
+        "two-adult benefit unit where both qualify, section 73(2) requires "
+        "both partners to elect out to cancel the partnered payment."
     )
     reference = SSA + "DLM6783235.html"
 
@@ -105,10 +149,12 @@ class winter_energy_payment_partner_determined_entitled(Variable):
     documentation = (
         "Whether MSD has determined that the person's spouse or partner is the "
         "one entitled to the Winter Energy Payment under section 72(2)(a). When "
-        "left False for both partners in a linked two-adult partnered benefit "
-        "unit where both otherwise qualify, the model automatically assigns the "
-        "payment to the first qualifying adult so the couple receives one "
-        "$700 payment rather than two."
+        "both partners in a linked two-adult partnered benefit unit otherwise "
+        "qualify and neither sets this flag, the model assigns entitlement to "
+        "the first qualifying adult with positive payable winter days so the "
+        "couple receives one partnered payment rather than two. If a linked "
+        "partner is disqualified or has zero payable winter days, this flag "
+        "does not suppress the remaining eligible partner."
     )
     reference = SSA + "DLM6783233.html"
 
@@ -199,10 +245,11 @@ class winter_energy_payment_absent_days(Variable):
     quantity_type = QuantityType.STOCK
     label = "Days absent from New Zealand during the winter period (s 220)"
     documentation = (
-        "Number of days absent from New Zealand during the winter period. "
-        "Under section 220(2), Winter Energy Payment remains payable for "
-        "absences of up to 28 days (provided section 72 eligibility continues); "
-        "an absence exceeding 28 days makes it not payable."
+        "Non-negative number of days absent from New Zealand during the winter "
+        "period. Under section 220(2), up to 28 absent days remain payable "
+        "(provided section 72 eligibility continues); absent days exceeding 28 "
+        "reduce payable winter days proportionally across the winter period "
+        "(154 days in a 22-week winter). Negative values raise ValueError."
     )
     reference = SSA + "DLM6783556.html"
 
@@ -213,9 +260,9 @@ class winter_energy_payment_absence_disqualifies_s72(Variable):
     definition_period = YEAR
     label = "Absence from New Zealand breaks section 72 eligibility (s 220(2))"
     documentation = (
-        "Whether an absence from New Zealand during the winter period affects "
-        "section 72 eligibility, disqualifying payment under section 220(2) "
-        "even if the absence is 28 days or less."
+        "Whether an absence from New Zealand during the winter period breaks "
+        "section 72 eligibility, reducing payable winter days to zero under "
+        "section 220(2) even if the absence is 28 days or less."
     )
     reference = SSA + "DLM6783556.html"
 
@@ -233,18 +280,24 @@ class winter_energy_payment_has_dependent_children(Variable):
 
     def formula(person, period, parameters):
         age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-        with np.errstate(invalid="ignore"):
-            unit_has_child = (
-                person.benefit_unit.sum(
-                    age < DEPENDENT_CHILD_AGE_LIMIT, role=BenefitUnit.CHILD
-                )
-                > 0
-            )
+        fin_indep = np.asarray(
+            entity_values(person, "is_financially_independent", period), dtype=bool
+        )
         adult = person.has_role(BenefitUnit.ADULT)
+        child_role = person.has_role(BenefitUnit.CHILD)
+        with np.errstate(invalid="ignore"):
+            dep_child = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
+        # Require the dependent child to belong to both the same benefit unit
+        # and the same household so unrelated households sharing a default
+        # benefit unit do not affect each other.
+        hh_has_dep_child = person.household.sum(dep_child) > 0
+        unit_has_dep_child = (
+            person.benefit_unit.sum(dep_child, role=BenefitUnit.CHILD) > 0
+        )
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
-        auto = (adult & unit_has_child) | sole_parent
+        auto = (adult & unit_has_dep_child & hh_has_dep_child) | sole_parent
         status = entity_values(
             person, "winter_energy_payment_dependent_child_status", period
         )
@@ -269,7 +322,7 @@ class winter_energy_payment_residential_care_disqualified(Variable):
     reference = SSA + "DLM6783233.html"
 
     def formula(person, period, parameters):
-        p = parameters(period).gov.msd.winter_energy.payment_rates.residential_care
+        p = _wep_params(parameters, period).residential_care
         age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
         rcdss_qual = np.asarray(
             entity_values(person, "winter_energy_payment_rcdss_qualifying", period),
@@ -315,6 +368,60 @@ class winter_energy_payment_residential_care_disqualified(Variable):
         )
 
 
+def _linked_couple_context(person, period):
+    """Return ``(with_partner, effective_partnered, partner_sum)`` for a person.
+
+    Links two adults in the same two-adult benefit unit and same household
+    whenever at least one has ``has_partner=True``. Multi-household simulations
+    should assign each couple its own ``benefit_units`` entry.
+    """
+    unit = person.benefit_unit
+    adult = person.has_role(BenefitUnit.ADULT)
+    has_partner = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+    household = person.household.members_entity_id
+
+    def partner_sum(values):
+        return unit.sum(values, role=BenefitUnit.ADULT) - values
+
+    two_adult_same_hh = (
+        adult
+        & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
+        & (partner_sum(household) == household)
+    )
+    any_partnered = unit.sum(has_partner, role=BenefitUnit.ADULT) >= 1
+    with_partner = two_adult_same_hh & any_partnered
+    effective_partnered = has_partner | with_partner
+    return with_partner, effective_partnered, partner_sum
+
+
+def _payable_winter_days(person, period, parameters):
+    """Compute payable winter days per person after applying s 220 absence rules."""
+    p = _wep_params(parameters, period)
+    winter_weeks = _positive_divisor(p.winter_period_weeks, "winter_period_weeks")
+    winter_days = winter_weeks * DAYS_PER_WEEK
+    limit = float(p.absence_payable_days_limit)
+    absent_days = np.asarray(
+        entity_values(person, "winter_energy_payment_absent_days", period),
+        dtype=np.float64,
+    )
+    with np.errstate(invalid="ignore"):
+        if np.any(absent_days < 0.0):
+            raise ValueError("winter_energy_payment_absent_days cannot be negative.")
+    absence_disq = np.asarray(
+        entity_values(person, "winter_energy_payment_absence_disqualifies_s72", period),
+        dtype=bool,
+    )
+    with np.errstate(invalid="ignore"):
+        valid = np.isfinite(absent_days)
+        excess = np.where(valid, np.maximum(0.0, absent_days - limit), winter_days)
+        days = np.where(
+            valid & ~(absence_disq & (absent_days > 0.0)),
+            np.maximum(0.0, winter_days - excess),
+            0.0,
+        )
+    return days, winter_days
+
+
 def _qualifying_benefit_payable(person, period, use_modelled_amounts):
     """Determine whether each person receives a payable qualifying benefit."""
     veterans = np.asarray(
@@ -354,7 +461,7 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
     )
 
 
-def _compute_entitled(person, period, use_modelled_amounts):
+def _compute_entitled(person, period, parameters, use_modelled_amounts):
     qualifying = _qualifying_benefit_payable(person, period, use_modelled_amounts)
     partner_entitled = np.asarray(
         entity_values(
@@ -375,42 +482,54 @@ def _compute_entitled(person, period, use_modelled_amounts):
     opted_out = np.asarray(
         entity_values(person, "winter_energy_payment_opted_out", period), dtype=bool
     )
-    individual_entitled = (
-        qualifying
-        & ~partner_entitled
-        & ~hospital_terminated
-        & ~care_disqualified
-        & ~opted_out
+    with_partner, _, partner_sum = _linked_couple_context(person, period)
+
+    # Under section 73(2), opting out of a partnered-rate payment requires both
+    # partners to elect out. For an unlinked person or when only one partner is
+    # otherwise eligible, their own opt-out applies directly.
+    base_eligible = qualifying & ~hospital_terminated & ~care_disqualified
+    both_base_eligible = with_partner & base_eligible & (partner_sum(base_eligible) > 0)
+    effective_opt_out = np.where(
+        both_base_eligible,
+        opted_out & (partner_sum(opted_out) > 0),
+        opted_out,
     )
+    eligible_after_opt_out = base_eligible & ~effective_opt_out
 
-    # Under section 72(2)(a), only one partner in a relationship is entitled
-    # to the partnered Winter Energy Payment. In a linked two-adult partnered
-    # benefit unit where both partners are otherwise entitled (neither was
-    # explicitly marked partner_determined_entitled), assign entitlement to
-    # the first qualifying adult in the benefit unit so couples are not
-    # double-paid.
-    unit = person.benefit_unit
-    adult = person.has_role(BenefitUnit.ADULT)
-    has_partner = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
-    household = person.household.members_entity_id
-
-    def partner_sum(values):
-        return unit.sum(values, role=BenefitUnit.ADULT) - values
-
-    with_partner = (
-        adult
-        & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-        & (unit.sum(has_partner, role=BenefitUnit.ADULT) == 2)
-        & (partner_sum(household) == household)
+    # Do not let a stale partner_determined_entitled flag suppress an eligible
+    # partner when the linked partner is disqualified or opted out.
+    partner_can_take = with_partner & (partner_sum(eligible_after_opt_out) > 0)
+    effective_partner_determined = np.where(
+        with_partner,
+        partner_entitled & partner_can_take,
+        partner_entitled,
     )
+    individual_entitled = eligible_after_opt_out & ~effective_partner_determined
+
+    # Under section 72(2)(a), only one partner in a relationship is entitled.
+    # If both linked partners are still entitled, prefer a partner who has
+    # positive payable winter days (switching payee if one partner is absent
+    # all winter), breaking ties by selecting the first adult in the unit.
     both_entitled = (
         with_partner & individual_entitled & (partner_sum(individual_entitled) > 0)
     )
     if np.any(both_entitled):
+        payable_days, _ = _payable_winter_days(person, period, parameters)
+        has_payable_days = payable_days > 0.0
+        partner_has_payable_days = partner_sum(has_payable_days) > 0
+        defer_due_to_absence = (
+            both_entitled & ~has_payable_days & partner_has_payable_days
+        )
+        still_both = (
+            both_entitled
+            & ~defer_due_to_absence
+            & (partner_sum(both_entitled & ~defer_due_to_absence) > 0)
+        )
         idx = np.arange(person.count, dtype=np.int64)
-        # Keep the smaller index among the two linked entitled adults.
-        is_second_partner = both_entitled & (idx > partner_sum(idx))
-        individual_entitled = individual_entitled & ~is_second_partner
+        is_second_partner = still_both & (idx > partner_sum(idx))
+        individual_entitled = (
+            individual_entitled & ~defer_due_to_absence & ~is_second_partner
+        )
 
     return individual_entitled
 
@@ -424,16 +543,16 @@ class entitled_to_winter_energy_payment(Variable):
         "Whether the person meets section 72 entitlement for Winter Energy "
         "Payment (receives a payable qualifying benefit and is not disqualified "
         "under sections 72(2), 73, or 75). In a linked two-adult partnered "
-        "benefit unit where both qualify, only the first qualifying partner is "
-        "entitled under section 72(2)(a) unless overridden."
+        "benefit unit where both qualify, only one partner is entitled under "
+        "section 72(2)(a)."
     )
     reference = (SSA + "DLM6783233.html", SSA + "DLM6783235.html")
 
     def formula(person, period, parameters):
-        return _compute_entitled(person, period, use_modelled_amounts=False)
+        return _compute_entitled(person, period, parameters, use_modelled_amounts=False)
 
     def formula_2022_04_01(person, period, parameters):
-        return _compute_entitled(person, period, use_modelled_amounts=True)
+        return _compute_entitled(person, period, parameters, use_modelled_amounts=True)
 
 
 class winter_energy_payment_payable(Variable):
@@ -442,9 +561,8 @@ class winter_energy_payment_payable(Variable):
     definition_period = YEAR
     label = "Winter Energy Payment is payable (ss 72, 74, 220)"
     documentation = (
-        "Whether Winter Energy Payment is payable after applying the section "
-        "220 temporary absence rule (payable for absences up to 28 days during "
-        "the winter period if section 72 eligibility continues)."
+        "Whether any Winter Energy Payment is payable during the winter period "
+        "after applying the section 220 temporary absence rule."
     )
     reference = (SSA + "DLM6783233.html", SSA + "DLM6783556.html")
 
@@ -453,24 +571,8 @@ class winter_energy_payment_payable(Variable):
             entity_values(person, "entitled_to_winter_energy_payment", period),
             dtype=bool,
         )
-        absent_days = np.asarray(
-            entity_values(person, "winter_energy_payment_absent_days", period),
-            dtype=np.float64,
-        )
-        absence_disq = np.asarray(
-            entity_values(
-                person, "winter_energy_payment_absence_disqualifies_s72", period
-            ),
-            dtype=bool,
-        )
-        limit = float(
-            parameters(
-                period
-            ).gov.msd.winter_energy.payment_rates.absence_payable_days_limit
-        )
-        with np.errstate(invalid="ignore"):
-            absence_ok = (absent_days <= 0.0) | ((absent_days <= limit) & ~absence_disq)
-        return entitled & absence_ok
+        payable_days, _ = _payable_winter_days(person, period, parameters)
+        return entitled & (payable_days > 0.0)
 
 
 class winter_energy_payment_rate(Variable):
@@ -481,24 +583,23 @@ class winter_energy_payment_rate(Variable):
     documentation = (
         "Statutory Winter Energy Payment amount per winter period under "
         "Schedule 4 Part 8 ($450 single without dependent children; $700 couple "
-        "or with dependent children; temporarily $900/$1,400 from 1 May 2020 "
-        "to 30 April 2021), regardless of whether the person is entitled."
+        "or with dependent children; $265.91/$413.64 in the 2018 13-week "
+        "winter; temporarily $900/$1,400 in the 2020 winter), resolved for the "
+        "winter falling inside the requested NZ tax year."
     )
     reference = SCH4_PT8
     unit = NZD
 
     def formula(person, period, parameters):
-        p = parameters(period).gov.msd.winter_energy.payment_rates.rates
-        has_partner = np.asarray(
-            entity_values(person, "has_partner", period), dtype=bool
-        )
+        p = _wep_params(parameters, period).rates
+        _, effective_partnered, _ = _linked_couple_context(person, period)
         has_children = np.asarray(
             entity_values(
                 person, "winter_energy_payment_has_dependent_children", period
             ),
             dtype=bool,
         )
-        single_no_children = ~has_partner & ~has_children
+        single_no_children = ~effective_partnered & ~has_children
         return where(
             single_no_children,
             float(p.single_no_dependent_children),
@@ -512,14 +613,18 @@ class winter_energy_payment(Variable):
     definition_period = YEAR
     label = "Winter Energy Payment"
     documentation = (
-        "Annual tax-free Winter Energy Payment payable for the full winter "
-        "period (1 May to 1 October, 22 weeks) under sections 70-75 and "
-        "Schedule 4 Part 8 of the Social Security Act 2018. Exempt from income "
-        "tax under section CW 33(1)(a) of the Income Tax Act 2007 and excluded "
-        "from family scheme income. Rates start on 26 November 2018 (Social "
-        "Security Act 2018 commencement), with the temporary 2020 COVID-19 "
-        "doubling in force from 1 May 2020 to 30 April 2021 (covering bare "
-        "year 2021 / TY2020-21)."
+        "Annual tax-free Winter Energy Payment payable for the winter period "
+        "(1 May to 1 October, 22 weeks from 2019; 1 July to 1 October, 13 weeks "
+        "in 2018) under sections 70-75, 220, and Schedule 4 Part 8 of the "
+        "Social Security Act 2018. Exempt from income tax under section "
+        "CW 33(1)(a) of the Income Tax Act 2007 and excluded from family scheme "
+        "income. Reports the nominal Schedule 4 winter rate pro-rated by "
+        "payable winter days under section 220 (absences over 28 days reduce "
+        "payable days beyond day 28). For a linked couple, the full partnered "
+        "amount is assigned to the single entitled partner under section "
+        "72(2)(a) (note MSD operationally splits partnered main-benefit "
+        "payments 50/50). Both bare year N (TY (N-1)-N) and April-anchored "
+        "year:(N-1)-04 resolve the same winter period."
     )
     reference = (
         SSA + "DLM6783231.html",
@@ -530,61 +635,72 @@ class winter_energy_payment(Variable):
     unit = NZD
 
     def formula(person, period, parameters):
-        payable = np.asarray(
-            entity_values(person, "winter_energy_payment_payable", period), dtype=bool
+        entitled = np.asarray(
+            entity_values(person, "entitled_to_winter_energy_payment", period),
+            dtype=bool,
         )
         rate = np.asarray(
             entity_values(person, "winter_energy_payment_rate", period),
             dtype=np.float64,
         )
-        return where(payable, rate, 0.0)
+        payable_days, winter_days = _payable_winter_days(person, period, parameters)
+        with np.errstate(invalid="ignore"):
+            share = np.where(
+                entitled & (payable_days > 0.0), payable_days / winter_days, 0.0
+            )
+            amount = np.where(share == 1.0, rate, np.round(rate * share, 2))
+        return amount
 
 
 class winter_energy_payment_weekly_instalment(Variable):
     value_type = float
     entity = Person
     definition_period = YEAR
-    label = "Winter Energy Payment weekly instalment (s 74(3))"
+    label = "Winter Energy Payment weekly instalment (s 74(1)(a) & (3))"
     documentation = (
-        "Weekly Winter Energy Payment instalment for a payable recipient: the "
-        "winter-period rate divided by 22 weeks, rounded up to the nearest "
-        "cent under section 74(3) ($20.46 single without children; $31.82 "
-        "couple or with dependent children; $0 when not payable)."
+        "Statutory weekly Winter Energy Payment instalment (paid for qualifying "
+        "main benefits under section 74(1)(a)): the full winter-period rate "
+        "divided by winter_period_weeks, rounded up to the nearest cent under "
+        "section 74(3) ($20.46 single without children; $31.82 couple or with "
+        "dependent children; $0 when not payable)."
     )
     reference = SSA + "DLM6783236.html"
     unit = NZD
 
     def formula(person, period, parameters):
-        amount = np.asarray(
-            entity_values(person, "winter_energy_payment", period), dtype=np.float64
+        payable = np.asarray(
+            entity_values(person, "winter_energy_payment_payable", period), dtype=bool
         )
-        weeks = float(
-            parameters(period).gov.msd.winter_energy.payment_rates.winter_period_weeks
+        rate = entity_values(person, "winter_energy_payment_rate", period)
+        weeks = _positive_divisor(
+            _wep_params(parameters, period).winter_period_weeks,
+            "winter_period_weeks",
         )
-        return where(amount > 0.0, _ceil_to_cent(amount / weeks), 0.0)
+        return where(payable, _ceil_to_cent(rate, weeks), 0.0)
 
 
 class winter_energy_payment_fortnightly_instalment(Variable):
     value_type = float
     entity = Person
     definition_period = YEAR
-    label = "Winter Energy Payment fortnightly instalment (s 74(3))"
+    label = "Winter Energy Payment fortnightly instalment (s 74(1)(b) & (3))"
     documentation = (
-        "Fortnightly Winter Energy Payment instalment for a payable recipient: "
-        "the winter-period rate divided by 11 fortnights, rounded up to the "
-        "nearest cent under section 74(3) ($40.91 single without children; "
+        "Statutory fortnightly Winter Energy Payment instalment (paid for NZ "
+        "Superannuation and Veteran's Pension under section 74(1)(b)): the full "
+        "winter-period rate divided by winter_period_fortnights, rounded up to "
+        "the nearest cent under section 74(3) ($40.91 single without children; "
         "$63.64 couple or with dependent children; $0 when not payable)."
     )
     reference = SSA + "DLM6783236.html"
     unit = NZD
 
     def formula(person, period, parameters):
-        amount = np.asarray(
-            entity_values(person, "winter_energy_payment", period), dtype=np.float64
+        payable = np.asarray(
+            entity_values(person, "winter_energy_payment_payable", period), dtype=bool
         )
-        fortnights = float(
-            parameters(
-                period
-            ).gov.msd.winter_energy.payment_rates.winter_period_fortnights
+        rate = entity_values(person, "winter_energy_payment_rate", period)
+        fortnights = _positive_divisor(
+            _wep_params(parameters, period).winter_period_fortnights,
+            "winter_period_fortnights",
         )
-        return where(amount > 0.0, _ceil_to_cent(amount / fortnights), 0.0)
+        return where(payable, _ceil_to_cent(rate, fortnights), 0.0)

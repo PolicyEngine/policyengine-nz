@@ -78,5 +78,15 @@
         age: 67
         receiving_veterans_pension: true
         has_partner: true
+    benefit_units:
+      bu1:
+        adults: [single_super]
+      bu2:
+        adults: [partnered_vp]
+    households:
+      hh1:
+        members: [single_super]
+      hh2:
+        members: [partnered_vp]
   output:
     winter_energy_payment: [900, 1400]
