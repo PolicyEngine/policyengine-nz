@@ -117,39 +117,151 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     people[person_id] = person_inputs
             situation["people"] = people
         if isinstance(situation.get("people"), dict) and situation["people"]:
-            situation = self._mark_omitted_partial_inputs(
+            situation = self._canonicalize_annual_period_aliases(
+                situation, default_period
+            )
+            situation = self._relocate_partial_formula_overrides(
                 situation, default_period, ("taxable_income",)
             )
         return situation
 
-    def _mark_omitted_partial_inputs(
+    @staticmethod
+    def _canonical_annual_alias(raw_key) -> str | None:
+        """Return canonical annual period string if ``raw_key`` is a 12-month first-of-month alias."""
+        try:
+            p = periods.period(raw_key)
+        except ValueError:
+            return None
+        if p.unit == periods.MONTH and p.size == 12 and p.start.day == 1:
+            return str(periods.Period((periods.YEAR, p.start, 1)))
+        return None
+
+    def _canonicalize_annual_period_aliases(
+        self, situation: dict, default_period
+    ) -> dict:
+        """Canonicalize 12-month first-of-month aliases on YEAR variables and axes.
+
+        Prevents Core's ``set_input_divide_by_period`` from overwriting an
+        annual ``"2027"`` entry when another person or axis supplies the
+        equivalent ``"month:2027-01:12"`` alias.
+        """
+        default_alias = (
+            self._canonical_annual_alias(default_period)
+            if default_period is not None
+            else None
+        )
+        changed = False
+        people = {}
+        for person_id, person_inputs in situation["people"].items():
+            if not isinstance(person_inputs, dict):
+                people[person_id] = person_inputs
+                continue
+            updated = None
+            for name, vals in person_inputs.items():
+                var = self.variables.get(name)
+                if (
+                    var is None
+                    or var.entity.key != "person"
+                    or var.definition_period != periods.YEAR
+                    or vals is None
+                ):
+                    continue
+                if isinstance(vals, dict):
+                    has_alias = any(
+                        self._canonical_annual_alias(k) is not None for k in vals
+                    )
+                    if not has_alias:
+                        continue
+                    new_vals = {}
+                    for k, v in vals.items():
+                        ckey = self._canonical_annual_alias(k)
+                        new_vals[ckey if ckey is not None else k] = v
+                    if updated is None:
+                        updated = dict(person_inputs)
+                    updated[name] = new_vals
+                    changed = True
+                elif default_alias is not None:
+                    if updated is None:
+                        updated = dict(person_inputs)
+                    updated[name] = {default_alias: vals}
+                    changed = True
+            people[person_id] = updated if updated is not None else person_inputs
+
+        axes = situation.get("axes")
+        new_axes = None
+        if isinstance(axes, list):
+            axes_changed = False
+            rebuilt_axes = []
+            for parallel_axes in axes:
+                if not isinstance(parallel_axes, list):
+                    rebuilt_axes.append(parallel_axes)
+                    continue
+                rebuilt_group = []
+                for axis in parallel_axes:
+                    if not isinstance(axis, dict):
+                        rebuilt_group.append(axis)
+                        continue
+                    var = self.variables.get(axis.get("name"))
+                    if (
+                        var is not None
+                        and var.entity.key == "person"
+                        and var.definition_period == periods.YEAR
+                    ):
+                        raw_p = axis.get("period")
+                        ckey = (
+                            self._canonical_annual_alias(raw_p)
+                            if raw_p is not None
+                            else default_alias
+                        )
+                        if ckey is not None:
+                            new_axis = dict(axis)
+                            new_axis["period"] = ckey
+                            rebuilt_group.append(new_axis)
+                            axes_changed = True
+                            continue
+                    rebuilt_group.append(axis)
+                rebuilt_axes.append(rebuilt_group)
+            if axes_changed:
+                new_axes = rebuilt_axes
+                changed = True
+
+        if not changed:
+            return situation
+        situation = dict(situation)
+        situation["people"] = people
+        if new_axes is not None:
+            situation["axes"] = new_axes
+        return situation
+
+    def _relocate_partial_formula_overrides(
         self, situation: dict, default_period, variable_names: tuple[str, ...]
     ) -> dict:
-        """Mark omitted per-person slots with IEEE -0.0 when another person supplies a period.
+        """Move partial multi-person formula overrides to companion carrier variables.
 
-        PolicyEngine Core distinguishes -0.0 from +0.0 via ``numpy.signbit`` in
-        both storage and ``Holder._input_unchanged``, so omitted slots remain
-        distinguishable from explicit ``0`` across ``Simulation``,
-        ``SimulationBuilder.build_from_dict``, YAML tests, ``axes``,
-        ``apply_reform``, ``drop_computed_arrays``, and warm-branch
-        ``set_input`` cache invalidation.
+        When only a subset of people supplies an input for a formula variable
+        like ``taxable_income`` at a period, moving those entries to
+        ``<var>_partial_override`` and ``<var>_has_partial_override`` leaves
+        ``<var>`` unset as an input for that period. Omitted people therefore
+        keep Core's full formula, ``defined_for``, and reformed default-value
+        evaluation, explicit ``-0.0`` or ``"-0.0"`` overrides never collide
+        with a sentinel, and a subsequent ``set_input`` on a warm branch always
+        invalidates cached values.
         """
         people_dict = situation["people"]
         person_ids = list(people_dict.keys())
         axes = situation.get("axes")
 
         for var_name in variable_names:
-            if var_name not in self.variables:
+            override_var = f"{var_name}_partial_override"
+            mask_var = f"{var_name}_has_partial_override"
+            if (
+                var_name not in self.variables
+                or override_var not in self.variables
+                or mask_var not in self.variables
+            ):
                 continue
-            # Map canonical period key -> set of explicit person_ids
+
             explicit_by_period: dict[str, set[str]] = {}
-
-            def _canon_key(raw_key):
-                p = periods.period(raw_key)
-                if p.unit == periods.MONTH and p.size == 12 and p.start.day == 1:
-                    return str(periods.Period((periods.YEAR, p.start, 1)))
-                return str(p)
-
             for person_id, person_inputs in people_dict.items():
                 if not isinstance(person_inputs, dict) or var_name not in person_inputs:
                     continue
@@ -159,7 +271,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 if not isinstance(vals, dict):
                     if default_period is not None:
                         try:
-                            ckey = _canon_key(default_period)
+                            ckey = str(periods.period(default_period))
                         except ValueError:
                             continue
                         explicit_by_period.setdefault(ckey, set()).add(person_id)
@@ -168,7 +280,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                         if val is None:
                             continue
                         try:
-                            ckey = _canon_key(p_str)
+                            ckey = str(periods.period(p_str))
                         except ValueError:
                             continue
                         explicit_by_period.setdefault(ckey, set()).add(person_id)
@@ -184,7 +296,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                         if axis_period_raw is None:
                             continue
                         try:
-                            ckey = _canon_key(axis_period_raw)
+                            ckey = str(periods.period(axis_period_raw))
                         except ValueError:
                             continue
                         axis_idx = int(axis.get("index", 0))
@@ -209,47 +321,80 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     continue
                 updated = dict(person_inputs)
                 raw_vals = updated.get(var_name)
-                if raw_vals is None:
-                    new_vals = {}
-                elif isinstance(raw_vals, dict):
-                    new_vals = {}
+                kept_vals = {}
+                moved_vals = {}
+                if isinstance(raw_vals, dict):
                     for k, v in raw_vals.items():
                         if v is None:
                             continue
-                        if (
-                            isinstance(v, (int, float))
-                            and not isinstance(v, bool)
-                            and v == 0
-                        ):
-                            v = 0.0
                         try:
-                            ckey = _canon_key(k)
+                            ckey = str(periods.period(k))
                         except ValueError:
-                            new_vals[k] = v
+                            kept_vals[k] = v
                             continue
-                        target_k = ckey if ckey in partial_periods else k
-                        new_vals[target_k] = v
+                        if ckey in partial_periods:
+                            moved_vals[ckey] = v
+                        else:
+                            kept_vals[k] = v
+                elif raw_vals is not None and default_period is not None:
+                    ckey = str(periods.period(default_period))
+                    if ckey in partial_periods:
+                        moved_vals[ckey] = raw_vals
+                    else:
+                        kept_vals[str(default_period)] = raw_vals
+
+                if kept_vals:
+                    updated[var_name] = kept_vals
                 else:
-                    v = raw_vals
-                    if (
-                        isinstance(v, (int, float))
-                        and not isinstance(v, bool)
-                        and v == 0
-                    ):
-                        v = 0.0
-                    ckey = _canon_key(default_period)
-                    new_vals = {
-                        ckey if ckey in partial_periods else str(default_period): v
-                    }
+                    updated.pop(var_name, None)
 
+                if moved_vals:
+                    existing_ov = updated.get(override_var)
+                    if isinstance(existing_ov, dict):
+                        merged_ov = dict(existing_ov)
+                        merged_ov.update(moved_vals)
+                        updated[override_var] = merged_ov
+                    else:
+                        updated[override_var] = moved_vals
+
+                existing_mask = updated.get(mask_var)
+                mask_vals = (
+                    dict(existing_mask) if isinstance(existing_mask, dict) else {}
+                )
                 for ckey, explicit_ids in partial_periods.items():
-                    if person_id not in explicit_ids:
-                        new_vals[ckey] = -0.0
-
-                updated[var_name] = new_vals
+                    mask_vals[ckey] = person_id in explicit_ids
+                updated[mask_var] = mask_vals
                 people[person_id] = updated
+
             situation["people"] = people
             people_dict = people
+
+            if isinstance(axes, list):
+                rebuilt_axes = []
+                for parallel_axes in axes:
+                    if not isinstance(parallel_axes, list):
+                        rebuilt_axes.append(parallel_axes)
+                        continue
+                    rebuilt_group = []
+                    for axis in parallel_axes:
+                        if isinstance(axis, dict) and axis.get("name") == var_name:
+                            axis_period_raw = axis.get("period") or default_period
+                            if axis_period_raw is not None:
+                                try:
+                                    ckey = str(periods.period(axis_period_raw))
+                                except ValueError:
+                                    ckey = None
+                                if ckey in partial_periods:
+                                    new_axis = dict(axis)
+                                    new_axis["name"] = override_var
+                                    new_axis["period"] = ckey
+                                    rebuilt_group.append(new_axis)
+                                    continue
+                        rebuilt_group.append(axis)
+                    rebuilt_axes.append(rebuilt_group)
+                situation["axes"] = rebuilt_axes
+                axes = rebuilt_axes
+
         return situation
 
 

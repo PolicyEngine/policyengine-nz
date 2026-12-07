@@ -1,8 +1,11 @@
 """Taxable income calculation for New Zealand residents."""
 
+from policyengine_core.data_storage.store_history import next_sequence_number
+
 from policyengine_nz.model_api import NZD, YEAR, Person, Variable, max_, np
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    has_explicit_input,
 )
 from policyengine_nz.working_for_families import entity_values
 
@@ -67,6 +70,58 @@ def benefit_recipients(person, period):
     )
 
 
+class taxable_income_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Internal partial taxable income override"
+    documentation = (
+        "Internal carrier populated by NewZealandTaxBenefitSystem.preprocess_situation "
+        "when taxable_income is explicitly supplied for only a subset of people in a "
+        "period, allowing omitted people to keep formula-calculated taxable income."
+    )
+    reference = ACT + "DLM1512339.html"
+    unit = NZD
+
+
+class taxable_income_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    default_value = False
+    label = "Internal flag for partial taxable income override"
+    documentation = (
+        "Internal mask populated by NewZealandTaxBenefitSystem.preprocess_situation "
+        "indicating which people supplied an explicit taxable_income override in a "
+        "partially populated period."
+    )
+    reference = ACT + "DLM1512339.html"
+
+
+def _apply_partial_taxable_income_override(person, period, calculated):
+    """Overlay per-person partial taxable_income overrides without blocking formulas."""
+    store_history = getattr(person.simulation, "_store_history", None)
+    if store_history is not None:
+        store_history.record_store(
+            "taxable_income_has_partial_override", period, next_sequence_number()
+        )
+    if not has_explicit_input(person, "taxable_income_has_partial_override", period):
+        return calculated
+    mask = np.asarray(
+        entity_values(person, "taxable_income_has_partial_override", period),
+        dtype=bool,
+    )
+    if not np.any(mask):
+        return calculated
+    override = np.asarray(
+        calculation_amount(
+            entity_values(person, "taxable_income_partial_override", period)
+        ),
+        dtype=np.float64,
+    )
+    return np.where(mask, override, calculated)
+
+
 class taxable_income(Variable):
     value_type = float
     entity = Person
@@ -104,7 +159,9 @@ class taxable_income(Variable):
                 f"{period} cannot include them. Use a period that starts on or "
                 "after 1 April 2022, such as 2023."
             )
-        return max_(_other_income(person, period), 0)
+        return _apply_partial_taxable_income_override(
+            person, period, max_(_other_income(person, period), 0)
+        )
 
     def formula_2022_04_01(person, period, parameters):
         income = sum_currency_float64(
@@ -121,4 +178,4 @@ class taxable_income(Variable):
             ),
             period,
         )
-        return max_(income, 0)
+        return _apply_partial_taxable_income_override(person, period, max_(income, 0))

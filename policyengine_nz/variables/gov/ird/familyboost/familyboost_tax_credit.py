@@ -73,23 +73,6 @@ def _period_only_values(person, name: str, period, default):
     return entity_values(person, name, period)
 
 
-def _per_person_explicit_mask(person, name: str, period) -> np.ndarray:
-    """Return per-person mask of records that explicitly supplied ``name`` at ``period``.
-
-    ``NewZealandTaxBenefitSystem.preprocess_situation`` encodes omitted slots
-    in partial multi-person inputs as IEEE ``-0.0``, which Core preserves via
-    ``numpy.signbit`` across ``apply_reform``, ``drop_computed_arrays``,
-    ``axes``, ``SimulationBuilder.build_from_dict``, and warm-branch
-    ``set_input`` cache invalidation.
-    """
-    if not _has_recorded_explicit_input(person, name, period):
-        return np.zeros(person.count, dtype=bool)
-    stored = np.asarray(entity_values(person, name, period))
-    with np.errstate(invalid="ignore"):
-        omitted = (stored == 0.0) & np.signbit(stored)
-    return ~omitted
-
-
 def _sum_decimal_float64(components: list[np.ndarray]) -> np.ndarray:
     """Sum currency arrays in high-precision Decimal to prevent cent drift and cancellation."""
     n = len(components[0])
@@ -124,62 +107,44 @@ def _has_nonfinite_income_component(person, period) -> np.ndarray:
     return nonfinite
 
 
-def _calculate_taxable_formula_with_defined_for(person, period) -> np.ndarray:
-    """Evaluate Core's taxable_income formula faithfully matching Core's defined_for semantics."""
-    sim = person.simulation
-    var = sim.tax_benefit_system.variables.get("taxable_income")
-    if var is None or getattr(var, "is_neutralized", False):
-        return np.zeros(person.count, dtype=np.float64)
-    defined_mask = None
-    if getattr(var, "defined_for", None) is not None:
-        defined_vals = np.asarray(
-            sim.calculate(var.defined_for, period, map_to=var.entity.key)
-        )
-        with np.errstate(invalid="ignore"):
-            defined_mask = defined_vals > 0
-        if not np.any(defined_mask):
-            return np.full(person.count, float(var.default_value), dtype=np.float64)
-    raw = sim._run_formula(var, person, period)
-    if raw is None:
-        vals = np.zeros(person.count, dtype=np.float64)
-    else:
-        vals = np.asarray(
-            calculation_amount(np.broadcast_to(np.asarray(raw), (person.count,))),
-            dtype=np.float64,
-        )
-    if defined_mask is not None:
-        vals = np.where(defined_mask, vals, float(var.default_value))
-    return vals
-
-
 def _taxable_income_float64(person, period) -> np.ndarray:
-    """Read non-negative annual taxable_income in float64 via Core, isolating per-person overrides."""
-    explicit_mask = _per_person_explicit_mask(person, "taxable_income", period)
-    if not np.any(explicit_mask):
-        raw = np.asarray(entity_values(person, "taxable_income", period))
-        vals = np.asarray(calculation_amount(raw), dtype=np.float64)
-        nonfinite_comp = _has_nonfinite_income_component(person, period)
+    """Read non-negative annual taxable_income in float64 via Core, isolating partial overrides."""
+    raw = np.asarray(entity_values(person, "taxable_income", period))
+    core_vals = np.asarray(calculation_amount(raw), dtype=np.float64)
+    if _has_recorded_explicit_input(person, "taxable_income", period):
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            return np.where(
-                np.isfinite(vals) & ~nonfinite_comp, np.fmax(0.0, vals), np.nan
-            )
-    stored_raw = np.asarray(entity_values(person, "taxable_income", period))
-    stored_vals = np.asarray(calculation_amount(stored_raw), dtype=np.float64)
-    if np.all(explicit_mask):
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            return np.where(np.isfinite(stored_vals), np.fmax(0.0, stored_vals), np.nan)
-    derived_vals = _calculate_taxable_formula_with_defined_for(person, period)
-    nonfinite_comp = _has_nonfinite_income_component(person, period)
+            return np.where(np.isfinite(core_vals), np.fmax(0.0, core_vals), np.nan)
+    var = person.simulation.tax_benefit_system.variables.get("taxable_income")
+    has_formula = bool(var is not None and getattr(var, "formulas", None))
+    nonfinite_comp = (
+        _has_nonfinite_income_component(person, period)
+        if has_formula
+        else np.zeros(person.count, dtype=bool)
+    )
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        stored_clean = np.where(
-            np.isfinite(stored_vals), np.fmax(0.0, stored_vals), np.nan
-        )
         derived_clean = np.where(
-            np.isfinite(derived_vals) & ~nonfinite_comp,
-            np.fmax(0.0, derived_vals),
-            np.nan,
+            np.isfinite(core_vals) & ~nonfinite_comp, np.fmax(0.0, core_vals), np.nan
         )
-        return np.where(explicit_mask, stored_clean, derived_clean)
+    if _has_recorded_explicit_input(
+        person, "taxable_income_has_partial_override", period
+    ):
+        override_mask = np.asarray(
+            entity_values(person, "taxable_income_has_partial_override", period),
+            dtype=bool,
+        )
+        if np.any(override_mask):
+            override_raw = np.asarray(
+                entity_values(person, "taxable_income_partial_override", period)
+            )
+            override_vals = np.asarray(
+                calculation_amount(override_raw), dtype=np.float64
+            )
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                override_clean = np.where(
+                    np.isfinite(override_vals), np.fmax(0.0, override_vals), np.nan
+                )
+            return np.where(override_mask, override_clean, derived_clean)
+    return derived_clean
 
 
 def _has_explicit_benefit_units(person) -> np.ndarray:

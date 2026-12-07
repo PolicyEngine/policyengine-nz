@@ -1021,3 +1021,151 @@ def test_familyboost_sol_r6_unrelated_set_input_defined_for_builder_and_benefit_
     assert sim_alias.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
         2_040.0, abs=0.01
     )
+
+
+def test_familyboost_sol_r8_neg_zero_alias_axes_mixed_aliases_and_formula_free_default():
+    from policyengine_core.reforms import Reform
+
+    # 1. Explicit -0.0, "-0.0" expression, and warm-branch set_input([-0.0, 50_000]) all pay $6,240.
+    for neg_zero in (-0.0, "-0.0"):
+        sim_nz = _sim(
+            {
+                "people": {
+                    "a": {
+                        "age": {"2027": 35},
+                        "employment_income": {"2027": 200_000},
+                        "taxable_income": {"2027": neg_zero},
+                        "familyboost_annual_ece_fees": {"2027": 16_000},
+                    },
+                    "b": {
+                        "age": {"2027": 35},
+                        "taxable_income": {"2027": 50_000},
+                    },
+                },
+                "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+                "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+            }
+        )
+        assert sim_nz.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+            6_240.0, abs=0.01
+        )
+
+    sim_warm_nz = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 200_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": 50_000},
+                },
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        }
+    )
+    br_nz = sim_warm_nz.get_branch("explicit_neg_zero")
+    assert br_nz.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        2_040.0, abs=0.01
+    )
+    br_nz.set_input("taxable_income", 2027, [-0.0, 50_000.0])
+    assert br_nz.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )
+
+    # 2a. Axis sweeping B's taxable_income with "month:2027-01:12" pays [$6,240, $0] (matching "2027").
+    for axis_period in ("2027", "month:2027-01:12"):
+        sim_ax = _sim(
+            {
+                "people": {
+                    "a": {
+                        "age": {"2027": 35},
+                        "employment_income": {"2027": 200_000},
+                        "familyboost_annual_ece_fees": {"2027": 16_000},
+                    },
+                    "b": {
+                        "age": {"2027": 35},
+                        "familyboost_annual_ece_fees": {"2027": 16_000},
+                    },
+                },
+                "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+                "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+                "axes": [
+                    [
+                        {
+                            "name": "taxable_income",
+                            "min": 50_000,
+                            "max": 230_000,
+                            "count": 2,
+                            "period": axis_period,
+                            "index": 1,
+                        }
+                    ]
+                ],
+            }
+        )
+        fb_ax = sim_ax.calculate("familyboost_tax_credit", 2027)
+        # Slices: [a_0, b_0, a_1, b_1] -> [2040, 6240, 2040, 0]
+        assert list(fb_ax) == pytest.approx([2_040.0, 6_240.0, 2_040.0, 0.0], abs=0.01)
+
+    # 2b. Mixed aliases ("2027" for A, "month:2027-01:12" for B) preserve A's $230k ($0) and B's $50k ($6,240).
+    sim_mix_alias = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": 230_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"month:2027-01:12": 50_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        }
+    )
+    assert list(
+        sim_mix_alias.calculate("familyboost_tax_credit", 2027)
+    ) == pytest.approx([0.0, 6_240.0], abs=0.01)
+
+    # 3. Formula-free taxable_income reform with default_value=200_000 keeps A at $2,040 alongside B's $50k.
+    from policyengine_nz.model_api import YEAR, Person, Variable
+
+    class _FormulaFreeDefaultReform(Reform):
+        def apply(self):
+            class taxable_income(Variable):
+                value_type = float
+                entity = Person
+                definition_period = YEAR
+                default_value = 200_000.0
+                label = "Taxable income"
+
+            self.replace_variable(taxable_income)
+
+    sim_ff = Simulation(
+        tax_benefit_system=_FormulaFreeDefaultReform(NewZealandTaxBenefitSystem()),
+        situation={
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": 50_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        },
+    )
+    assert list(sim_ff.calculate("familyboost_tax_credit", 2027)) == pytest.approx(
+        [2_040.0, 6_240.0], abs=0.01
+    )
