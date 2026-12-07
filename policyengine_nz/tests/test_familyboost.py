@@ -195,3 +195,222 @@ def test_familyboost_validation_and_unlinked_partner_error():
         }
     )
     assert sim_nr.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(0.0)
+
+
+def test_familyboost_historical_25pct_regime_and_cent_boundaries():
+    # 2024-25 (bare 2025): Q1=$0, Q2-Q4 at 25% up to $975/qtr, 9.75c/$ above $35k, $45k cutout.
+    sim_2025 = _sim(
+        {
+            "people": {
+                # Uncapped 25% on $2,000/qtr ($8,000/yr) -> $500/qtr * 3 = $1,500
+                "uncapped_25pct": {
+                    "age": {"2025": 35},
+                    "familyboost_annual_ece_fees": {"2025": 8_000},
+                    "familyboost_quarterly_tax_credit_income": {"2025": 30_000},
+                },
+                # 9.75c abatement at $35,001.99/qtr -> floor(1.99)=1 -> $975 - $0.0975 = $974.9025 * 3
+                "cent_boundary_25pct": {
+                    "age": {"2025": 35},
+                    "familyboost_annual_ece_fees": {"2025": 16_000},
+                    "familyboost_quarterly_tax_credit_income": {"2025": 35_001.99},
+                },
+                # Cut-out at $45,000/qtr -> $0
+                "cutout_25pct": {
+                    "age": {"2025": 35},
+                    "familyboost_annual_ece_fees": {"2025": 16_000},
+                    "familyboost_quarterly_tax_credit_income": {"2025": 45_000},
+                },
+            },
+            "benefit_units": {
+                "bu1": {"adults": ["uncapped_25pct"]},
+                "bu2": {"adults": ["cent_boundary_25pct"]},
+                "bu3": {"adults": ["cutout_25pct"]},
+            },
+        }
+    )
+    c25 = sim_2025.calculate("familyboost_tax_credit", 2025)
+    assert c25[0] == pytest.approx(3 * 500.0, abs=0.01)
+    assert c25[1] == pytest.approx(3 * (975.0 - 0.0975), abs=0.01)
+    assert c25[2] == pytest.approx(0.0)
+
+    # 2026-27 derived cent precision above $131,072:
+    # $140,000.99 + $3.01 = $140,004.00/yr -> $35,001.00/qtr -> 7c abatement -> $1,559.93 * 4 = $6,239.72!
+    sim_cent = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 140_000.99},
+                    "investment_income": {"2027": 3.01},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                }
+            }
+        }
+    )
+    assert sim_cent.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_239.72, abs=1e-4
+    )
+
+
+def test_familyboost_omitted_bu_child_claimant_selection_overrides_and_quarterly():
+    # 1. Omitted benefit_units with a partnered parent + 3yo child MUST NOT link child as partner!
+    sim_child_omitted = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 100_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "child": {"age": {"2027": 3}},
+            }
+        }
+    )
+    with pytest.raises(ValueError, match="familyboost_quarterly_tax_credit_income"):
+        sim_child_omitted.calculate("familyboost_tax_credit", 2027)
+
+    # Unlinked partner WITH explicit combined quarterly income succeeds.
+    sim_unlinked_ok = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 35},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                    "familyboost_quarterly_tax_credit_income": {"2027": 30_000},
+                }
+            }
+        }
+    )
+    assert sim_unlinked_ok.calculate("familyboost_tax_credit", 2027)[
+        0
+    ] == pytest.approx(6_240.0, abs=0.01)
+
+    # 2. Designating partner B via partner_is_claimant STILL aggregates full household fees ($6,240),
+    #    and explicit unit literally named "benefit_unit" behaves identically.
+    sim_claimant_b = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 50_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 8_000},
+                    "familyboost_partner_is_claimant": {"2027": True},
+                },
+                "p2": {
+                    "age": {"2027": 34},
+                    "employment_income": {"2027": 50_000},
+                    "familyboost_annual_ece_fees": {"2027": 8_000},
+                },
+            },
+            "benefit_units": {"benefit_unit": {"adults": ["p1", "p2"]}},
+        }
+    )
+    assert list(
+        sim_claimant_b.calculate("familyboost_tax_credit", 2027)
+    ) == pytest.approx([0.0, 6_240.0], abs=0.01)
+
+    # 3. Combined quarterly income override on the suppressed partner zeroes the couple's credit!
+    sim_suppressed_ov = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 50_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "p2": {
+                    "age": {"2027": 34},
+                    "employment_income": {"2027": 50_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_quarterly_tax_credit_income": {"2027": 57_286},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["p1", "p2"]}},
+        }
+    )
+    assert list(
+        sim_suppressed_ov.calculate("familyboost_tax_credit", 2027)
+    ) == pytest.approx([0.0, 0.0])
+
+    # 4. Quarter-specific separation in Q4:
+    #    Two partners each earning $100k/yr ($200k combined -> $50k/qtr -> $510/qtr in Q1-Q3),
+    #    separated in Q4 ($25k/qtr individually -> $1,560 in Q4) -> $510*3 + $1,560 = $3,090!
+    sim_q4_sep = _sim(
+        {
+            "people": {
+                "p1": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 100_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                    "familyboost_separated_at_quarter_end_q4": {"2027": True},
+                },
+                "p2": {
+                    "age": {"2027": 34},
+                    "employment_income": {"2027": 100_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                    "familyboost_separated_at_quarter_end_q4": {"2027": True},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["p1", "p2"]}},
+        }
+    )
+    q4_credits = sim_q4_sep.calculate("familyboost_tax_credit", 2027)
+    assert q4_credits[0] == pytest.approx(510.0 * 3 + 1_560.0, abs=0.01)
+    # In Q4 both separated caregivers claim independently -> p2 gets $1,560 in Q4!
+    assert q4_credits[1] == pytest.approx(1_560.0, abs=0.01)
+
+    # 5. Nonfinite (-inf) derived income gives $0, and negative explicit taxable_income
+    #    does NOT offset a partner's positive income!
+    sim_edge = _sim(
+        {
+            "people": {
+                "neg_inf": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": -np.inf},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "pos_partner": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": 240_000},
+                    "has_partner": {"2027": True},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "neg_partner": {
+                    "age": {"2027": 34},
+                    "taxable_income": {"2027": -100_000},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "benefit_units": {
+                "bu1": {"adults": ["neg_inf"]},
+                "bu2": {"adults": ["pos_partner", "neg_partner"]},
+            },
+        }
+    )
+    edge_credits = sim_edge.calculate("familyboost_tax_credit", 2027)
+    assert edge_credits[0] == pytest.approx(0.0)
+    # pos_partner ($240k -> $60k/qtr >= $57,286) + floored neg_partner ($0) -> $0!
+    assert edge_credits[1] == pytest.approx(0.0)
+
+    # 6. Residency does NOT auto-carry across tax years (False in 2026 -> True in 2027).
+    sim_res = _sim(
+        {
+            "people": {
+                "p": {
+                    "age": {"2026": 34, "2027": 35},
+                    "familyboost_is_nz_resident": {"2026": False},
+                    "familyboost_annual_ece_fees": {"2026": 16_000, "2027": 16_000},
+                }
+            }
+        }
+    )
+    assert sim_res.calculate("familyboost_tax_credit", 2026)[0] == pytest.approx(0.0)
+    assert sim_res.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )

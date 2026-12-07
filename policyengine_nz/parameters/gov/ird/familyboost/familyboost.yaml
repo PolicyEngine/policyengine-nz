@@ -1,26 +1,24 @@
-description: FamilyBoost tax credit parameters for licensed early childhood education fees (Income Tax Act 2007, Subpart MH, sections MH 1-MH 5; introduced 1 July 2024 by Taxation (Budget Measures) Act 2024 and expanded 1 July 2025 by Income Tax (FamilyBoost) Amendment Act 2025).
+description: FamilyBoost tax credit parameters for licensed early childhood education fees (Income Tax Act 2007, Subpart MH, sections MH 1-MH 5; introduced 1 July 2024 by Taxation (Budget Measures) Act 2024, amended retrospectively by Taxation (Annual Rates for 2024-25, Emergency Response, and Remedial Measures) Act 2025 ss 111-112, and expanded 1 July 2025 by Income Tax (FamilyBoost) Amendment Act 2025).
 metadata:
   label: FamilyBoost tax credit parameters
   reference:
-    - &ita_mh3
-      title: Income Tax Act 2007, section MH 3
-      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/LMS977049/
-    - &ita_mh5
-      title: Income Tax Act 2007, section MH 5
-      href: https://www.legislation.govt.nz/act/public/2007/97/en/latest/sections/LMS977054/
     - &budget_2024
-      title: Taxation (Budget Measures) Act 2024 (FamilyBoost introduction from 1 July 2024)
-      href: https://www.legislation.govt.nz/act/public/2024/0019/latest/whole.html
+      title: Taxation (Budget Measures) Act 2024, section 60 (inserting Income Tax Act 2007 Subpart MH from 1 July 2024)
+      href: https://www.legislation.govt.nz/act/public/2024/19/en/latest/sections/LMS964764/
+    - &remedial_2025
+      title: Taxation (Annual Rates for 2024-25, Emergency Response, and Remedial Measures) Act 2025, sections 111-112 (retrospective MH 3 and MH 4 amendments)
+      href: https://www.legislation.govt.nz/act/public/2025/0009/latest/LMS978264.html
     - &fb_amend_2025
-      title: Income Tax (FamilyBoost) Amendment Act 2025 (expansion from 1 July 2025)
-      href: https://www.legislation.govt.nz/act/public/2025/0044/latest/whole.html
+      title: Income Tax (FamilyBoost) Amendment Act 2025 (2025 No 50, expansion from 1 July 2025)
+      href: https://www.legislation.govt.nz/act/public/2025/50/en/latest/
 credit_rate:
   description: Share of quarterly licensed early childhood education fees reimbursed before the quarterly cap and income abatement (section MH 3(2)).
   metadata:
     unit: /1
     label: FamilyBoost reimbursement rate
     reference:
-      - *ita_mh3
+      - *budget_2024
+      - *remedial_2025
   values:
     2024-04-01: 0.0
     2024-07-01: {value: 0.25, metadata: {reference: [*budget_2024]}}
@@ -31,7 +29,8 @@ max_quarterly_credit:
     unit: currency-NZD
     label: Maximum quarterly FamilyBoost credit
     reference:
-      - *ita_mh3
+      - *budget_2024
+      - *remedial_2025
   values:
     2024-04-01: 0
     2024-07-01: {value: 975, metadata: {reference: [*budget_2024]}}
@@ -42,7 +41,8 @@ quarterly_abatement_threshold:
     unit: currency-NZD
     label: FamilyBoost quarterly abatement threshold
     reference:
-      - *ita_mh5
+      - *budget_2024
+      - *remedial_2025
   values:
     2024-04-01: 35000
 abatement_rate:
@@ -51,7 +51,7 @@ abatement_rate:
     unit: /1
     label: FamilyBoost quarterly abatement rate
     reference:
-      - *ita_mh5
+      - *budget_2024
   values:
     2024-04-01: 0.0
     2024-07-01: {value: 0.0975, metadata: {reference: [*budget_2024]}}
@@ -62,7 +62,7 @@ quarterly_zero_credit_income:
     unit: currency-NZD
     label: FamilyBoost quarterly zero-credit income cut-out
     reference:
-      - *ita_mh5
+      - *budget_2024
   values:
     2024-04-01: 0
     2024-07-01: {value: 45000, metadata: {reference: [*budget_2024]}}
