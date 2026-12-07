@@ -1,0 +1,702 @@
+"""Disability Allowance and Child Disability Allowance (Social Security Act 2018, ss 78-88)."""
+
+from decimal import Decimal
+
+from policyengine_core.data_storage.store_history import next_sequence_number
+from policyengine_core.variables import QuantityType
+
+from policyengine_nz.model_api import *
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    calculation_amount,
+    has_explicit_input,
+)
+from policyengine_nz.working_for_families import entity_values
+
+SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
+SCH4_PT9 = (
+    "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118455/"
+)
+SCH5_PT3 = (
+    "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784830/"
+)
+DEPENDENT_CHILD_AGE_LIMIT = 18.0
+
+
+def _has_recorded_explicit_input(person, name: str, period) -> bool:
+    """Check explicit input while recording a store_history dependency for branches."""
+    store_history = getattr(person.simulation, "_store_history", None)
+    if store_history is not None:
+        store_history.record_store(name, period, next_sequence_number())
+    return has_explicit_input(person, name, period)
+
+
+def _period_only_values(person, name: str, period, default):
+    """Read an input only if explicitly supplied for `period` (no auto carry-over)."""
+    if not _has_recorded_explicit_input(person, name, period):
+        return np.full(person.count, default)
+    return entity_values(person, name, period)
+
+
+class disability_allowance_eligible_disability(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Has qualifying ongoing disability for Disability Allowance (s 85)"
+    documentation = (
+        "Whether the person meets the medical, residency, and continuing-"
+        "disability duration criteria for Disability Allowance under section "
+        "85 of the Social Security Act 2018 (and Social Security Regulations "
+        "2018 regs 50-51). Period-specific."
+    )
+    reference = SSA + "DLM6783254.html"
+
+
+class disability_allowance_dependent_18_year_old(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Dependent 18-year-old continuing in education for Disability Allowance"
+    documentation = (
+        "Whether a financially dependent 18-year-old in the benefit unit's "
+        "child role continues to qualify as a dependent child for Disability "
+        "Allowance while continuing in education (Schedule 2 / MSD guidance). "
+        "Period-specific."
+    )
+    reference = (
+        "https://map.workandincome.govt.nz/map/income-support/extra-help/"
+        "disability-allowance/changes-and-reviews-disability-allowance/"
+        "child-turns-18.html"
+    )
+
+
+class disability_allowance_weekly_expenses(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Weekly ongoing additional disability expenses (s 85(2)(d))"
+    documentation = (
+        "Weekly ongoing additional costs arising directly from the person's "
+        "disability before Schedule 3 clause 19 health/disability insurance "
+        "reductions and other assistance. Period-specific."
+    )
+    reference = SSA + "DLM6783254.html"
+    unit = NZD
+
+
+class disability_allowance_weekly_insurance_reduction(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = (
+        "Weekly insurance reimbursement reduction for disability expenses (Sch 3 cl 19)"
+    )
+    documentation = (
+        "Weekly health or disability insurance payment offsetting the person's "
+        "disability expenses under Schedule 3 clause 19. Period-specific."
+    )
+    reference = SSA + "DLM6783254.html"
+    unit = NZD
+
+
+class disability_allowance_weekly_other_assistance(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Weekly other assistance for disability expenses (s 85(2)(d))"
+    documentation = (
+        "Weekly assistance received from other agencies or sources towards "
+        "ongoing disability expenses under section 85(2)(d). Period-specific."
+    )
+    reference = SSA + "DLM6783254.html"
+    unit = NZD
+
+
+class disability_allowance_section_87_weekly_reduction(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Weekly section 87 reduction for overlapping disability entitlement"
+    documentation = (
+        "Discretionary weekly reduction under section 87 where the person "
+        "receives ACC, Veteran's Support disablement pension, or an analogous "
+        "overseas payment for the same disability. Period-specific."
+    )
+    reference = SSA + "DLM6783256.html"
+    unit = NZD
+
+
+class disability_allowance_expenses_excluded_s86(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Disability expenses excluded under section 86"
+    documentation = (
+        "Whether the claimed costs are excluded under section 86 (contracted "
+        "residential care or Pae Ora Act funded residential care costs). "
+        "Period-specific."
+    )
+    reference = SSA + "DLM6783255.html"
+
+
+class disability_allowance_receiving_main_benefit(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = (
+        "Receiving an unmodelled SSA main benefit (Disability Allowance s 85(2)(c)(i))"
+    )
+    documentation = (
+        "Explicit flag for a main benefit under the Social Security Act 2018 "
+        "exempting the person from the Schedule 5 Part 3 income test under "
+        "section 85(2)(c)(i), in addition to modelled Jobseeker Support, "
+        "Sole Parent Support, and Supported Living Payment. Period-specific."
+    )
+    reference = SSA + "DLM6783254.html"
+
+
+class disability_allowance_dependent_children(Variable):
+    value_type = int
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1
+    label = "Dependent children count override for Disability Allowance income limit"
+    documentation = (
+        "Explicit count of dependent children for Schedule 5 Part 3 clauses "
+        "10-14. Sentinel -1 counts linked under-18 non-financially-independent "
+        "children in the benefit unit (with a floor of 1 if is_sole_parent is "
+        "True)."
+    )
+    reference = SCH5_PT3
+
+
+class disability_allowance_weekly_assessable_income(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1.0
+    label = "Weekly assessable income override for Disability Allowance (Sch 5 Pt 3)"
+    documentation = (
+        "Weekly total income (including a partner's income if partnered) "
+        "compared strictly against the Schedule 5 Part 3 income limit under "
+        "section 85(2)(c)(ii). Sentinel -1 divides annual employment, "
+        "self-employment, investment income, and modelled taxable benefits "
+        "(including NZ Superannuation) by 52. Required for an unlinked "
+        "partnered applicant not receiving a main benefit. Period-specific."
+    )
+    reference = (SSA + "DLM6783254.html", SCH5_PT3)
+    unit = NZD
+
+
+def _receives_modelled_main_benefit(person, period) -> np.ndarray:
+    """Return True for people paid a modelled SSA 2018 main benefit."""
+    tbs_vars = person.simulation.tax_benefit_system.variables
+    receiving = np.asarray(
+        _period_only_values(
+            person, "disability_allowance_receiving_main_benefit", period, False
+        ),
+        dtype=bool,
+    ).copy()
+    for var_name in (
+        "jobseeker_support",
+        "sole_parent_support",
+        "supported_living_payment",
+    ):
+        if var_name not in tbs_vars:
+            continue
+        vals = calculation_amount(entity_values(person, var_name, period))
+        with np.errstate(invalid="ignore"):
+            receiving |= np.isfinite(vals) & (vals > 0.0)
+    return receiving
+
+
+def _validate_nonneg_weekly(raw: np.ndarray, name: str) -> None:
+    with np.errstate(invalid="ignore"):
+        if np.any(raw < 0.0):
+            raise ValueError(f"{name} must be non-negative.")
+
+
+def _dependent_child_mask(person, period) -> np.ndarray:
+    """Return True for financially dependent children in the benefit unit's child role."""
+    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
+    child_role = person.has_role(BenefitUnit.CHILD)
+    fin_indep = np.asarray(
+        entity_values(person, "is_financially_independent", period), dtype=bool
+    )
+    dep_18 = np.asarray(
+        _period_only_values(
+            person, "disability_allowance_dependent_18_year_old", period, False
+        ),
+        dtype=bool,
+    )
+    with np.errstate(invalid="ignore"):
+        age_ok = np.isfinite(age) & (
+            ((age >= 0.0) & (age < DEPENDENT_CHILD_AGE_LIMIT))
+            | (
+                dep_18
+                & (age >= DEPENDENT_CHILD_AGE_LIMIT)
+                & (age < DEPENDENT_CHILD_AGE_LIMIT + 1.0)
+            )
+        )
+    return child_role & age_ok & ~fin_indep
+
+
+def _weekly_income_limit_f64(person, period, parameters) -> np.ndarray:
+    """Compute exact float64 Schedule 5 Part 3 weekly income limits."""
+    lim = parameters(period).gov.msd.disability_allowance.payment_rates.income_limits
+    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
+    sole_parent = np.asarray(
+        entity_values(person, "is_sole_parent", period), dtype=bool
+    )
+    partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+
+    raw_children = np.asarray(
+        entity_values(person, "disability_allowance_dependent_children", period),
+        dtype=np.int64,
+    )
+    if np.any(raw_children < -1):
+        raise ValueError(
+            "disability_allowance_dependent_children must be non-negative or -1."
+        )
+    explicit_bu = np.asarray(
+        entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
+    )
+    unit = person.benefit_unit
+    adult = person.has_role(BenefitUnit.ADULT)
+    dep_child = _dependent_child_mask(person, period)
+    linked_children = np.where(
+        explicit_bu & adult, unit.sum(dep_child, role=BenefitUnit.CHILD), 0
+    )
+    derived_children = np.where(
+        sole_parent, np.maximum(linked_children, 1), linked_children
+    )
+    n_children = np.where(raw_children == -1, derived_children, raw_children)
+
+    min_young = float(lim.young_single_minimum_age)
+    max_young = float(lim.young_single_maximum_age)
+    with np.errstate(invalid="ignore"):
+        young_single = (
+            ~partnered
+            & ~sole_parent
+            & (n_children == 0)
+            & (age >= min_young)
+            & (age <= max_young)
+        )
+    single_limit = np.where(
+        sole_parent | (n_children > 0),
+        np.where(
+            n_children <= 1,
+            float(lim.sole_parent_one_child),
+            float(lim.sole_parent_two_or_more_children),
+        ),
+        np.where(
+            young_single,
+            float(lim.single_16_or_17_without_children),
+            float(lim.single_other_without_children),
+        ),
+    )
+    own_limit = np.where(partnered, float(lim.partnered), single_limit)
+    bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
+    linked_child = explicit_bu & dep_child & (bu_adult_count > 0)
+    parent_limit = unit.max(np.where(adult, own_limit, 0.0), role=BenefitUnit.ADULT)
+    return np.where(linked_child, parent_limit, own_limit)
+
+
+def _exact_unmet_weekly_costs(
+    expenses: np.ndarray, insurance: np.ndarray, other_assist: np.ndarray
+) -> np.ndarray:
+    """Compute exact Decimal unmet weekly costs so fully covered claims equal 0."""
+    zero = Decimal("0")
+    out = np.empty(len(expenses), dtype=np.float64)
+    for i in range(len(expenses)):
+        e = float(expenses[i])
+        ins = float(insurance[i])
+        oth = float(other_assist[i])
+        if not (np.isfinite(e) and np.isfinite(ins) and np.isfinite(oth)):
+            out[i] = np.nan
+            continue
+        after_ins = max(zero, Decimal(str(e)) - Decimal(str(ins)))
+        unmet = max(zero, after_ins - Decimal(str(oth)))
+        out[i] = float(unmet)
+    return out
+
+
+def _exact_own_annual_decimals(person, period) -> list[Decimal | None]:
+    """Compute each person's derived annual income in exact Decimal (None if non-finite)."""
+    tbs_vars = person.simulation.tax_benefit_system.variables
+    sources = [
+        calculation_amount(entity_values(person, "employment_income", period)),
+        calculation_amount(entity_values(person, "self_employment_income", period)),
+        calculation_amount(entity_values(person, "investment_income", period)),
+        calculation_amount(entity_values(person, "nz_superannuation", period)),
+    ]
+    if "veterans_pension" in tbs_vars:
+        sources.append(
+            calculation_amount(entity_values(person, "veterans_pension", period))
+        )
+    zero = Decimal("0")
+    out: list[Decimal | None] = []
+    for i in range(person.count):
+        total = zero
+        finite = True
+        for arr in sources:
+            v = float(arr[i])
+            if not np.isfinite(v):
+                finite = False
+                break
+            if v > 0.0:
+                total += Decimal(str(v))
+        out.append(total if finite else None)
+    return out
+
+
+def _strictly_below_limit(
+    inc_sent: np.ndarray,
+    raw_inc: np.ndarray,
+    derived_annual: list[Decimal | None],
+    limit: np.ndarray,
+) -> np.ndarray:
+    """Exact statutory strict `<` comparison against Schedule 5 Part 3 weekly limits."""
+    weeks = Decimal(str(int(WEEKS_IN_YEAR)))
+    out = np.zeros(len(limit), dtype=bool)
+    for i in range(len(limit)):
+        lim_val = float(limit[i])
+        if not np.isfinite(lim_val):
+            continue
+        lim_dec = Decimal(str(lim_val))
+        if inc_sent[i]:
+            ann_dec = derived_annual[i]
+            if ann_dec is not None:
+                out[i] = ann_dec < lim_dec * weeks
+        else:
+            wk_val = float(raw_inc[i])
+            if np.isfinite(wk_val):
+                out[i] = Decimal(str(wk_val)) < lim_dec
+    return out
+
+
+class disability_allowance_weekly_income_limit(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Weekly income limit for Disability Allowance (Sch 5 Pt 3)"
+    documentation = (
+        "Weekly income threshold under Schedule 5 Part 3 clauses 10-14 of the "
+        "Social Security Act 2018 (strict `<` test under s 85(2)(c)(ii)). "
+        "Dependent children in an explicit benefit unit inherit their parent "
+        "or guardian's income limit. Rates start on 1 April 2026; earlier "
+        "periods return 0."
+    )
+    reference = SCH5_PT3
+    unit = NZD
+
+    def formula_2026_04_01(person, period, parameters):
+        return _weekly_income_limit_f64(person, period, parameters)
+
+
+class disability_allowance(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Disability Allowance"
+    documentation = (
+        "52 times the weekly Disability Allowance payable under sections "
+        "84-88, Schedule 3 clause 19, Schedule 4 Part 9 clause 2, and "
+        "Schedule 5 Part 3 of the Social Security Act 2018 (effective from "
+        "1 April 2026 under SL 2026/36). Dependent children in an explicit "
+        "benefit unit are tested against their parent or guardian's income "
+        "and main-benefit status while retaining an individual maximum cap. "
+        "Non-taxable under Income Tax Act 2007 section CW 33. Earlier periods "
+        "return 0."
+    )
+    reference = (SSA + "DLM6783254.html", SCH4_PT9, SCH5_PT3)
+    unit = NZD
+
+    def formula_2026_04_01(person, period, parameters):
+        p = parameters(period).gov.msd.disability_allowance.payment_rates
+        expenses = calculation_amount(
+            _period_only_values(
+                person, "disability_allowance_weekly_expenses", period, 0.0
+            )
+        )
+        insurance = calculation_amount(
+            _period_only_values(
+                person, "disability_allowance_weekly_insurance_reduction", period, 0.0
+            )
+        )
+        other_assist = calculation_amount(
+            _period_only_values(
+                person, "disability_allowance_weekly_other_assistance", period, 0.0
+            )
+        )
+        s87_red = calculation_amount(
+            _period_only_values(
+                person, "disability_allowance_section_87_weekly_reduction", period, 0.0
+            )
+        )
+        _validate_nonneg_weekly(expenses, "disability_allowance_weekly_expenses")
+        _validate_nonneg_weekly(
+            insurance, "disability_allowance_weekly_insurance_reduction"
+        )
+        _validate_nonneg_weekly(
+            other_assist, "disability_allowance_weekly_other_assistance"
+        )
+        _validate_nonneg_weekly(
+            s87_red, "disability_allowance_section_87_weekly_reduction"
+        )
+
+        raw_inc = calculation_amount(
+            _period_only_values(
+                person, "disability_allowance_weekly_assessable_income", period, -1.0
+            )
+        )
+        with np.errstate(invalid="ignore"):
+            inc_sent = raw_inc == -1.0
+            if np.any(~inc_sent & (raw_inc < 0.0)):
+                raise ValueError(
+                    "disability_allowance_weekly_assessable_income must be "
+                    "non-negative or -1 to derive from annual income."
+                )
+
+        eligible_med = np.asarray(
+            _period_only_values(
+                person, "disability_allowance_eligible_disability", period, False
+            ),
+            dtype=bool,
+        )
+        excluded_s86 = np.asarray(
+            _period_only_values(
+                person, "disability_allowance_expenses_excluded_s86", period, False
+            ),
+            dtype=bool,
+        )
+        unmet = _exact_unmet_weekly_costs(expenses, insurance, other_assist)
+        with np.errstate(invalid="ignore"):
+            finite_costs = np.isfinite(unmet) & np.isfinite(s87_red)
+            active = eligible_med & ~excluded_s86 & finite_costs & (unmet > 0.0)
+        if not np.any(active):
+            return np.zeros(person.count, dtype=np.float64)
+
+        on_main = _receives_modelled_main_benefit(person, period)
+        partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+        explicit_bu = np.asarray(
+            entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
+        )
+        unit = person.benefit_unit
+        adult = person.has_role(BenefitUnit.ADULT)
+        dep_child = _dependent_child_mask(person, period)
+        bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
+        linked_child = explicit_bu & dep_child & (bu_adult_count > 0)
+
+        # Dependent children inherit a parent/guardian's explicit weekly income
+        # override when the child did not specify their own override.
+        bu_adult_has_ov = (
+            unit.sum(
+                np.where(adult, (~inc_sent).astype(int), 0), role=BenefitUnit.ADULT
+            )
+            > 0
+        )
+        bu_adult_ov_val = unit.max(
+            np.where(adult & ~inc_sent, raw_inc, 0.0), role=BenefitUnit.ADULT
+        )
+        inherit_parent_ov = linked_child & inc_sent & bu_adult_has_ov
+        eff_inc_sent = np.where(inherit_parent_ov, False, inc_sent)
+        eff_raw_inc = np.where(inherit_parent_ov, bu_adult_ov_val, raw_inc)
+
+        def partner_sum(values):
+            return unit.sum(values, role=BenefitUnit.ADULT) - values
+
+        with_partner = (
+            explicit_bu
+            & adult
+            & (bu_adult_count == 2)
+            & (unit.sum(partnered.astype(int), role=BenefitUnit.ADULT) == 2)
+        )
+        # Main benefit received by a linked partner (or by a parent/guardian
+        # for a dependent child) satisfies s 85(2)(c)(i).
+        partner_on_main = with_partner & (partner_sum(on_main.astype(int)) > 0)
+        bu_adult_on_main = (
+            unit.sum(np.where(adult, on_main.astype(int), 0), role=BenefitUnit.ADULT)
+            > 0
+        )
+        income_test_exempt = np.where(
+            linked_child, bu_adult_on_main, on_main | partner_on_main
+        )
+
+        unlinked_partnered_adult = partnered & ~with_partner
+        bu_adult_unlinked_partnered = (
+            unit.sum(
+                np.where(adult, unlinked_partnered_adult.astype(int), 0),
+                role=BenefitUnit.ADULT,
+            )
+            > 0
+        )
+        unlinked_needs_inc = (
+            active
+            & ~income_test_exempt
+            & eff_inc_sent
+            & np.where(
+                linked_child, bu_adult_unlinked_partnered, unlinked_partnered_adult
+            )
+        )
+        if np.any(unlinked_needs_inc):
+            raise ValueError(
+                "Partnered Disability Allowance without a linked partner or main "
+                "benefit requires an explicit disability_allowance_weekly_assessable_income."
+            )
+
+        tbs_vars = person.simulation.tax_benefit_system.variables
+        has_vp = np.asarray(
+            _period_only_values(person, "receiving_veterans_pension", period, False),
+            dtype=bool,
+        )
+        vp_unmodelled = "veterans_pension" not in tbs_vars
+        if vp_unmodelled:
+            partner_has_vp = with_partner & (partner_sum(has_vp.astype(int)) > 0)
+            bu_adult_has_vp = (
+                unit.sum(np.where(adult, has_vp.astype(int), 0), role=BenefitUnit.ADULT)
+                > 0
+            )
+            vp_needs_inc = (
+                active
+                & ~income_test_exempt
+                & eff_inc_sent
+                & np.where(linked_child, bu_adult_has_vp, has_vp | partner_has_vp)
+            )
+            if np.any(vp_needs_inc):
+                raise ValueError(
+                    "Disability Allowance for a Veteran's Pension recipient without "
+                    "a main benefit requires an explicit "
+                    "disability_allowance_weekly_assessable_income."
+                )
+
+        # Derive combined annual income in exact Decimal to preserve cents
+        # across multi-source income sums and partner/parent aggregation.
+        own_decimals = _exact_own_annual_decimals(person, period)
+        bu_ids = unit.members_entity_id
+        zero = Decimal("0")
+        derived_annual: list[Decimal | None] = []
+        for i in range(person.count):
+            if linked_child[i] or with_partner[i]:
+                total = zero
+                finite = True
+                for j in range(person.count):
+                    if adult[j] and bu_ids[j] == bu_ids[i]:
+                        val = own_decimals[j]
+                        if val is None:
+                            finite = False
+                            break
+                        total += val
+                derived_annual.append(total if finite else None)
+            else:
+                derived_annual.append(own_decimals[i])
+
+        limit = _weekly_income_limit_f64(person, period, parameters)
+        below_limit = _strictly_below_limit(
+            eff_inc_sent, eff_raw_inc, derived_annual, limit
+        )
+        income_ok = income_test_exempt | below_limit
+        with np.errstate(invalid="ignore"):
+            max_rate = float(p.rates.disability_allowance_maximum_weekly)
+            before_s87 = np.minimum(unmet, max_rate)
+            weekly = np.where(
+                active & income_ok,
+                np.fmax(0.0, before_s87 - s87_red),
+                0.0,
+            )
+        return weekly * WEEKS_IN_YEAR
+
+
+class receiving_child_disability_allowance(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Receiving Child Disability Allowance (SSA 2018 ss 78-83)"
+    documentation = (
+        "Whether the caregiver receives Child Disability Allowance for one "
+        "qualifying seriously disabled dependent child under sections 78-83 "
+        "of the Social Security Act 2018. For caregivers with multiple "
+        "qualifying children, set child_disability_allowance_qualifying_children. "
+        "Period-specific."
+    )
+    reference = SSA + "DLM6783242.html"
+
+
+class child_disability_allowance_qualifying_children(Variable):
+    value_type = int
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Number of qualifying children for Child Disability Allowance"
+    documentation = (
+        "Count of dependent children with serious disabilities for whom the "
+        "caregiver qualifies for Child Disability Allowance (sections 78-83, "
+        "net of section 83 exclusions). Overrides receiving_child_disability_allowance "
+        "when positive. Period-specific."
+    )
+    reference = (SSA + "DLM6783242.html", SCH4_PT9)
+
+
+class child_disability_allowance_excluded_s83(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Child Disability Allowance excluded under section 83"
+    documentation = (
+        "Whether Child Disability Allowance is excluded under section 83 "
+        "(e.g. child receives another non-exempt SSA benefit, non-children's "
+        "Veteran's Support pension, or ACC weekly compensation). "
+        "Period-specific."
+    )
+    reference = SSA + "DLM6783251.html"
+
+
+class child_disability_allowance(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Child Disability Allowance"
+    documentation = (
+        "52 times the weekly Child Disability Allowance ($62.43/wk per "
+        "qualifying child from 1 April 2026 under SL 2026/36) payable under "
+        "sections 78-83 and Schedule 4 Part 9 clause 1 of the Social Security "
+        "Act 2018. Non-income-tested and non-taxable under Income Tax Act "
+        "2007 section CW 33. Earlier periods return 0."
+    )
+    reference = (SSA + "DLM6783242.html", SCH4_PT9)
+    unit = NZD
+
+    def formula_2026_04_01(person, period, parameters):
+        p = parameters(period).gov.msd.disability_allowance.payment_rates
+        raw_count = np.asarray(
+            _period_only_values(
+                person, "child_disability_allowance_qualifying_children", period, 0
+            ),
+            dtype=np.int64,
+        )
+        if np.any(raw_count < 0):
+            raise ValueError(
+                "child_disability_allowance_qualifying_children must be non-negative."
+            )
+        flag = np.asarray(
+            _period_only_values(
+                person, "receiving_child_disability_allowance", period, False
+            ),
+            dtype=bool,
+        )
+        excluded = np.asarray(
+            _period_only_values(
+                person, "child_disability_allowance_excluded_s83", period, False
+            ),
+            dtype=bool,
+        )
+        n_qualifying = np.where(
+            excluded, 0, np.where(raw_count > 0, raw_count, flag.astype(np.int64))
+        )
+        rate = float(p.rates.child_disability_allowance_weekly)
+        return n_qualifying.astype(np.float64) * rate * WEEKS_IN_YEAR
