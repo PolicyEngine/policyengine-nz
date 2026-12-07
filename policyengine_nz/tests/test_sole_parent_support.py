@@ -724,3 +724,67 @@ def test_sps_jobseeker_isolation_sole_parent_child_evidence_as_equivalence_and_2
     assert sim_2022_direct.calculate("in_work_tax_credit", 2022)[0] == pytest.approx(
         0.0
     )
+
+    # 5. Adding a direct SPS payment on a simulation branch invalidates cached
+    #    Jobseeker Support so the SPS partner drops to $0 Jobseeker.
+    sim_branch_base = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                },
+                "b": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                },
+                "c": {"age": {"2027": 5}},
+            },
+            "benefit_units": {"bu": {"adults": ["a", "b"], "children": ["c"]}},
+        }
+    )
+    assert list(sim_branch_base.calculate("jobseeker_support", 2027)) == pytest.approx(
+        [334.70 * 52.0, 334.70 * 52.0, 0.0], abs=0.01
+    )
+    branch = sim_branch_base.get_branch("direct_sps")
+    branch.set_input("sole_parent_support", 2027, [0.0, 20_000.0, 0.0])
+    assert list(branch.calculate("jobseeker_support", 2027)) == pytest.approx(
+        [334.70 * 52.0, 0.0, 0.0], abs=0.01
+    )
+
+    # 6. Accommodation Supplement recognizes a linked SPS partner's
+    #    is_sole_parent=True as child evidence so both partners get identical
+    #    Regulation 17(2)(d) base rates ($334.70 + $521.52 + FTC benchmark)
+    #    and identical Accommodation Supplement.
+    sim_as_partner_sp = _sim(
+        {
+            "people": {
+                "js_partner": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 300},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+                "sps_partner": {
+                    "age": {"2027": 30},
+                    "has_partner": {"2027": True},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "is_sole_parent": {"2027": True},
+                    "accommodation_supplement_area": {"2027": 1},
+                    "accommodation_supplement_weekly_costs": {"2027": 300},
+                    "accommodation_supplement_cash_assets": {"2027": 0},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["js_partner", "sps_partner"]}},
+        }
+    )
+    expected_base = 334.70 + 521.52 + 7_921.0 / 52.0
+    assert list(
+        sim_as_partner_sp.calculate("accommodation_supplement_weekly_base_rate", 2027)
+    ) == pytest.approx([expected_base, expected_base], abs=0.01)
+    assert list(
+        sim_as_partner_sp.calculate("accommodation_supplement", 2027)
+    ) == pytest.approx([1_768.0, 1_768.0], abs=0.01)

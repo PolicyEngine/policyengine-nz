@@ -34,6 +34,31 @@ def total_dependent_children(person, period):
     return max_(person("accommodation_supplement_dependent_children", period), linked)
 
 
+def _partner_sps_sole_parent(person, period):
+    """Whether a linked partnered adult receives Sole Parent Support as a sole parent."""
+    from policyengine_core.errors import ParameterNotFoundError
+
+    try:
+        sps_min_age = person.simulation.tax_benefit_system.parameters(
+            period
+        ).gov.msd.sole_parent_support.payment_rates.eligibility.minimum_age
+    except ParameterNotFoundError:
+        sps_min_age = 20
+    age = person("age", period)
+    direct_sps = (
+        person("sole_parent_support", period) > 0
+        if has_explicit_input(person, "sole_parent_support", period)
+        else False
+    )
+    receiving_sps = (
+        person("receiving_sole_parent_support", period) & (age >= sps_min_age)
+    ) | direct_sps
+    sps_sole_parent = receiving_sps & person("is_sole_parent", period)
+    has_partner = person("has_partner", period)
+    partnered_pair = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
+    return partnered_pair & (partner_value(person, sps_sole_parent.astype(int)) > 0)
+
+
 def schedule_4_included_children(person, period):
     """Count non-excluded dependent children for Schedule 4 rates and caps."""
     explicit = person("accommodation_supplement_dependent_children", period)
@@ -48,6 +73,7 @@ def schedule_4_included_children(person, period):
     fallback = (
         person("is_sole_parent", period)
         | person("jobseeker_has_dependent_child", period)
+        | _partner_sps_sole_parent(person, period)
     ).astype(int)
     return where(has_count_or_linked, included, fallback)
 
@@ -63,6 +89,7 @@ def has_asset_dependent_child(person, period):
         (total_dependent_children(person, period) > 0)
         | person("is_sole_parent", period)
         | person("jobseeker_has_dependent_child", period)
+        | _partner_sps_sole_parent(person, period)
     )
 
 
@@ -87,6 +114,13 @@ def has_explicit_input(person, variable_name: str, period) -> bool:
     """Return whether `variable_name` has a branch-visible user input at `period`."""
     holder = person.simulation.get_holder(variable_name)
     branch = person.simulation.branch_name
+    store_history = getattr(person.simulation, "_store_history", None)
+    if store_history is not None:
+        from policyengine_core.data_storage.store_history import (
+            next_sequence_number,
+        )
+
+        store_history.record_store(variable_name, period, next_sequence_number())
     return period in holder.get_input_periods(branch)
 
 
