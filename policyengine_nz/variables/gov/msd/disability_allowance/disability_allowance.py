@@ -1,5 +1,7 @@
 """Disability Allowance and Child Disability Allowance (Social Security Act 2018, ss 78-88)."""
 
+from decimal import Decimal
+
 from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.variables import QuantityType
 
@@ -133,7 +135,7 @@ class disability_allowance_receiving_main_benefit(Variable):
         "Explicit flag for a main benefit under the Social Security Act 2018 "
         "exempting the person from the Schedule 5 Part 3 income test under "
         "section 85(2)(c)(i), in addition to modelled Jobseeker Support, "
-        "Sole Parent Support, and Supported Living Payment."
+        "Sole Parent Support, and Supported Living Payment. Period-specific."
     )
     reference = SSA + "DLM6783254.html"
 
@@ -177,7 +179,9 @@ def _receives_modelled_main_benefit(person, period) -> np.ndarray:
     """Return True for people paid a modelled SSA 2018 main benefit."""
     tbs_vars = person.simulation.tax_benefit_system.variables
     receiving = np.asarray(
-        entity_values(person, "disability_allowance_receiving_main_benefit", period),
+        _period_only_values(
+            person, "disability_allowance_receiving_main_benefit", period, False
+        ),
         dtype=bool,
     ).copy()
     for var_name in (
@@ -199,6 +203,97 @@ def _validate_nonneg_weekly(raw: np.ndarray, name: str) -> None:
             raise ValueError(f"{name} must be non-negative.")
 
 
+def _weekly_income_limit_f64(person, period, parameters) -> np.ndarray:
+    """Compute exact float64 Schedule 5 Part 3 weekly income limits."""
+    lim = parameters(period).gov.msd.disability_allowance.payment_rates.income_limits
+    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
+    sole_parent = np.asarray(
+        entity_values(person, "is_sole_parent", period), dtype=bool
+    )
+    partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+
+    raw_children = np.asarray(
+        entity_values(person, "disability_allowance_dependent_children", period),
+        dtype=np.int64,
+    )
+    if np.any(raw_children < -1):
+        raise ValueError(
+            "disability_allowance_dependent_children must be non-negative or -1."
+        )
+    explicit_bu = np.asarray(
+        entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
+    )
+    unit = person.benefit_unit
+    adult = person.has_role(BenefitUnit.ADULT)
+    child_role = person.has_role(BenefitUnit.CHILD)
+    fin_indep = np.asarray(
+        entity_values(person, "is_financially_independent", period), dtype=bool
+    )
+    with np.errstate(invalid="ignore"):
+        dep_child = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
+    linked_children = np.where(
+        explicit_bu & adult, unit.sum(dep_child, role=BenefitUnit.CHILD), 0
+    )
+    derived_children = np.where(
+        sole_parent, np.maximum(linked_children, 1), linked_children
+    )
+    n_children = np.where(raw_children == -1, derived_children, raw_children)
+
+    min_young = float(lim.young_single_minimum_age)
+    max_young = float(lim.young_single_maximum_age)
+    with np.errstate(invalid="ignore"):
+        young_single = (
+            ~partnered
+            & ~sole_parent
+            & (n_children == 0)
+            & (age >= min_young)
+            & (age <= max_young)
+        )
+    single_limit = np.where(
+        sole_parent | (n_children > 0),
+        np.where(
+            n_children <= 1,
+            float(lim.sole_parent_one_child),
+            float(lim.sole_parent_two_or_more_children),
+        ),
+        np.where(
+            young_single,
+            float(lim.single_16_or_17_without_children),
+            float(lim.single_other_without_children),
+        ),
+    )
+    own_limit = np.where(partnered, float(lim.partnered), single_limit)
+    bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
+    linked_child = explicit_bu & child_role & (bu_adult_count > 0)
+    parent_limit = unit.max(np.where(adult, own_limit, 0.0), role=BenefitUnit.ADULT)
+    return np.where(linked_child, parent_limit, own_limit)
+
+
+def _strictly_below_limit(
+    inc_sent: np.ndarray,
+    raw_inc: np.ndarray,
+    derived_annual: np.ndarray,
+    limit: np.ndarray,
+) -> np.ndarray:
+    """Exact statutory strict `<` comparison against Schedule 5 Part 3 weekly limits."""
+    weeks = Decimal(str(int(WEEKS_IN_YEAR)))
+    out = np.zeros(len(limit), dtype=bool)
+    for i in range(len(limit)):
+        lim_val = float(limit[i])
+        if not np.isfinite(lim_val):
+            continue
+        lim_dec = Decimal(str(lim_val))
+        if inc_sent[i]:
+            ann_val = float(derived_annual[i])
+            if np.isfinite(ann_val):
+                out[i] = Decimal(str(ann_val)) < lim_dec * weeks
+        else:
+            wk_val = float(raw_inc[i])
+            if np.isfinite(wk_val):
+                out[i] = Decimal(str(wk_val)) < lim_dec
+    return out
+
+
 class disability_allowance_weekly_income_limit(Variable):
     value_type = float
     entity = Person
@@ -207,72 +302,15 @@ class disability_allowance_weekly_income_limit(Variable):
     documentation = (
         "Weekly income threshold under Schedule 5 Part 3 clauses 10-14 of the "
         "Social Security Act 2018 (strict `<` test under s 85(2)(c)(ii)). "
-        "Rates start on 1 April 2026; earlier periods return 0."
+        "Dependent children in an explicit benefit unit inherit their parent "
+        "or guardian's income limit. Rates start on 1 April 2026; earlier "
+        "periods return 0."
     )
     reference = SCH5_PT3
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
-        lim = parameters(
-            period
-        ).gov.msd.disability_allowance.payment_rates.income_limits
-        age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-        sole_parent = np.asarray(
-            entity_values(person, "is_sole_parent", period), dtype=bool
-        )
-        has_partner = np.asarray(
-            entity_values(person, "has_partner", period), dtype=bool
-        )
-        partnered = has_partner & ~sole_parent
-
-        raw_children = np.asarray(
-            entity_values(person, "disability_allowance_dependent_children", period),
-            dtype=np.int64,
-        )
-        if np.any(raw_children < -1):
-            raise ValueError(
-                "disability_allowance_dependent_children must be non-negative or -1."
-            )
-        unit = person.benefit_unit
-        adult = person.has_role(BenefitUnit.ADULT)
-        child_role = person.has_role(BenefitUnit.CHILD)
-        fin_indep = np.asarray(
-            entity_values(person, "is_financially_independent", period), dtype=bool
-        )
-        with np.errstate(invalid="ignore"):
-            dep_child = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
-        linked_children = np.where(
-            adult, unit.sum(dep_child, role=BenefitUnit.CHILD), 0
-        )
-        derived_children = np.where(
-            sole_parent, np.maximum(linked_children, 1), linked_children
-        )
-        n_children = np.where(raw_children == -1, derived_children, raw_children)
-
-        min_young = float(lim.young_single_minimum_age)
-        max_young = float(lim.young_single_maximum_age)
-        with np.errstate(invalid="ignore"):
-            young_single = (
-                ~partnered
-                & ~sole_parent
-                & (n_children == 0)
-                & (age >= min_young)
-                & (age <= max_young)
-            )
-        single_limit = np.where(
-            sole_parent | (n_children > 0),
-            np.where(
-                n_children <= 1,
-                float(lim.sole_parent_one_child),
-                float(lim.sole_parent_two_or_more_children),
-            ),
-            np.where(
-                young_single,
-                float(lim.single_16_or_17_without_children),
-                float(lim.single_other_without_children),
-            ),
-        )
-        return np.where(partnered, float(lim.partnered), single_limit)
+        return _weekly_income_limit_f64(person, period, parameters)
 
 
 class disability_allowance(Variable):
@@ -284,8 +322,11 @@ class disability_allowance(Variable):
         "52 times the weekly Disability Allowance payable under sections "
         "84-88, Schedule 3 clause 19, Schedule 4 Part 9 clause 2, and "
         "Schedule 5 Part 3 of the Social Security Act 2018 (effective from "
-        "1 April 2026 under SL 2026/36). Non-taxable under Income Tax Act "
-        "2007 section CW 33. Earlier periods return 0."
+        "1 April 2026 under SL 2026/36). Dependent children in an explicit "
+        "benefit unit are tested against their parent or guardian's income "
+        "and main-benefit status while retaining an individual maximum cap. "
+        "Non-taxable under Income Tax Act 2007 section CW 33. Earlier periods "
+        "return 0."
     )
     reference = (SSA + "DLM6783254.html", SCH4_PT9, SCH5_PT3)
     unit = NZD
@@ -346,84 +387,7 @@ class disability_allowance(Variable):
             ),
             dtype=bool,
         )
-        active = eligible_med & ~excluded_s86
-        if not np.any(active):
-            return np.zeros(person.count, dtype=np.float64)
-
-        on_main = _receives_modelled_main_benefit(person, period)
-        sole_parent = np.asarray(
-            entity_values(person, "is_sole_parent", period), dtype=bool
-        )
-        has_partner = np.asarray(
-            entity_values(person, "has_partner", period), dtype=bool
-        )
-        partnered = has_partner & ~sole_parent
-
-        unit = person.benefit_unit
-        adult = person.has_role(BenefitUnit.ADULT)
-        household = person.household.members_entity_id
-
-        def partner_sum(values):
-            return unit.sum(values, role=BenefitUnit.ADULT) - values
-
-        with_partner = (
-            adult
-            & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-            & (unit.sum(partnered, role=BenefitUnit.ADULT) == 2)
-            & (partner_sum(household) == household)
-        )
-        # Main benefit received by a linked partner also satisfies s 85(2)(c)(i)
-        # for a partnered applicant under SSA 2018.
-        partner_on_main = with_partner & (partner_sum(on_main.astype(int)) > 0)
-        income_test_exempt = on_main | partner_on_main
-
-        unlinked_needs_inc = (
-            active & ~income_test_exempt & partnered & ~with_partner & inc_sent
-        )
-        if np.any(unlinked_needs_inc):
-            raise ValueError(
-                "Partnered Disability Allowance without a linked partner or main "
-                "benefit requires an explicit disability_allowance_weekly_assessable_income."
-            )
-
-        # Derive combined weekly income (market income + NZ Super; main-benefit
-        # recipients are already exempt via s 85(2)(c)(i)).
-        emp = calculation_amount(entity_values(person, "employment_income", period))
-        se = calculation_amount(entity_values(person, "self_employment_income", period))
-        inv = calculation_amount(entity_values(person, "investment_income", period))
-        nzs = calculation_amount(entity_values(person, "nz_superannuation", period))
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            own_weekly = (
-                np.where(np.isnan(emp), np.nan, np.fmax(0.0, emp))
-                + np.where(np.isnan(se), np.nan, np.fmax(0.0, se))
-                + np.where(np.isnan(inv), np.nan, np.fmax(0.0, inv))
-                + np.where(np.isnan(nzs), np.nan, np.fmax(0.0, nzs))
-            ) / WEEKS_IN_YEAR
-            own_finite = np.isfinite(own_weekly)
-            own_clean = np.where(own_finite, own_weekly, 0.0)
-            partner_weekly = np.where(with_partner, partner_sum(own_clean), 0.0)
-            partner_nonfinite = np.where(
-                with_partner, partner_sum((~own_finite).astype(int)) > 0, False
-            )
-            derived_weekly = np.where(
-                with_partner,
-                np.where(
-                    own_finite & ~partner_nonfinite,
-                    own_clean + partner_weekly,
-                    np.nan,
-                ),
-                own_weekly,
-            )
-            assessed_weekly = np.where(inc_sent, derived_weekly, raw_inc)
-
-        limit = np.asarray(
-            entity_values(person, "disability_allowance_weekly_income_limit", period),
-            dtype=np.float64,
-        )
         with np.errstate(invalid="ignore"):
-            income_ok = income_test_exempt | (
-                np.isfinite(assessed_weekly) & (assessed_weekly < limit)
-            )
             finite_costs = (
                 np.isfinite(expenses)
                 & np.isfinite(insurance)
@@ -432,10 +396,144 @@ class disability_allowance(Variable):
             )
             after_insurance = np.fmax(0.0, expenses - insurance)
             unmet = np.fmax(0.0, after_insurance - other_assist)
+            active = eligible_med & ~excluded_s86 & finite_costs & (unmet > 0.0)
+        if not np.any(active):
+            return np.zeros(person.count, dtype=np.float64)
+
+        on_main = _receives_modelled_main_benefit(person, period)
+        partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+        explicit_bu = np.asarray(
+            entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
+        )
+        unit = person.benefit_unit
+        adult = person.has_role(BenefitUnit.ADULT)
+        child_role = person.has_role(BenefitUnit.CHILD)
+        bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
+        linked_child = explicit_bu & child_role & (bu_adult_count > 0)
+
+        def partner_sum(values):
+            return unit.sum(values, role=BenefitUnit.ADULT) - values
+
+        with_partner = (
+            explicit_bu
+            & adult
+            & (bu_adult_count == 2)
+            & (unit.sum(partnered.astype(int), role=BenefitUnit.ADULT) == 2)
+        )
+        # Main benefit received by a linked partner (or by a parent/guardian
+        # for a dependent child) satisfies s 85(2)(c)(i).
+        partner_on_main = with_partner & (partner_sum(on_main.astype(int)) > 0)
+        bu_adult_on_main = (
+            unit.sum(np.where(adult, on_main.astype(int), 0), role=BenefitUnit.ADULT)
+            > 0
+        )
+        income_test_exempt = np.where(
+            linked_child, bu_adult_on_main, on_main | partner_on_main
+        )
+
+        unlinked_partnered_adult = partnered & ~with_partner
+        bu_adult_unlinked_partnered = (
+            unit.sum(
+                np.where(adult, unlinked_partnered_adult.astype(int), 0),
+                role=BenefitUnit.ADULT,
+            )
+            > 0
+        )
+        unlinked_needs_inc = (
+            active
+            & ~income_test_exempt
+            & inc_sent
+            & np.where(
+                linked_child, bu_adult_unlinked_partnered, unlinked_partnered_adult
+            )
+        )
+        if np.any(unlinked_needs_inc):
+            raise ValueError(
+                "Partnered Disability Allowance without a linked partner or main "
+                "benefit requires an explicit disability_allowance_weekly_assessable_income."
+            )
+
+        tbs_vars = person.simulation.tax_benefit_system.variables
+        has_vp = np.asarray(
+            entity_values(person, "receiving_veterans_pension", period), dtype=bool
+        )
+        vp_unmodelled = "veterans_pension" not in tbs_vars
+        if vp_unmodelled:
+            partner_has_vp = with_partner & (partner_sum(has_vp.astype(int)) > 0)
+            bu_adult_has_vp = (
+                unit.sum(np.where(adult, has_vp.astype(int), 0), role=BenefitUnit.ADULT)
+                > 0
+            )
+            vp_needs_inc = (
+                active
+                & ~income_test_exempt
+                & inc_sent
+                & np.where(linked_child, bu_adult_has_vp, has_vp | partner_has_vp)
+            )
+            if np.any(vp_needs_inc):
+                raise ValueError(
+                    "Disability Allowance for a Veteran's Pension recipient without "
+                    "a main benefit requires an explicit "
+                    "disability_allowance_weekly_assessable_income."
+                )
+
+        # Derive combined annual income (market income + NZ Super; main-benefit
+        # recipients are already exempt via s 85(2)(c)(i)). Check finiteness
+        # before flooring finite losses so -inf does not pass as zero income.
+        emp = calculation_amount(entity_values(person, "employment_income", period))
+        se = calculation_amount(entity_values(person, "self_employment_income", period))
+        inv = calculation_amount(entity_values(person, "investment_income", period))
+        nzs = calculation_amount(entity_values(person, "nz_superannuation", period))
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            own_annual = (
+                np.where(np.isfinite(emp), np.fmax(0.0, emp), np.nan)
+                + np.where(np.isfinite(se), np.fmax(0.0, se), np.nan)
+                + np.where(np.isfinite(inv), np.fmax(0.0, inv), np.nan)
+                + np.where(np.isfinite(nzs), np.fmax(0.0, nzs), np.nan)
+            )
+            if not vp_unmodelled:
+                vp_amt = calculation_amount(
+                    entity_values(person, "veterans_pension", period)
+                )
+                own_annual = own_annual + np.where(
+                    np.isfinite(vp_amt), np.fmax(0.0, vp_amt), np.nan
+                )
+            own_finite = np.isfinite(own_annual)
+            own_clean = np.where(own_finite, own_annual, 0.0)
+            partner_annual = np.where(with_partner, partner_sum(own_clean), 0.0)
+            partner_nonfinite = np.where(
+                with_partner, partner_sum((~own_finite).astype(int)) > 0, False
+            )
+            adult_derived = np.where(
+                with_partner,
+                np.where(
+                    own_finite & ~partner_nonfinite,
+                    own_clean + partner_annual,
+                    np.nan,
+                ),
+                own_annual,
+            )
+            bu_adult_annual = unit.sum(
+                np.where(adult, own_clean, 0.0), role=BenefitUnit.ADULT
+            )
+            bu_adult_nonfinite = (
+                unit.sum(
+                    np.where(adult, (~own_finite).astype(int), 0),
+                    role=BenefitUnit.ADULT,
+                )
+                > 0
+            )
+            child_derived = np.where(bu_adult_nonfinite, np.nan, bu_adult_annual)
+            derived_annual = np.where(linked_child, child_derived, adult_derived)
+
+        limit = _weekly_income_limit_f64(person, period, parameters)
+        below_limit = _strictly_below_limit(inc_sent, raw_inc, derived_annual, limit)
+        income_ok = income_test_exempt | below_limit
+        with np.errstate(invalid="ignore"):
             max_rate = float(p.rates.disability_allowance_maximum_weekly)
             before_s87 = np.minimum(unmet, max_rate)
             weekly = np.where(
-                active & income_ok & finite_costs & (unmet > 0.0),
+                active & income_ok,
                 np.fmax(0.0, before_s87 - s87_red),
                 0.0,
             )
@@ -451,7 +549,8 @@ class receiving_child_disability_allowance(Variable):
         "Whether the caregiver receives Child Disability Allowance for one "
         "qualifying seriously disabled dependent child under sections 78-83 "
         "of the Social Security Act 2018. For caregivers with multiple "
-        "qualifying children, set child_disability_allowance_qualifying_children."
+        "qualifying children, set child_disability_allowance_qualifying_children. "
+        "Period-specific."
     )
     reference = SSA + "DLM6783242.html"
 
@@ -513,7 +612,9 @@ class child_disability_allowance(Variable):
                 "child_disability_allowance_qualifying_children must be non-negative."
             )
         flag = np.asarray(
-            entity_values(person, "receiving_child_disability_allowance", period),
+            _period_only_values(
+                person, "receiving_child_disability_allowance", period, False
+            ),
             dtype=bool,
         )
         excluded = np.asarray(
