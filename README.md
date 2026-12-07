@@ -8,7 +8,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 - **Tax**: income tax on earnings, investment income, NZ Superannuation and Jobseeker Support, and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start
-- **Benefits**: annualised Jobseeker Support net of tax, from a supplied grant and supplied weekly assessable income, including a linked partner's share of a couple rate; annualised gross NZ Superannuation for a supplied recipient; the annualised Accommodation Supplement before income abatement and rounding; and a separate Accommodation Supplement cash assets test
+- **Benefits**: annualised Jobseeker Support, Sole Parent Support, and Supported Living Payment (including the blind earnings subsidy) net of tax; annualised gross NZ Superannuation; Winter Energy Payment; and the Accommodation Supplement (including cash assets test)
 - **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
 - **Parameters that no formula uses yet**: the GST rate
 

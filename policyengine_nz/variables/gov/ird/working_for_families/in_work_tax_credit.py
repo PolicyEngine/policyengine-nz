@@ -219,12 +219,20 @@ class in_work_tax_credit_eligible(Variable):
             else sps_paid
             | entity_values(members, "receiving_sole_parent_support", period)
         )
+        slp_paid = entity_values(members, "supported_living_payment", period) > 0
+        slp_excluded = (
+            slp_paid
+            if period.start.date >= date(2026, 4, 1)
+            else slp_paid
+            | entity_values(members, "receiving_supported_living_payment", period)
+        )
         excluded = family_any(
             family,
             caregiver
             & (
                 entity_values(members, "receiving_jobseeker_support", period)
                 | sps_excluded
+                | slp_excluded
                 | entity_values(members, "in_work_tax_credit_excluded_payment", period)
             ),
         )

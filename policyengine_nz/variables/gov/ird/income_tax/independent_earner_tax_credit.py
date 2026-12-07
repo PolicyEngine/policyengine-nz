@@ -101,6 +101,7 @@ def _benefit_exclusion(person, period):
     paid = (
         (_flat_float64(person, "jobseeker_support", period) > 0)
         | (_flat_float64(person, "sole_parent_support", period) > 0)
+        | (_flat_float64(person, "supported_living_payment", period) > 0)
         | (_flat_float64(person, "nz_superannuation", period) > 0)
     )
     veterans = _flat_bool(person, "receiving_veterans_pension", period)

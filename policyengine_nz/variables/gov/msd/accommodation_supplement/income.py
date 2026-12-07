@@ -203,10 +203,25 @@ def partner_jobseeker_awards(person, period, parameters):
         entity_values(person, "receiving_sole_parent_support", period)
         & (age >= sps_min_age)
     ) | direct_sps
+    direct_slp = (
+        np.asarray(
+            entity_values(person, "supported_living_payment", period), dtype=np.float64
+        )
+        > 0.0
+        if has_explicit_input(person, "supported_living_payment", period)
+        else np.zeros(person.count, dtype=bool)
+    )
+    slp = (
+        np.asarray(
+            entity_values(person, "receiving_supported_living_payment", period),
+            dtype=bool,
+        )
+        & (age >= 16)
+    ) | direct_slp
     super_or_pension = (
         person("receiving_nz_super", period) & (age >= super_age)
     ) | person("receiving_veterans_pension", period)
-    linked_main = partner_value(person, (jobseeker | sps).astype(int)) > 0
+    linked_main = partner_value(person, (jobseeker | sps | slp).astype(int)) > 0
     linked_super = partner_value(person, super_or_pension.astype(int)) > 0
     partner_main = linked_main | (
         person("jobseeker_partner_has_main_benefit", period) & ~linked_super

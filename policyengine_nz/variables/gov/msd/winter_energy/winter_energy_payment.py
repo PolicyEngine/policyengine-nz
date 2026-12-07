@@ -1,5 +1,7 @@
 """Winter Energy Payment calculation (Social Security Act 2018, ss 70-75, 220, Sch 4 Pt 8)."""
 
+from datetime import date
+
 from policyengine_core.periods import Instant
 from policyengine_core.variables import QuantityType
 
@@ -102,8 +104,9 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
     documentation = (
         "Whether the person receives a qualifying benefit that is payable "
         "(section 72(1)). AUTOMATIC checks modelled nz_superannuation > 0, "
-        "jobseeker_support > 0 (from 1 April 2022; earlier periods check the "
-        "receiving_nz_super and receiving_jobseeker_support flags), "
+        "jobseeker_support > 0, sole_parent_support > 0 (from 1 April 2022), "
+        "supported_living_payment > 0 (from 1 April 2026; earlier periods "
+        "check the corresponding receiving_* flags), "
         "receiving_veterans_pension, and "
         "winter_energy_payment_receiving_other_qualifying_benefit."
     )
@@ -510,8 +513,29 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         js = np.asarray(
             entity_values(person, "jobseeker_support", period), dtype=np.float64
         )
+        sps = np.asarray(
+            entity_values(person, "sole_parent_support", period), dtype=np.float64
+        )
+        if period.start.date >= date(2026, 4, 1):
+            slp = np.asarray(
+                entity_values(person, "supported_living_payment", period),
+                dtype=np.float64,
+            )
+            with np.errstate(invalid="ignore"):
+                slp_qual = slp > 0.0
+        else:
+            slp_direct = np.asarray(
+                entity_values(person, "supported_living_payment", period),
+                dtype=np.float64,
+            )
+            slp_flag = np.asarray(
+                entity_values(person, "receiving_supported_living_payment", period),
+                dtype=bool,
+            )
+            with np.errstate(invalid="ignore"):
+                slp_qual = (slp_direct > 0.0) | slp_flag
         with np.errstate(invalid="ignore"):
-            auto = (nzs > 0.0) | (js > 0.0) | veterans | other
+            auto = (nzs > 0.0) | (js > 0.0) | (sps > 0.0) | slp_qual | veterans | other
     else:
         nzs_flag = np.asarray(
             entity_values(person, "receiving_nz_super", period), dtype=bool
@@ -519,7 +543,14 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         js_flag = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
         )
-        auto = nzs_flag | js_flag | veterans | other
+        sps_flag = np.asarray(
+            entity_values(person, "receiving_sole_parent_support", period), dtype=bool
+        )
+        slp_flag = np.asarray(
+            entity_values(person, "receiving_supported_living_payment", period),
+            dtype=bool,
+        )
+        auto = nzs_flag | js_flag | sps_flag | slp_flag | veterans | other
 
     status = entity_values(
         person, "winter_energy_payment_qualifying_benefit_status", period

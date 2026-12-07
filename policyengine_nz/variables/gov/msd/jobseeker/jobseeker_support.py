@@ -465,9 +465,25 @@ class jobseeker_support(Variable):
             | (with_sps_partner & (partner_sum(sole_parent) > 0))
         )
 
+        direct_slp = (
+            np.asarray(
+                entity_values(person, "supported_living_payment", period),
+                dtype=np.float64,
+            )
+            > 0.0
+            if has_explicit_input(person, "supported_living_payment", period)
+            else np.zeros(person.count, dtype=bool)
+        )
+        receiving_slp = (
+            np.asarray(
+                entity_values(person, "receiving_supported_living_payment", period),
+                dtype=bool,
+            )
+            & (age >= 16)
+        ) | direct_slp
         # A partner's own grant is a fact about the award, whatever the amount.
         linked_benefit = (
-            with_partner & (partner_sum(receiving) > 0)
+            with_partner & (partner_sum((receiving | receiving_slp).astype(int)) > 0)
         ) | with_sps_partner
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a

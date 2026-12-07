@@ -1,5 +1,7 @@
 """Family scheme income for the Working for Families income tests."""
 
+from datetime import date
+
 from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
@@ -145,6 +147,18 @@ class family_scheme_income(Variable):
         )
 
     def formula_2022_04_01(person, period, parameters):
+        if period.start.date < date(2026, 4, 1) and np.any(
+            np.asarray(
+                entity_values(person, "receiving_supported_living_payment", period),
+                dtype=bool,
+            )
+        ):
+            raise ValueError(
+                "Supported Living Payment is modelled from 1 April 2026, so "
+                f"family scheme income for period {period} cannot include it. "
+                "Use a period that starts on or after 1 April 2026, such as 2027."
+            )
+
         def amount(name):
             return whole_cents(entity_values(person, name, period))
 
@@ -159,6 +173,8 @@ class family_scheme_income(Variable):
         jobseeker_tax = amount("jobseeker_support_tax")
         sole_parent = amount("sole_parent_support")
         sole_parent_tax = amount("sole_parent_support_tax")
+        slp = amount("supported_living_payment")
+        slp_tax = amount("supported_living_payment_tax")
         return stored(
             add_cents(
                 employment,
@@ -169,6 +185,8 @@ class family_scheme_income(Variable):
                 jobseeker_tax,
                 sole_parent,
                 sole_parent_tax,
+                slp,
+                slp_tax,
             ),
             100,
         )

@@ -1,5 +1,7 @@
 """Taxable income calculation for New Zealand residents."""
 
+from datetime import date
+
 from policyengine_core.data_storage.store_history import next_sequence_number
 
 from policyengine_nz.model_api import NZD, YEAR, Person, Variable, max_, np
@@ -52,12 +54,13 @@ def _other_income(person, period):
 
 
 def benefit_recipients(person, period):
-    """Who receives NZ Superannuation, Jobseeker Support, or Sole Parent Support, by flag.
+    """Who receives NZ Superannuation, Jobseeker, Sole Parent, or Supported Living Payment, by flag.
 
-    A person counts when receiving_nz_super, receiving_jobseeker_support, or
-    receiving_sole_parent_support marks them as a recipient. The function reads
-    only the flags, so none of the benefit formulas run. Those formulas raise
-    for a period that starts before their rates do on 1 April 2022.
+    A person counts when receiving_nz_super, receiving_jobseeker_support,
+    receiving_sole_parent_support, or receiving_supported_living_payment marks
+    them as a recipient. The function reads only the flags, so none of the
+    benefit formulas run. Those formulas raise for periods before their rates
+    start (1 April 2022 for NZS/Jobseeker/SPS; 1 April 2026 for SLP).
     """
     return (
         np.asarray(entity_values(person, "receiving_nz_super", period), dtype=bool)
@@ -66,6 +69,10 @@ def benefit_recipients(person, period):
         )
         | np.asarray(
             entity_values(person, "receiving_sole_parent_support", period), dtype=bool
+        )
+        | np.asarray(
+            entity_values(person, "receiving_supported_living_payment", period),
+            dtype=bool,
         )
     )
 
@@ -172,6 +179,18 @@ class taxable_income(Variable):
     formula._supports_partial_override_relocation = True
 
     def formula_2022_04_01(person, period, parameters):
+        override_mask = _partial_taxable_income_override_mask(person, period)
+        if period.start.date < date(2026, 4, 1):
+            slp_flag = np.asarray(
+                entity_values(person, "receiving_supported_living_payment", period),
+                dtype=bool,
+            )
+            if np.any(slp_flag & ~override_mask):
+                raise ValueError(
+                    "Supported Living Payment is modelled from 1 April 2026, so "
+                    f"taxable income for period {period} cannot include it. Use a "
+                    "period that starts on or after 1 April 2026, such as 2027."
+                )
         income = sum_currency_float64(
             person,
             (
@@ -183,6 +202,8 @@ class taxable_income(Variable):
                 "jobseeker_support_tax",
                 "sole_parent_support",
                 "sole_parent_support_tax",
+                "supported_living_payment",
+                "supported_living_payment_tax",
             ),
             period,
         )
