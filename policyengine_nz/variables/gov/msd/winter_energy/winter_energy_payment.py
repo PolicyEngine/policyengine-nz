@@ -154,10 +154,11 @@ class winter_energy_payment_partner_determined_entitled(Variable):
         "qualify and neither sets this flag, the model assigns entitlement to "
         "the qualifying partner with more payable winter days (breaking ties "
         "to the first adult) so the couple receives one partnered payment "
-        "rather than two. If a linked partner is disqualified, opted out, or "
-        "has fewer payable winter days (for example, absent > 28 days under "
-        "section 220), this flag does not suppress the partner with more "
-        "payable winter days."
+        "rather than two. Under section 73(2), an opt-out takes effect for a "
+        "linked couple only when both partners elect out. If a linked partner "
+        "is disqualified, individually opted out, or has fewer payable winter "
+        "days (for example, absent > 28 days under section 220), this flag does "
+        "not suppress the partner with more payable winter days."
     )
     reference = SSA + "DLM6783233.html"
 
@@ -253,10 +254,13 @@ class winter_energy_payment_absent_days(Variable):
         "section 220(2), up to 28 qualifying absent days remain payable; "
         "qualifying absent days exceeding 28 reduce payable winter days "
         "proportionally across the winter period (154 days in a 22-week "
-        "winter). For mixed trips in the same winter, record qualifying "
-        "absent days here and disqualifying absent days separately in "
-        "winter_energy_payment_disqualifying_absent_days (do not double-count "
-        "disqualifying days in both fields). Negative values raise ValueError."
+        "winter). When winter_energy_payment_absence_disqualifies_s72 is True, "
+        "every day entered in winter_energy_payment_absent_days is unpaid "
+        "without the 28-day allowance. For mixed trips in the same winter, "
+        "record qualifying absent days here and disqualifying absent days "
+        "separately in winter_energy_payment_disqualifying_absent_days (do not "
+        "double-count disqualifying days in both fields). Negative values raise "
+        "ValueError."
     )
     reference = SSA + "DLM6783556.html"
 
@@ -415,13 +419,13 @@ def _linked_couple_context(person, period):
         return unit.sum(values, role=BenefitUnit.ADULT) - values
 
     household = person.household.members_entity_id
-    bu_ids = person.simulation.populations["benefit_unit"].ids
-    default_unit = len(bu_ids) == 1 and str(bu_ids[0]) == "benefit_unit"
+    situation = getattr(person.simulation, "situation_input", None)
+    explicit_bu = not isinstance(situation, dict) or bool(
+        situation.get("benefit_units")
+    )
     same_hh = partner_sum(household) == household
     two_adult_unit = (
-        adult
-        & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-        & (same_hh | (not default_unit))
+        adult & (unit.sum(adult, role=BenefitUnit.ADULT) == 2) & (same_hh | explicit_bu)
     )
     any_partnered = unit.sum(has_partner, role=BenefitUnit.ADULT) >= 1
     with_partner = two_adult_unit & any_partnered

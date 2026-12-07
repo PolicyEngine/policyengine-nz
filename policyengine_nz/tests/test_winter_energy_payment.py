@@ -728,3 +728,59 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
     assert list(
         sim_omitted_bu.calculate("winter_energy_payment", 2027)
     ) == pytest.approx([700.0, 700.0])
+
+    # 5. Explicit shared benefit unit literally named "benefit_unit" with
+    #    partners living in separate households still links as one couple ($700).
+    sim_explicit_default_name = _sim(
+        {
+            "people": {
+                "apart_1": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "apart_2": {
+                    "age": {"2027": 68},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "benefit_units": {"benefit_unit": {"adults": ["apart_1", "apart_2"]}},
+            "households": {
+                "h1": {"members": ["apart_1"]},
+                "h2": {"members": ["apart_2"]},
+            },
+        }
+    )
+    assert list(
+        sim_explicit_default_name.calculate("winter_energy_payment", 2027)
+    ) == pytest.approx([700.0, 0.0])
+
+    # 6. Omitted benefit_units with an axis keeps unrelated recipients in
+    #    separate households unlinked across every axis point ($700 each).
+    sim_omitted_bu_axis = _sim(
+        {
+            "people": {
+                "person_a": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "person_b": {
+                    "age": {"2027": 68},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "households": {
+                "h1": {"members": ["person_a"]},
+                "h2": {"members": ["person_b"]},
+            },
+            "axes": [
+                [{"name": "age", "count": 2, "min": 65, "max": 75, "period": "2027"}]
+            ],
+        }
+    )
+    assert list(
+        sim_omitted_bu_axis.calculate("winter_energy_payment", 2027)
+    ) == pytest.approx([700.0, 700.0, 700.0, 700.0])
