@@ -784,3 +784,63 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
     assert list(
         sim_omitted_bu_axis.calculate("winter_energy_payment", 2027)
     ) == pytest.approx([700.0, 700.0, 700.0, 700.0])
+
+    # 7. SimulationBuilder.build_from_dict (used by YAML runner, situation_input=None)
+    #    with omitted benefit_units & age axis keeps unrelated recipients unlinked ($700 each).
+    from policyengine_core.simulations.simulation_builder import SimulationBuilder
+
+    tbs = NewZealandTaxBenefitSystem()
+    sim_builder_omitted = SimulationBuilder().build_from_dict(
+        tbs,
+        {
+            "people": {
+                "person_a": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "person_b": {
+                    "age": {"2027": 68},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "households": {
+                "h1": {"members": ["person_a"]},
+                "h2": {"members": ["person_b"]},
+            },
+            "axes": [
+                [{"name": "age", "count": 2, "min": 65, "max": 75, "period": "2027"}]
+            ],
+        },
+    )
+    assert list(
+        sim_builder_omitted.calculate("winter_energy_payment", 2027)
+    ) == pytest.approx([700.0, 700.0, 700.0, 700.0])
+
+    # 8. Singular `benefit_unit` shorthand is recognized as an explicit shared
+    #    unit, linking partners living apart for one $700 payment.
+    sim_singular = _sim(
+        {
+            "people": {
+                "apart_1": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "apart_2": {
+                    "age": {"2027": 68},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+            },
+            "benefit_unit": {"adults": ["apart_1", "apart_2"]},
+            "households": {
+                "h1": {"members": ["apart_1"]},
+                "h2": {"members": ["apart_2"]},
+            },
+        }
+    )
+    assert list(sim_singular.calculate("winter_energy_payment", 2027)) == pytest.approx(
+        [700.0, 0.0]
+    )

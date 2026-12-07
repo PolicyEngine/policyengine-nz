@@ -99,6 +99,23 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                                 [entity.plural, entity_id, name, str(key)],
                                 "Annual and monthly input periods must start on the first day of a month.",
                             )
+        if (
+            "benefit_unit_is_explicit" in self.variables
+            and isinstance(situation.get("people"), dict)
+            and situation["people"]
+            and situation.get("benefit_units") is None
+            and situation.get("benefit_unit") is None
+        ):
+            situation = dict(situation)
+            people = {}
+            for person_id, person_inputs in situation["people"].items():
+                if isinstance(person_inputs, dict):
+                    updated = dict(person_inputs)
+                    updated.setdefault("benefit_unit_is_explicit", {"ETERNITY": False})
+                    people[person_id] = updated
+                else:
+                    people[person_id] = person_inputs
+            situation["people"] = people
         return situation
 
 
