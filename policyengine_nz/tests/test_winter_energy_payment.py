@@ -644,3 +644,61 @@ def test_wep_2018_transitional_fortnightly_instalments_use_six_divisor():
     )
     fortnightly = sim.calculate("winter_energy_payment_fortnightly_instalment", 2019)
     assert list(fortnightly) == pytest.approx([44.32, 68.94], abs=0.01)
+
+
+def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once():
+    # 1. Partial 56-day absence by designated payee while eligible partner stays
+    #    in NZ preserves the couple's $700 total by transferring to the partner at home.
+    # 2. Partners in a shared benefit unit living in separate households receive
+    #    one $700 couple payment (not $1,400).
+    # 3. Mixed trips: 20 qualifying absent days + 10 disqualifying absent days
+    #    -> 144/154 * $450 = $420.78.
+    sim = _sim(
+        {
+            "people": {
+                "away_56": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "winter_energy_payment_absent_days": {"2027": 56},
+                },
+                "home_partner": {
+                    "age": {"2027": 68},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                    "winter_energy_payment_partner_determined_entitled": {"2027": True},
+                },
+                "apart_1": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "apart_2": {
+                    "age": {"2027": 68},
+                    "receiving_nz_super": {"2027": True},
+                    "has_partner": {"2027": True},
+                },
+                "mixed_trips": {
+                    "age": {"2027": 70},
+                    "receiving_nz_super": {"2027": True},
+                    "winter_energy_payment_absent_days": {"2027": 20},
+                    "winter_energy_payment_disqualifying_absent_days": {"2027": 10},
+                },
+            },
+            "benefit_units": {
+                "bu_partial": {"adults": ["away_56", "home_partner"]},
+                "bu_apart": {"adults": ["apart_1", "apart_2"]},
+                "bu_mixed": {"adults": ["mixed_trips"]},
+            },
+            "households": {
+                "hh_partial": {"members": ["away_56", "home_partner"]},
+                "hh_apart_1": {"members": ["apart_1"]},
+                "hh_apart_2": {"members": ["apart_2"]},
+                "hh_mixed": {"members": ["mixed_trips"]},
+            },
+        }
+    )
+    wep = sim.calculate("winter_energy_payment", 2027)
+    assert list(wep) == pytest.approx(
+        [0.0, 700.0, 700.0, 0.0, 450.0 * 144.0 / 154.0], abs=0.01
+    )

@@ -135,8 +135,9 @@ class winter_energy_payment_opted_out(Variable):
     documentation = (
         "Whether the person has a valid election in force under section 73 not "
         "to receive the Winter Energy Payment. For a linked couple in a "
-        "two-adult benefit unit where both qualify, section 73(2) requires "
-        "both partners to elect out to cancel the partnered payment."
+        "two-adult benefit unit, section 73(2) requires both partners to elect "
+        "out to cancel the relationship-rate payment (even if one partner is "
+        "individually disqualified)."
     )
     reference = SSA + "DLM6783235.html"
 
@@ -260,9 +261,28 @@ class winter_energy_payment_absence_disqualifies_s72(Variable):
     definition_period = YEAR
     label = "Absence from New Zealand breaks section 72 eligibility (s 220(2))"
     documentation = (
-        "Whether an absence from New Zealand during the winter period breaks "
-        "section 72 eligibility, reducing payable winter days to zero under "
-        "section 220(2) even if the absence is 28 days or less."
+        "Whether days recorded in winter_energy_payment_absent_days broke "
+        "section 72 eligibility (s 220(2)(b)), making those absent days "
+        "unpayable without the 28-day allowance while leaving remaining winter "
+        "days in New Zealand payable. For mixed trips in the same winter, use "
+        "winter_energy_payment_disqualifying_absent_days alongside "
+        "winter_energy_payment_absent_days."
+    )
+    reference = SSA + "DLM6783556.html"
+
+
+class winter_energy_payment_disqualifying_absent_days(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    label = "Disqualifying days absent from New Zealand during winter (s 220(2)(b))"
+    documentation = (
+        "Number of days absent from New Zealand during the winter period on "
+        "which the person ceased to be eligible under section 72 (s 220(2)(b)). "
+        "Every disqualifying absent day reduces payable winter days without "
+        "the 28-day allowance, independently of qualifying absent days in "
+        "winter_energy_payment_absent_days. Negative values raise ValueError."
     )
     reference = SSA + "DLM6783556.html"
 
@@ -375,25 +395,22 @@ class winter_energy_payment_residential_care_disqualified(Variable):
 def _linked_couple_context(person, period):
     """Return ``(with_partner, effective_partnered, partner_sum)`` for a person.
 
-    Links two adults in the same two-adult benefit unit and same household
-    whenever at least one has ``has_partner=True``. Multi-household simulations
-    should assign each couple its own ``benefit_units`` entry.
+    Links two adults in the same two-adult benefit unit whenever at least one
+    has ``has_partner=True`` (covering couples living together or apart under
+    MSD's single couple-payment rule). Multi-household simulations with
+    unrelated partnered individuals should assign each couple its own
+    ``benefit_units`` entry.
     """
     unit = person.benefit_unit
     adult = person.has_role(BenefitUnit.ADULT)
     has_partner = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
-    household = person.household.members_entity_id
 
     def partner_sum(values):
         return unit.sum(values, role=BenefitUnit.ADULT) - values
 
-    two_adult_same_hh = (
-        adult
-        & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-        & (partner_sum(household) == household)
-    )
+    two_adult_unit = adult & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
     any_partnered = unit.sum(has_partner, role=BenefitUnit.ADULT) >= 1
-    with_partner = two_adult_same_hh & any_partnered
+    with_partner = two_adult_unit & any_partnered
     effective_partnered = has_partner | with_partner
     return with_partner, effective_partnered, partner_sum
 
@@ -408,23 +425,34 @@ def _payable_winter_days(person, period, parameters):
         entity_values(person, "winter_energy_payment_absent_days", period),
         dtype=np.float64,
     )
+    disq_absent_days = np.asarray(
+        entity_values(
+            person, "winter_energy_payment_disqualifying_absent_days", period
+        ),
+        dtype=np.float64,
+    )
     with np.errstate(invalid="ignore"):
         if np.any(absent_days < 0.0):
             raise ValueError("winter_energy_payment_absent_days cannot be negative.")
+        if np.any(disq_absent_days < 0.0):
+            raise ValueError(
+                "winter_energy_payment_disqualifying_absent_days cannot be negative."
+            )
     absence_disq = np.asarray(
         entity_values(person, "winter_energy_payment_absence_disqualifies_s72", period),
         dtype=bool,
     )
     with np.errstate(invalid="ignore"):
-        valid = np.isfinite(absent_days)
-        # When absence_disq is true (s 220(2)(b)), the absent days themselves
-        # are not payable, while the remaining winter days in NZ remain payable.
-        # Otherwise, up to `limit` (28) absent days remain payable.
-        unpaid_absent = np.where(
+        valid = np.isfinite(absent_days) & np.isfinite(disq_absent_days)
+        # Qualifying absent days get up to `limit` (28) payable days;
+        # disqualifying absent days (s 220(2)(b)) are all unpaid, while
+        # remaining winter days in NZ stay payable.
+        unpaid_qualifying = np.where(
             absence_disq,
             absent_days,
             np.maximum(0.0, absent_days - limit),
         )
+        unpaid_absent = unpaid_qualifying + disq_absent_days
         days = np.where(
             valid,
             np.maximum(0.0, winter_days - unpaid_absent),
@@ -509,12 +537,20 @@ def _compute_entitled(person, period, parameters, use_modelled_amounts):
 
     payable_days, _ = _payable_winter_days(person, period, parameters)
     has_payable_days = payable_days > 0.0
+    partner_eligible_payable_days = np.where(
+        with_partner,
+        partner_sum(np.where(eligible_after_opt_out, payable_days, 0.0)),
+        0.0,
+    )
 
     # Do not let a stale partner_determined_entitled flag suppress an eligible
-    # partner when the linked partner is disqualified, opted out, or has zero
-    # payable winter days (e.g. absent all winter under s 220).
-    partner_can_take = with_partner & (
-        partner_sum(eligible_after_opt_out & has_payable_days) > 0
+    # partner when the linked partner is disqualified, opted out, or has fewer
+    # payable winter days (e.g. absent > 28 days under s 220, where MSD
+    # transfers payment to the partner in NZ from day 29).
+    partner_can_take = (
+        with_partner
+        & (partner_sum(eligible_after_opt_out & has_payable_days) > 0)
+        & (partner_eligible_payable_days >= payable_days)
     )
     effective_partner_determined = np.where(
         with_partner,
@@ -524,17 +560,16 @@ def _compute_entitled(person, period, parameters, use_modelled_amounts):
     individual_entitled = eligible_after_opt_out & ~effective_partner_determined
 
     # Under section 72(2)(a), only one partner in a relationship is entitled.
-    # If both linked partners are still entitled, prefer a partner who has
-    # positive payable winter days (switching payee if one partner is absent
-    # all winter), breaking ties by selecting the first adult in the unit.
+    # If both linked partners are still entitled, assign payment to the partner
+    # with more payable winter days (preserving full couple coverage during
+    # partial or full-winter absences), breaking ties by selecting the first
+    # adult in the unit.
     both_entitled = (
         with_partner & individual_entitled & (partner_sum(individual_entitled) > 0)
     )
     if np.any(both_entitled):
-        partner_has_payable_days = partner_sum(has_payable_days) > 0
-        defer_due_to_absence = (
-            both_entitled & ~has_payable_days & partner_has_payable_days
-        )
+        partner_days = partner_sum(payable_days)
+        defer_due_to_absence = both_entitled & (payable_days < partner_days)
         still_both = (
             both_entitled
             & ~defer_due_to_absence
