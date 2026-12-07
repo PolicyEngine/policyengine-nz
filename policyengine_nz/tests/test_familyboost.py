@@ -1169,3 +1169,112 @@ def test_familyboost_sol_r8_neg_zero_alias_axes_mixed_aliases_and_formula_free_d
     assert list(sim_ff.calculate("familyboost_tax_credit", 2027)) == pytest.approx(
         [2_040.0, 6_240.0], abs=0.01
     )
+    assert list(sim_ff.calculate("taxable_income", 2027)) == pytest.approx(
+        [200_000.0, 50_000.0], abs=0.01
+    )
+    assert sim_ff.calculate("income_tax", 2027)[1] == pytest.approx(7_658.0, abs=0.01)
+
+
+def test_familyboost_sol_r9_null_alias_neutralized_end_date_2022_override_and_float64_cent():
+    from policyengine_core.reforms import Reform
+
+    # 1. Trailing null 12-month alias never erases non-null annual value.
+    sim_null_alias = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": 230_000, "month:2027-01:12": None},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {
+                    "age": {"2027": 35},
+                    "taxable_income": {"2027": 50_000},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        }
+    )
+    assert list(
+        sim_null_alias.calculate("familyboost_tax_credit", 2027)
+    ) == pytest.approx([0.0, 6_240.0], abs=0.01)
+
+    # 2. Neutralized and ended taxable_income ignore partial overrides ($6,240 each).
+    class _NeutralizeTaxable(Reform):
+        def apply(self):
+            self.neutralize_variable("taxable_income")
+
+    class _EndTaxable(Reform):
+        def apply(self):
+            class taxable_income(self.variables["taxable_income"].__class__):
+                end = "2025-12-31"
+
+            self.update_variable(taxable_income)
+
+    sit_partial_high = {
+        "people": {
+            "a": {
+                "age": {"2027": 35},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+            "b": {
+                "age": {"2027": 35},
+                "taxable_income": {"2027": 230_000},
+                "familyboost_annual_ece_fees": {"2027": 16_000},
+            },
+        },
+        "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+        "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+    }
+    for reform_cls in (_NeutralizeTaxable, _EndTaxable):
+        sim_r = Simulation(
+            tax_benefit_system=reform_cls(NewZealandTaxBenefitSystem()),
+            situation=sit_partial_high,
+        )
+        assert list(sim_r.calculate("familyboost_tax_credit", 2027)) == pytest.approx(
+            [6_240.0, 6_240.0], abs=0.01
+        )
+
+    # 3. Pre-April-2022 partial taxable_income override + receiving_nz_super does not error.
+    sim_2022 = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2022": 35},
+                    "employment_income": {"2022": 30_000},
+                },
+                "b": {
+                    "age": {"2022": 66},
+                    "taxable_income": {"2022": 50_000},
+                    "receiving_nz_super": {"2022": True},
+                },
+            },
+            "households": {"hh1": {"members": ["a"]}, "hh2": {"members": ["b"]}},
+            "benefit_units": {"bu1": {"adults": ["a"]}, "bu2": {"adults": ["b"]}},
+        }
+    )
+    assert sim_2022.calculate("income_tax", 2022)[1] == pytest.approx(8_020.0, abs=0.01)
+
+    # 4. Exact float64 cent boundary for linked couple: $70k + $70,003.01 + $0.98 = $140,003.99 -> $6,240.
+    sim_cent = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 35},
+                    "employment_income": {"2027": 70_000.0},
+                    "self_employment_income": {"2027": 70_003.01},
+                    "familyboost_annual_ece_fees": {"2027": 16_000},
+                },
+                "b": {
+                    "age": {"2027": 34},
+                    "taxable_income": {"2027": 0.98},
+                },
+            },
+            "benefit_units": {"bu": {"adults": ["a", "b"]}},
+        }
+    )
+    assert sim_cent.calculate("familyboost_tax_credit", 2027)[0] == pytest.approx(
+        6_240.0, abs=0.01
+    )

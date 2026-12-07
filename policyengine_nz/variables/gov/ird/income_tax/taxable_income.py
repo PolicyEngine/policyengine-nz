@@ -98,19 +98,24 @@ class taxable_income_has_partial_override(Variable):
     reference = ACT + "DLM1512339.html"
 
 
-def _apply_partial_taxable_income_override(person, period, calculated):
-    """Overlay per-person partial taxable_income overrides without blocking formulas."""
+def _partial_taxable_income_override_mask(person, period) -> np.ndarray:
+    """Return per-person mask of relocated partial taxable_income overrides."""
     store_history = getattr(person.simulation, "_store_history", None)
     if store_history is not None:
         store_history.record_store(
             "taxable_income_has_partial_override", period, next_sequence_number()
         )
     if not has_explicit_input(person, "taxable_income_has_partial_override", period):
-        return calculated
-    mask = np.asarray(
+        return np.zeros(person.count, dtype=bool)
+    return np.asarray(
         entity_values(person, "taxable_income_has_partial_override", period),
         dtype=bool,
     )
+
+
+def _apply_partial_taxable_income_override(person, period, calculated):
+    """Overlay per-person partial taxable_income overrides without blocking formulas."""
+    mask = _partial_taxable_income_override_mask(person, period)
     if not np.any(mask):
         return calculated
     override = np.asarray(
@@ -152,7 +157,8 @@ class taxable_income(Variable):
     unit = NZD
 
     def formula(person, period, parameters):
-        if np.any(benefit_recipients(person, period)):
+        override_mask = _partial_taxable_income_override_mask(person, period)
+        if np.any(benefit_recipients(person, period) & ~override_mask):
             raise ValueError(
                 "NZ Superannuation, Jobseeker Support, and Sole Parent Support "
                 f"are modelled from 1 April 2022, so taxable income for period "
@@ -162,6 +168,8 @@ class taxable_income(Variable):
         return _apply_partial_taxable_income_override(
             person, period, max_(_other_income(person, period), 0)
         )
+
+    formula._supports_partial_override_relocation = True
 
     def formula_2022_04_01(person, period, parameters):
         income = sum_currency_float64(
@@ -179,3 +187,5 @@ class taxable_income(Variable):
             period,
         )
         return _apply_partial_taxable_income_override(person, period, max_(income, 0))
+
+    formula_2022_04_01._supports_partial_override_relocation = True

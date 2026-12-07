@@ -107,44 +107,129 @@ def _has_nonfinite_income_component(person, period) -> np.ndarray:
     return nonfinite
 
 
+def _branch_wrote_period(person, name: str, period) -> bool:
+    """Return True if a non-default branch directly wrote ``(name, period)``."""
+    cur = person.simulation
+    holder = cur.get_holder(name)
+    mem = getattr(holder, "_memory_storage", None)
+    disk = getattr(holder, "_disk_storage", None)
+    mem_arrays = getattr(mem, "_arrays", {}) if mem is not None else {}
+    disk_seqs = getattr(disk, "_sequence_numbers", {}) if disk is not None else {}
+    while cur is not None:
+        bname = getattr(cur, "branch_name", "default")
+        if bname != "default":
+            mem_key = f"{bname}:{period}"
+            disk_key = f"{bname}_{period}"
+            if mem_key in mem_arrays or disk_key in disk_seqs or mem_key in disk_seqs:
+                return True
+        cur = getattr(cur, "parent_branch", None)
+    return False
+
+
+def _calculate_taxable_formula_float64(person, period) -> np.ndarray:
+    """Evaluate Core's taxable_income formula in float64 matching Core's defined_for/end semantics."""
+    sim = person.simulation
+    var = sim.tax_benefit_system.variables.get("taxable_income")
+    if var is None or getattr(var, "is_neutralized", False):
+        return np.zeros(person.count, dtype=np.float64)
+    default_val = float(var.default_value)
+    if getattr(var, "end", None) is not None and period.start.date > var.end:
+        return np.full(person.count, default_val, dtype=np.float64)
+    defined_mask = None
+    if getattr(var, "defined_for", None) is not None:
+        defined_vals = np.asarray(
+            sim.calculate(var.defined_for, period, map_to=var.entity.key)
+        )
+        with np.errstate(invalid="ignore"):
+            defined_mask = defined_vals > 0
+        if not np.any(defined_mask):
+            return np.full(person.count, default_val, dtype=np.float64)
+    raw = sim._run_formula(var, person, period)
+    if raw is None:
+        vals = np.full(person.count, default_val, dtype=np.float64)
+    else:
+        vals = np.asarray(
+            calculation_amount(np.broadcast_to(np.asarray(raw), (person.count,))),
+            dtype=np.float64,
+        )
+    if defined_mask is not None:
+        vals = np.where(defined_mask, vals, default_val)
+    return vals
+
+
 def _taxable_income_float64(person, period) -> np.ndarray:
     """Read non-negative annual taxable_income in float64 via Core, isolating partial overrides."""
-    raw = np.asarray(entity_values(person, "taxable_income", period))
-    core_vals = np.asarray(calculation_amount(raw), dtype=np.float64)
-    if _has_recorded_explicit_input(person, "taxable_income", period):
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            return np.where(np.isfinite(core_vals), np.fmax(0.0, core_vals), np.nan)
     var = person.simulation.tax_benefit_system.variables.get("taxable_income")
-    has_formula = bool(var is not None and getattr(var, "formulas", None))
-    nonfinite_comp = (
-        _has_nonfinite_income_component(person, period)
-        if has_formula
-        else np.zeros(person.count, dtype=bool)
-    )
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        derived_clean = np.where(
-            np.isfinite(core_vals) & ~nonfinite_comp, np.fmax(0.0, core_vals), np.nan
+    if var is None or getattr(var, "is_neutralized", False):
+        return np.zeros(person.count, dtype=np.float64)
+    if getattr(var, "end", None) is not None and period.start.date > var.end:
+        return np.full(
+            person.count, max(0.0, float(var.default_value)), dtype=np.float64
         )
-    if _has_recorded_explicit_input(
+
+    has_partial_mask = _has_recorded_explicit_input(
         person, "taxable_income_has_partial_override", period
-    ):
-        override_mask = np.asarray(
+    )
+    override_mask = (
+        np.asarray(
             entity_values(person, "taxable_income_has_partial_override", period),
             dtype=bool,
         )
-        if np.any(override_mask):
-            override_raw = np.asarray(
-                entity_values(person, "taxable_income_partial_override", period)
+        if has_partial_mask
+        else np.zeros(person.count, dtype=bool)
+    )
+
+    if _has_recorded_explicit_input(person, "taxable_income", period):
+        stored_raw = np.asarray(entity_values(person, "taxable_income", period))
+        stored_vals = np.asarray(calculation_amount(stored_raw), dtype=np.float64)
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            stored_clean = np.where(
+                np.isfinite(stored_vals), np.fmax(0.0, stored_vals), np.nan
             )
-            override_vals = np.asarray(
-                calculation_amount(override_raw), dtype=np.float64
+        # Custom-formula reform kept explicit inputs on taxable_income while
+        # recording omitted rows in taxable_income_has_partial_override.
+        if (
+            has_partial_mask
+            and np.any(~override_mask)
+            and not _branch_wrote_period(person, "taxable_income", period)
+            and var.get_formula(period) is not None
+            and not getattr(
+                var.get_formula(period), "_supports_partial_override_relocation", False
             )
+        ):
+            derived_vals = _calculate_taxable_formula_float64(person, period)
             with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                override_clean = np.where(
-                    np.isfinite(override_vals), np.fmax(0.0, override_vals), np.nan
+                derived_clean = np.where(
+                    np.isfinite(derived_vals), np.fmax(0.0, derived_vals), np.nan
                 )
-            return np.where(override_mask, override_clean, derived_clean)
-    return derived_clean
+            return np.where(override_mask, stored_clean, derived_clean)
+        return stored_clean
+
+    # Evaluate formula directly in float64 (preserving exact cents above $131k
+    # before Core's float32 storage cache rounds them); fall back to Core's
+    # entity_values for formula-free reforms so auto_carry_over works natively.
+    formula_fn = var.get_formula(period)
+    if formula_fn is None:
+        raw = np.asarray(entity_values(person, "taxable_income", period))
+        formula_vals = np.asarray(calculation_amount(raw), dtype=np.float64)
+    else:
+        formula_vals = _calculate_taxable_formula_float64(person, period)
+    is_baseline = bool(
+        formula_fn is not None
+        and getattr(formula_fn, "_supports_partial_override_relocation", False)
+    )
+    nonfinite_comp = (
+        _has_nonfinite_income_component(person, period)
+        if is_baseline
+        else np.zeros(person.count, dtype=bool)
+    )
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        vals_clean = np.where(
+            np.isfinite(formula_vals) & (~nonfinite_comp | override_mask),
+            np.fmax(0.0, formula_vals),
+            np.nan,
+        )
+    return vals_clean
 
 
 def _has_explicit_benefit_units(person) -> np.ndarray:

@@ -117,21 +117,23 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     people[person_id] = person_inputs
             situation["people"] = people
         if isinstance(situation.get("people"), dict) and situation["people"]:
-            situation = self._canonicalize_annual_period_aliases(
-                situation, default_period
+            situation = NewZealandTaxBenefitSystem._canonicalize_annual_period_aliases(
+                self, situation, default_period
             )
-            situation = self._relocate_partial_formula_overrides(
-                situation, default_period, ("taxable_income",)
+            situation = NewZealandTaxBenefitSystem._relocate_partial_formula_overrides(
+                self, situation, default_period, ("taxable_income",)
             )
         return situation
 
     @staticmethod
     def _canonical_annual_alias(raw_key) -> str | None:
-        """Return canonical annual period string if ``raw_key`` is a 12-month first-of-month alias."""
+        """Return canonical annual period string for YEAR or 12-month first-of-month keys."""
         try:
             p = periods.period(raw_key)
         except ValueError:
             return None
+        if p.unit == periods.YEAR and p.size == 1 and p.start.day == 1:
+            return str(p)
         if p.unit == periods.MONTH and p.size == 12 and p.start.day == 1:
             return str(periods.Period((periods.YEAR, p.start, 1)))
         return None
@@ -139,11 +141,11 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
     def _canonicalize_annual_period_aliases(
         self, situation: dict, default_period
     ) -> dict:
-        """Canonicalize 12-month first-of-month aliases on YEAR variables and axes.
+        """Canonicalize equivalent annual period keys on YEAR variables and axes.
 
-        Prevents Core's ``set_input_divide_by_period`` from overwriting an
-        annual ``"2027"`` entry when another person or axis supplies the
-        equivalent ``"month:2027-01:12"`` alias.
+        Unifies ``2027``, ``"2027"``, ``"year:2027"``, and ``"month:2027-01:12"``
+        so Core loads all records for the same annual period together, and drops
+        null aliases so trailing ``None`` entries never erase non-null values.
         """
         default_alias = (
             self._canonical_annual_alias(default_period)
@@ -167,20 +169,24 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 ):
                     continue
                 if isinstance(vals, dict):
-                    has_alias = any(
-                        self._canonical_annual_alias(k) is not None for k in vals
+                    needs_norm = any(
+                        (ckey := self._canonical_annual_alias(k)) is not None
+                        and (ckey != k or v is None)
+                        for k, v in vals.items()
                     )
-                    if not has_alias:
+                    if not needs_norm:
                         continue
                     new_vals = {}
                     for k, v in vals.items():
+                        if v is None:
+                            continue
                         ckey = self._canonical_annual_alias(k)
                         new_vals[ckey if ckey is not None else k] = v
                     if updated is None:
                         updated = dict(person_inputs)
                     updated[name] = new_vals
                     changed = True
-                elif default_alias is not None:
+                elif default_alias is not None and default_alias != default_period:
                     if updated is None:
                         updated = dict(person_inputs)
                     updated[name] = {default_alias: vals}
@@ -213,7 +219,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                             if raw_p is not None
                             else default_alias
                         )
-                        if ckey is not None:
+                        if ckey is not None and ckey != raw_p:
                             new_axis = dict(axis)
                             new_axis["period"] = ckey
                             rebuilt_group.append(new_axis)
@@ -236,16 +242,24 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
     def _relocate_partial_formula_overrides(
         self, situation: dict, default_period, variable_names: tuple[str, ...]
     ) -> dict:
-        """Move partial multi-person formula overrides to companion carrier variables.
+        """Preserve per-person partial overrides on formula variables.
 
-        When only a subset of people supplies an input for a formula variable
-        like ``taxable_income`` at a period, moving those entries to
-        ``<var>_partial_override`` and ``<var>_has_partial_override`` leaves
-        ``<var>`` unset as an input for that period. Omitted people therefore
-        keep Core's full formula, ``defined_for``, and reformed default-value
-        evaluation, explicit ``-0.0`` or ``"-0.0"`` overrides never collide
-        with a sentinel, and a subsequent ``set_input`` on a warm branch always
-        invalidates cached values.
+        - When the variable's active formula for a partial period supports
+          partial-override relocation (baseline NZ formulas), moves that
+          period's inputs into ``<var>_partial_override`` and
+          ``<var>_has_partial_override`` so omitted people keep formula
+          evaluation and warm-branch ``set_input`` always invalidates caches.
+        - When the variable is neutralized or ended for that period, leaves
+          Core's native handling intact.
+        - When a reform replaces the variable with a formula-free default,
+          fills omitted slots directly with ``var.default_value`` so both
+          ``calculate(var)`` and downstream formulas see the reformed default
+          for omitted rows and the explicit override for supplied rows.
+        - When a reform replaces the variable with a custom formula, keeps
+          explicit inputs on ``<var>`` (preserving ``calculate(var)`` /
+          ``income_tax`` on overridden rows) and records
+          ``<var>_has_partial_override`` so downstream NZ formulas can evaluate
+          the reformed formula for omitted rows.
         """
         people_dict = situation["people"]
         person_ids = list(people_dict.keys())
@@ -259,6 +273,9 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 or override_var not in self.variables
                 or mask_var not in self.variables
             ):
+                continue
+            var = self.variables[var_name]
+            if getattr(var, "is_neutralized", False):
                 continue
 
             explicit_by_period: dict[str, set[str]] = {}
@@ -309,8 +326,34 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 ckey: explicit_ids
                 for ckey, explicit_ids in explicit_by_period.items()
                 if 0 < len(explicit_ids) < len(person_ids)
+                and (
+                    getattr(var, "end", None) is None
+                    or periods.period(ckey).start.date <= var.end
+                )
             }
             if not partial_periods:
+                continue
+
+            relocate_periods: dict[str, set[str]] = {}
+            fill_default_periods: dict[str, set[str]] = {}
+            custom_formula_periods: dict[str, set[str]] = {}
+            for ckey, explicit_ids in partial_periods.items():
+                formula_fn = var.get_formula(periods.period(ckey))
+                if formula_fn is not None and getattr(
+                    formula_fn, "_supports_partial_override_relocation", False
+                ):
+                    relocate_periods[ckey] = explicit_ids
+                elif formula_fn is None:
+                    if float(var.default_value) != 0.0:
+                        fill_default_periods[ckey] = explicit_ids
+                else:
+                    custom_formula_periods[ckey] = explicit_ids
+
+            if (
+                not relocate_periods
+                and not fill_default_periods
+                and not custom_formula_periods
+            ):
                 continue
 
             situation = dict(situation)
@@ -332,16 +375,20 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                         except ValueError:
                             kept_vals[k] = v
                             continue
-                        if ckey in partial_periods:
+                        if ckey in relocate_periods:
                             moved_vals[ckey] = v
                         else:
-                            kept_vals[k] = v
+                            kept_vals[ckey] = v
                 elif raw_vals is not None and default_period is not None:
                     ckey = str(periods.period(default_period))
-                    if ckey in partial_periods:
+                    if ckey in relocate_periods:
                         moved_vals[ckey] = raw_vals
                     else:
-                        kept_vals[str(default_period)] = raw_vals
+                        kept_vals[ckey] = raw_vals
+
+                for ckey, explicit_ids in fill_default_periods.items():
+                    if person_id not in explicit_ids:
+                        kept_vals[ckey] = float(var.default_value)
 
                 if kept_vals:
                     updated[var_name] = kept_vals
@@ -357,19 +404,21 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     else:
                         updated[override_var] = moved_vals
 
-                existing_mask = updated.get(mask_var)
-                mask_vals = (
-                    dict(existing_mask) if isinstance(existing_mask, dict) else {}
-                )
-                for ckey, explicit_ids in partial_periods.items():
-                    mask_vals[ckey] = person_id in explicit_ids
-                updated[mask_var] = mask_vals
+                masked_periods = {**relocate_periods, **custom_formula_periods}
+                if masked_periods:
+                    existing_mask = updated.get(mask_var)
+                    mask_vals = (
+                        dict(existing_mask) if isinstance(existing_mask, dict) else {}
+                    )
+                    for ckey, explicit_ids in masked_periods.items():
+                        mask_vals[ckey] = person_id in explicit_ids
+                    updated[mask_var] = mask_vals
                 people[person_id] = updated
 
             situation["people"] = people
             people_dict = people
 
-            if isinstance(axes, list):
+            if relocate_periods and isinstance(axes, list):
                 rebuilt_axes = []
                 for parallel_axes in axes:
                     if not isinstance(parallel_axes, list):
@@ -384,7 +433,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                                     ckey = str(periods.period(axis_period_raw))
                                 except ValueError:
                                     ckey = None
-                                if ckey in partial_periods:
+                                if ckey in relocate_periods:
                                     new_axis = dict(axis)
                                     new_axis["name"] = override_var
                                     new_axis["period"] = ckey
