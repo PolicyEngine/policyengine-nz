@@ -8,6 +8,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     relevant_weekly_income,
     total_dependent_children,
 )
+from policyengine_nz.working_for_families import entity_values
 
 
 class receiving_veterans_pension(Variable):
@@ -47,18 +48,22 @@ class accommodation_supplement_is_excluded_by_pension_income(Variable):
         limits = parameters(
             period
         ).gov.msd.accommodation_supplement.pension_income_limits
-        partnered = person("accommodation_supplement_is_partnered", period)
+        partnered = entity_values(
+            person, "accommodation_supplement_is_partnered", period
+        )
         community_spouse = regulation_community_spouse(person, period, parameters)
-        outside = person("accommodation_supplement_outside_2022_amendment", period)
+        outside = entity_values(
+            person, "accommodation_supplement_outside_2022_amendment", period
+        )
         partnered_for_limit = partnered & ~(community_spouse & ~outside)
         children = max_(
             total_dependent_children(person, period),
             (
-                person("is_sole_parent", period)
-                | person("jobseeker_has_dependent_child", period)
+                entity_values(person, "is_sole_parent", period)
+                | entity_values(person, "jobseeker_has_dependent_child", period)
             ).astype(int),
         )
-        age = person("age", period)
+        age = entity_values(person, "age", period)
         limit = select(
             [
                 partnered_for_limit,
@@ -74,9 +79,9 @@ class accommodation_supplement_is_excluded_by_pension_income(Variable):
             ],
             default=limits.single,
         )
-        pension = (person("nz_superannuation", period) > 0) | person(
-            "receiving_veterans_pension", period
-        )
+        pension = (
+            entity_values(person, "nz_superannuation", period) > 0
+        ) | entity_values(person, "receiving_veterans_pension", period)
         income = relevant_weekly_income(person, period, partnered_for_limit)
         # Allow only float64 conversion error at equality (annual / 52), so any
         # distinguishable float32 increment above the limit still excludes.
