@@ -30,13 +30,27 @@ def credit_children(family, period, n_days):
         (day >= entity_values(family, "in_work_tax_credit_start_day", period)[:, None])
         & (day < entity_values(family, "in_work_tax_credit_end_day", period)[:, None])
     )
-    # Children with a care payment count for the In-Work Tax Credit only.
+    # Children with a care payment (or paid Orphan's / Unsupported Child's Benefit)
+    # count for the In-Work Tax Credit only (ITA 2007 s YA 1).
     children = child_counts(family, period, n_days)
+    ob_ucb_paid = (
+        np.asarray(
+            entity_values(family.members, "orphans_benefit", period), dtype=np.float64
+        )
+        > 0.0
+    ) | (
+        np.asarray(
+            entity_values(family.members, "unsupported_childs_benefit", period),
+            dtype=np.float64,
+        )
+        > 0.0
+    )
     dependent = child_counts(
         family,
         period,
         n_days,
-        exclude=entity_values(family.members, "wff_care_payment_child", period),
+        exclude=entity_values(family.members, "wff_care_payment_child", period)
+        | ob_ucb_paid,
     )
     return where(qualifies, dependent, 0), where(qualifies & works, children, 0)
 

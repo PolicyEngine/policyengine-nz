@@ -15,9 +15,22 @@ MINIMUM_AGE = 16
 
 
 def _children_under(person, period, age_limit):
-    """Count the child-role members of each person's benefit unit under an age."""
+    """Count the child-role members of each person's benefit unit under an age,
+    excluding children paid Orphan's Benefit or Unsupported Child's Benefit
+    (Social Security Act 2018 Schedule 4 Part 1 clause 7)."""
+    ob_ucb_paid = (
+        np.asarray(entity_values(person, "orphans_benefit", period), dtype=np.float64)
+        > 0.0
+    ) | (
+        np.asarray(
+            entity_values(person, "unsupported_childs_benefit", period),
+            dtype=np.float64,
+        )
+        > 0.0
+    )
     return person.benefit_unit.sum(
-        entity_values(person, "age", period) < age_limit, role=BenefitUnit.CHILD
+        (entity_values(person, "age", period) < age_limit) & ~ob_ucb_paid,
+        role=BenefitUnit.CHILD,
     )
 
 
