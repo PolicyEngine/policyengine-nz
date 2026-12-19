@@ -1,0 +1,45 @@
+description: Paid Parental Leave maximum weekly rates and entitlement duration (Parental Leave and Employment Protection Act 1987 Part 7A, ss 71A-71M; annual 1 July indexation by average ordinary time weekly earnings).
+metadata:
+  label: Paid Parental Leave parameters
+  reference:
+    - &plepa_1987
+      title: Parental Leave and Employment Protection Act 1987, Part 7A
+      href: https://www.legislation.govt.nz/act/public/1987/0129/latest/DLM120109.html
+    - &enz_2026
+      title: Employment New Zealand — Paid parental leave payment increase 1 July 2026
+      href: https://www.employment.govt.nz/leave-and-holidays/parental-leave/parental-leave-payments
+entitlement_weeks:
+  description: Maximum number of weeks of paid parental leave entitlement (s 71J).
+  metadata:
+    unit: week
+    label: Maximum paid parental leave weeks
+    reference: [*plepa_1987]
+  values:
+    2020-07-01: 26
+maximum_weekly_rate:
+  description: Maximum weekly gross paid parental leave payment rate (s 71M, adjusted each 1 July).
+  metadata:
+    unit: currency-NZD
+    period: week
+    label: Maximum weekly paid parental leave rate
+    reference: [*plepa_1987, *enz_2026]
+  values:
+    2024-07-01: 754.87
+    2025-07-01: 788.66
+    2026-07-01: 811.05
+minimum_employment_months:
+  description: Minimum months of employment in the 12 months preceding expected date of delivery or care assumption (s 2BA).
+  metadata:
+    unit: month
+    label: Minimum employment threshold months
+    reference: [*plepa_1987]
+  values:
+    2020-07-01: 6
+minimum_average_weekly_hours:
+  description: Minimum average hours worked per week across at least 26 of the preceding 52 weeks (s 2BA).
+  metadata:
+    unit: hour
+    label: Minimum average weekly hours
+    reference: [*plepa_1987]
+  values:
+    2020-07-01: 10
