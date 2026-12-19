@@ -1,0 +1,87 @@
+description: Disability Allowance and Child Disability Allowance weekly rates and Schedule 5 Part 3 weekly income limits (Social Security Act 2018, ss 78-88, Schedule 4 Part 9, and Schedule 5 Part 3, as amended by Social Security (Rates of Benefits and Allowances) Order 2026 clause 5). Both allowances are exempt from income tax under Income Tax Act 2007 s CW 33.
+metadata:
+  label: Disability Allowance and Child Disability Allowance rates and income limits
+  reference:
+    - &sch4_pt9
+      title: Social Security Act 2018, Schedule 4 Part 9 (Child disability allowance and disability allowance)
+      href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118455/
+    - &sch5_pt3
+      title: Social Security Act 2018, Schedule 5 Part 3 (Income limits for disability allowance)
+      href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784830/
+    - &order_2026
+      title: Social Security (Rates of Benefits and Allowances) Order 2026 (SL 2026/36), clause 5
+      href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/36/en/latest/
+rates:
+  disability_allowance_maximum_weekly:
+    description: Maximum weekly rate of Disability Allowance (Schedule 4 Part 9 clause 2).
+    metadata:
+      unit: currency-NZD
+      label: Disability Allowance maximum weekly rate
+      reference: [*sch4_pt9, *order_2026]
+    values:
+      2026-04-01: 82.85
+  child_disability_allowance_weekly:
+    description: Weekly rate of Child Disability Allowance per qualifying child (Schedule 4 Part 9 clause 1).
+    metadata:
+      unit: currency-NZD
+      label: Child Disability Allowance weekly rate
+      reference: [*sch4_pt9, *order_2026]
+    values:
+      2026-04-01: 62.43
+income_limits:
+  young_single_minimum_age:
+    description: Minimum age for the single 16-17 without children Disability Allowance income limit (Schedule 5 Part 3 clause 10).
+    metadata:
+      unit: year
+      label: Young single income limit minimum age
+      reference: [*sch5_pt3]
+    values:
+      2026-04-01: 16
+  young_single_maximum_age:
+    description: Maximum age for the single 16-17 without children Disability Allowance income limit (Schedule 5 Part 3 clause 10).
+    metadata:
+      unit: year
+      label: Young single income limit maximum age
+      reference: [*sch5_pt3]
+    values:
+      2026-04-01: 17
+  single_16_or_17_without_children:
+    description: Weekly income limit for a single person aged 16 or 17 without dependent children (Schedule 5 Part 3 clause 10).
+    metadata:
+      unit: currency-NZD
+      label: Weekly income limit (single aged 16-17, no children)
+      reference: [*sch5_pt3, *order_2026]
+    values:
+      2026-04-01: 696.60
+  single_other_without_children:
+    description: Weekly income limit for any other single person without dependent children (Schedule 5 Part 3 clause 11).
+    metadata:
+      unit: currency-NZD
+      label: Weekly income limit (other single, no children)
+      reference: [*sch5_pt3, *order_2026]
+    values:
+      2026-04-01: 870.00
+  partnered:
+    description: Combined weekly income limit for a partnered person (Schedule 5 Part 3 clause 12).
+    metadata:
+      unit: currency-NZD
+      label: Weekly income limit (partnered, combined)
+      reference: [*sch5_pt3, *order_2026]
+    values:
+      2026-04-01: 1295.11
+  sole_parent_one_child:
+    description: Weekly income limit for a sole parent with 1 dependent child (Schedule 5 Part 3 clause 13).
+    metadata:
+      unit: currency-NZD
+      label: Weekly income limit (sole parent, 1 child)
+      reference: [*sch5_pt3, *order_2026]
+    values:
+      2026-04-01: 971.51
+  sole_parent_two_or_more_children:
+    description: Weekly income limit for a sole parent with 2 or more dependent children (Schedule 5 Part 3 clause 14).
+    metadata:
+      unit: currency-NZD
+      label: Weekly income limit (sole parent, 2+ children)
+      reference: [*sch5_pt3, *order_2026]
+    values:
+      2026-04-01: 1023.59
