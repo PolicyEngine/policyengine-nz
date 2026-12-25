@@ -551,6 +551,8 @@ def _assert_results(system, family, expected, period=2027):
         assert got[name] == pytest.approx(value, abs=0.02), name
 
 
+# The model adds up 22 weekly winter instalments, each rounded up to the cent:
+# $31.82 with a child or partner and $20.46 for a single person without a child.
 MOTHER = {
     "age": 18,
     YPP: True,
@@ -572,7 +574,7 @@ def test_a_working_mothers_tax_and_credits(system):
             "in_work_tax_credit": 0.0,
             "minimum_family_tax_credit": 0.0,
             "family_tax_credit": 7_743.08,
-            "winter_energy_payment": [700.0],
+            "winter_energy_payment": [700.04],
         },
     )
 
@@ -588,7 +590,7 @@ def test_a_working_youth_payment_recipients_tax_and_credits(system):
             "family_scheme_income": [33_129.70],
             "income_tax": [4_705.70],
             "independent_earner_tax_credit": [0.0],
-            "winter_energy_payment": [450.0],
+            "winter_energy_payment": [450.12],
         },
     )
 
@@ -629,7 +631,7 @@ def test_either_partners_payment_stops_the_work_credits(system, first):
         },
     )
     winter = _results(system, {"a": family}, ["winter_energy_payment"])
-    assert sum(winter["winter_energy_payment"]) == 700.0
+    assert sum(winter["winter_energy_payment"]) == pytest.approx(700.04, abs=0.01)
 
 
 def test_a_youth_payment_stops_the_work_credits(system):
@@ -679,7 +681,7 @@ def test_an_earlier_period_reads_an_entered_amount_and_not_a_grant(system):
                 "family_scheme_income": [16_173.18],
                 "in_work_tax_credit": 0.0,
                 "minimum_family_tax_credit": 0.0,
-                "winter_energy_payment": [700.0],
+                "winter_energy_payment": [700.04],
             },
             2025,
         )
