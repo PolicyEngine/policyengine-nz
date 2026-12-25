@@ -248,20 +248,20 @@ def _direct_slp_positive(person, period) -> np.ndarray:
     return np.zeros(person.count, dtype=bool)
 
 
-def _apply_partial_slp_override(person, period, computed: np.ndarray) -> np.ndarray:
-    """Apply relocated per-person partial supported_living_payment overrides."""
-    if not _has_recorded_explicit_input(
-        person, "supported_living_payment_has_partial_override", period
-    ):
+def _apply_partial_slp_override(
+    person, period, computed: np.ndarray, name: str = "supported_living_payment"
+) -> np.ndarray:
+    """Apply relocated per-person SLP payment or tax overrides."""
+    if not _has_recorded_explicit_input(person, f"{name}_has_partial_override", period):
         return computed
     mask = np.asarray(
-        entity_values(person, "supported_living_payment_has_partial_override", period),
+        entity_values(person, f"{name}_has_partial_override", period),
         dtype=bool,
     )
     if not np.any(mask):
         return computed
     override = calculation_amount(
-        entity_values(person, "supported_living_payment_partial_override", period)
+        entity_values(person, f"{name}_partial_override", period)
     )
     return np.where(mask, override, computed)
 

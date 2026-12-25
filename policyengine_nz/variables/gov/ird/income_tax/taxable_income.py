@@ -53,6 +53,14 @@ def _other_income(person, period):
     )
 
 
+def missing_slp_payment(person, period):
+    """Before the first modelled rate, each flagged person needs a payment."""
+    flagged = np.asarray(
+        entity_values(person, "receiving_supported_living_payment", period), dtype=bool
+    )
+    return flagged & ~(entity_values(person, "supported_living_payment", period) > 0)
+
+
 def benefit_recipients(person, period):
     """Who receives NZ Superannuation, Jobseeker, Sole Parent, or Supported Living Payment, by flag.
 
@@ -181,18 +189,10 @@ class taxable_income(Variable):
     def formula_2022_04_01(person, period, parameters):
         override_mask = _partial_taxable_income_override_mask(person, period)
         if period.start.date < date(2026, 4, 1):
-            slp_flag = np.asarray(
-                entity_values(person, "receiving_supported_living_payment", period),
-                dtype=bool,
-            )
-            slp_explicit_pair = has_explicit_input(
-                person, "supported_living_payment", period
-            ) and has_explicit_input(person, "supported_living_payment_tax", period)
-            if not slp_explicit_pair and np.any(slp_flag & ~override_mask):
+            if np.any(missing_slp_payment(person, period) & ~override_mask):
                 raise ValueError(
-                    "Supported Living Payment is modelled from 1 April 2026, so "
-                    f"taxable income for period {period} cannot include it. Use a "
-                    "period that starts on or after 1 April 2026, such as 2027."
+                    "Before 1 April 2026, supply a positive supported_living_payment "
+                    "for each recipient or remove their receiving_supported_living_payment flag."
                 )
         income = sum_currency_float64(
             person,

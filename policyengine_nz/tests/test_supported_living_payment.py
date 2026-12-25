@@ -208,7 +208,9 @@ def test_slp_totally_blind_disregard_blind_subsidy_tax_grossup_and_validation():
     assert sim.calculate("supported_living_payment_blind_subsidy", 2027)[
         0
     ] == pytest.approx(32.61 * 52.0, abs=0.01)
-    assert sim.calculate("supported_living_payment_tax", 2027)[0] > 0.0
+    assert sim.calculate("supported_living_payment_tax", 2027)[0] == pytest.approx(
+        3359.83, abs=0.02
+    )
 
     # Unlinked partnered beneficiary without explicit assessable income raises ValueError.
     sim_unlinked = _sim(
@@ -664,7 +666,6 @@ def test_slp_sol_r1_regressions():
     assert res_cl8[2] == 0.0
 
 
-
 GRANT = {"receiving_supported_living_payment": True}
 CARE = {"supported_living_payment_in_residential_care": True}
 SUPER = {"age": 67, "receiving_nz_super": True}
@@ -802,3 +803,60 @@ def test_blind_complete_income(income, annual):
     assert sim.calculate("supported_living_payment_blind_subsidy", 2027)[
         0
     ] == pytest.approx(annual, abs=0.02)
+
+
+@pytest.mark.parametrize("tax", [0, 2000])
+def test_tax_override_by_person(tax):
+    sim = _sim(
+        {
+            "people": {
+                "a": {
+                    "age": {"2027": 45},
+                    "receiving_supported_living_payment": {"2027": True},
+                },
+                "b": {
+                    "age": {"2027": 45},
+                    "supported_living_payment": {"2027": 15000},
+                    "supported_living_payment_tax": {"2027": tax},
+                },
+            },
+            "households": {i: {"members": [i]} for i in "ab"},
+            "benefit_units": {i: {"adults": [i]} for i in "ab"},
+        }
+    )
+    assert sim.calculate("supported_living_payment_tax", 2027) == pytest.approx(
+        [3359.83, tax], abs=0.02
+    )
+    for name in ("taxable_income", "family_scheme_income"):
+        assert sim.calculate(name, 2027) == pytest.approx(
+            [25439.03, 15000 + tax], abs=0.02
+        )
+
+
+@pytest.mark.parametrize("name", ["taxable_income", "family_scheme_income"])
+def test_earlier_payment(name):
+    sim = _household(GRANT | {"supported_living_payment": 10000}, year=2025)
+    assert sim.calculate("supported_living_payment_tax", 2025)[0] == pytest.approx(
+        1173.18, abs=0.02
+    )
+    assert sim.calculate(name, 2025)[0] == pytest.approx(11173.18, abs=0.02)
+    zero = {"supported_living_payment": 0, "supported_living_payment_tax": 0}
+    assert _household(zero, year=2025).calculate(name, 2025)[0] == 0
+    assert (
+        _household(GRANT, year=2025).calculate("supported_living_payment", 2025)[0] == 0
+    )
+    for inputs in (GRANT, GRANT | zero):
+        with pytest.raises(ValueError, match="1 April 2026"):
+            _household(inputs, year=2025).calculate(name, 2025)
+
+
+@pytest.mark.parametrize("name", ["taxable_income", "family_scheme_income"])
+def test_missing_earlier_payment_by_person(name):
+    paid = GRANT | {
+        "supported_living_payment": 15000,
+        "supported_living_payment_tax": 2000,
+    }
+    with pytest.raises(ValueError, match="1 April 2026"):
+        _household(paid, GRANT, year=2025).calculate(name, 2025)
+    sim = _household(paid, GRANT | {"taxable_income": 123}, year=2025)
+    assert sim.calculate("taxable_income", 2025)[1] == 123

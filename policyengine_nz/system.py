@@ -131,6 +131,7 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "kiwisaver_pre_2009_member",
                     "kiwisaver_on_savings_suspension",
                     "supported_living_payment",
+                    "supported_living_payment_tax",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(
