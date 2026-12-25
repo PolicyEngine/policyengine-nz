@@ -4,16 +4,16 @@ metadata:
   reference:
     - &ita_ld1
       title: Income Tax Act 2007, section LD 1 (Tax credits for charitable or other public benefit gifts)
-      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518144.html
+      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518016.html
     - &ita_ld3
       title: Income Tax Act 2007, section LD 3 (Meaning of charitable or other public benefit gift)
-      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518150.html
+      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518022.html
     - &ita_ld4
       title: Income Tax Act 2007, section LD 4 (Tax credits for payroll donations)
-      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM2551782.html
+      href: https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM2781407.html
     - &taa_41a
       title: Tax Administration Act 1994, section 41A (Returns in relation to charitable or other public benefit gifts)
-      href: https://www.legislation.govt.nz/act/public/1994/0166/latest/DLM350895.html
+      href: https://www.legislation.govt.nz/act/public/1994/0166/latest/DLM351302.html
     - &budget_2026
       title: Taxation (Budget Measures) Act 2026 (2026 No 25), section 6 ($100,000 cap on qualifying gifts from 1 April 2027)
       href: https://www.legislation.govt.nz/act/public/2026/0025/latest/whole.html
@@ -42,7 +42,6 @@ max_qualifying_donations:
     label: Maximum qualifying annual charitable donations
     reference:
       - *ita_ld1
-      - *taa_41a
       - *budget_2026
   values:
     2021-04-01: null

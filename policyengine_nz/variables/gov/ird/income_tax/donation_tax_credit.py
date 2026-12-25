@@ -20,12 +20,13 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 )
 from policyengine_nz.working_for_families import entity_values
 
-LD1_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518144.html"
-LD2_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518147.html"
-LD3_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518150.html"
-LD4_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM2551782.html"
+LD1_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518016.html"
+LD2_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518020.html"
+LD3_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1518022.html"
+LD4_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM2781407.html"
+YA1_URL = "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1520575.html"
 TAA_41A_URL = (
-    "https://www.legislation.govt.nz/act/public/1994/0166/latest/DLM350895.html"
+    "https://www.legislation.govt.nz/act/public/1994/0166/latest/DLM351302.html"
 )
 BUDGET_2026_URL = (
     "https://www.legislation.govt.nz/act/public/2026/0025/latest/whole.html"
@@ -89,7 +90,7 @@ def _validated_nonnegative_currency(person, name: str, period) -> np.ndarray:
 
 
 def _rate_decimal(rate_value: float) -> Decimal:
-    """Return exact Decimal(1)/Decimal(3) for 33 1/3%, or exact Decimal for reforms."""
+    """Return one third to the precision of the decimal context or the reform rate."""
     rate = float(rate_value)
     if not np.isfinite(rate) or rate < 0.0:
         raise ValueError(
@@ -107,12 +108,25 @@ class charitable_donations(Variable):
     default_value = 0.0
     label = "Charitable or public benefit donations"
     documentation = (
-        "Total qualifying charitable or other public benefit gifts made during "
-        "the tax year eligible for a section LD 1 / section 41A refund claim "
-        "(excluding gifts already claimed through payroll giving under section "
-        "LD 4). Read for the queried period only (no multi-year carry-over)."
+        "Enter the year's total qualifying monetary gifts of $5 or more each. "
+        "Exclude smaller gifts before adding them. The model sees only the "
+        "total, so entering three $4 gifts as $12 would wrongly earn $4. "
+        "Exclude payroll gifts, gifts by will and forgiven debts. LD 1 covers "
+        "gifts made by the person. Each partner has a separate credit, taxable "
+        "income limit and, from 1 April 2027, $100,000 limit. The model does "
+        "not split receipts. Enter each partner's share without exceeding the "
+        "receipt in total. Inland Revenue's December 2025 sharing guidance "
+        "predates the cap. The model takes no position on whether splitting "
+        "one gift above $100,000 allows a couple to use two limits."
     )
-    reference = (LD1_URL, LD3_URL, TAA_41A_URL)
+    reference = (
+        LD1_URL,
+        LD3_URL,
+        TAA_41A_URL,
+        "https://www.ird.govt.nz/income-tax/income-tax-for-individuals/"
+        "individual-tax-credits/donation-tax-credits/"
+        "sharing-and-transferring-your-donation-tax-credit",
+    )
     unit = NZD
 
 
@@ -138,12 +152,11 @@ class donation_tax_credit_is_absentee(Variable):
     default_value = False
     label = "Absentee excluded from donation tax credit"
     documentation = (
-        "Whether the person is an absentee (non-resident for NZ tax purposes) "
-        "excluded from the section LD 1 charitable gift tax credit under "
-        "section LD 2(a) of the Income Tax Act 2007. Read for the queried "
-        "period only."
+        "True only if the person was never resident in New Zealand during "
+        "the tax year (YA 1), excluding them from the LD 1 credit under "
+        "LD 2(a). A part-year resident is not an absentee."
     )
-    reference = (LD2_URL,)
+    reference = (LD2_URL, YA1_URL)
 
 
 class payroll_donation_credit_limit(Variable):
@@ -173,8 +186,8 @@ class donation_tax_credit_qualifying_donations(Variable):
     documentation = (
         "Annual charitable or other public benefit gifts eligible for the "
         "section LD 1 tax credit after applying the absentee exclusion (s LD 2(a)), "
-        "$5 minimum gift threshold (s LD 3(1)), taxable income cap (s LD 1(3) "
-        "and TAA 1994 s 41A(2)), and from 1 April 2027 the $100,000 statutory "
+        "$5 minimum gift threshold (s LD 3(1)), taxable income cap (s LD 1(3)), "
+        "and from 1 April 2027 the $100,000 statutory "
         "ceiling (Taxation (Budget Measures) Act 2026, s 6)."
     )
     reference = (LD1_URL, LD2_URL, LD3_URL, TAA_41A_URL, BUDGET_2026_URL)
@@ -254,7 +267,10 @@ class donation_tax_credit(Variable):
         "gifts under sections LD 1 and LA 7 of the Income Tax Act 2007 and "
         "section 41A of the Tax Administration Act 1994, calculated at 33 1/3% "
         "of qualifying donations (capped at taxable income, and from 1 April "
-        "2027 capped at the lesser of $100,000 and taxable income)."
+        "2027 capped at the lesser of $100,000 and taxable income). Stored "
+        "in single precision before rounding. Inland Revenue truncates refunds "
+        "to two decimal places. A $5 gift gives about $1.6667 here and a "
+        "$1.66 refund."
     )
     reference = (LD1_URL, TAA_41A_URL, BUDGET_2026_URL)
     unit = NZD
@@ -358,9 +374,15 @@ class total_donation_tax_credits(Variable):
     documentation = (
         "Combined annual tax credits for charitable or other public benefit "
         "gifts (section LD 1) and payroll donations (section LD 4) under "
-        "Subpart LD of the Income Tax Act 2007."
+        "Subpart LD of the Income Tax Act 2007. A person giving both ways "
+        "gets both credits on separate gifts. Never enter a gift twice. "
+        "We read 'in relation to the credit' in LD 2(g) with LD 4(6) and "
+        "Inland Revenue's payroll giving guidance. Its general donation page "
+        "could instead suggest that payroll donors cannot claim LD 1 at all. "
+        "income_tax_after_credits already accounts for the payroll credit, "
+        "so do not subtract this total from it."
     )
-    reference = (LD1_URL, LD4_URL)
+    reference = (LD1_URL, LD2_URL, LD4_URL, "https://www.ird.govt.nz/payroll-giving")
     unit = NZD
 
     def formula(person, period, parameters):
