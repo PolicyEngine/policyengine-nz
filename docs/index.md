@@ -18,6 +18,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - Payable Accommodation Supplement, after the income reduction and rounding, for an applicant who meets the cash assets test.
 - Winter Energy Payment.
 - Gross Paid Parental Leave for a supplied eligible parent, from their own weeks and weekly pay, from the 2023-24 tax year. The model doesn't yet tax it or count it in Working for Families or other payments.
+- Rates rebate for homeowners with a low income, from the rating year that starts in July 2024.
 - KiwiSaver employee, compulsory employer and government contributions.
 
 The model also covers two benefits for people who care for another person's child, the Orphan's Benefit and the Unsupported Child's Benefit: the basic rates after the child's income, for a supplied grant, from the 2026-27 tax year.
