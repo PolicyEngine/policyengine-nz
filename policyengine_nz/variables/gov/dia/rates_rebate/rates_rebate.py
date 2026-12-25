@@ -17,6 +17,7 @@ from policyengine_nz.working_for_families import (
     birth_dates,
     caregivers,
     entity_values,
+    iso_dates,
     positive,
     tax_year,
     whole_cents,
@@ -172,6 +173,26 @@ def _credit_families(person, year):
     return caregivers(family, year, Family.PARENT) & lives_with_child
 
 
+def _beside_an_undated_newborn(person, period, year):
+    """Whether somebody in each person's family and household lacks an age.
+
+    Core reads a missing age as 0, and somebody of 0 brings a newborn's credits.
+    Without a birth date, 0 fits only a person of 1 in the rating year.
+    """
+    birth = iso_dates(
+        entity_values(person, "child_birth_date", year), "child_birth_date"
+    )
+    newborn = (
+        (entity_values(person, "age", year) == 0)
+        & (entity_values(person, "age", period) != 1)
+        & np.isnat(birth)
+    )
+    families = person.simulation.populations["family"].members_entity_id
+    homes = list(zip(families, person.household.members_entity_id))
+    found = {home for home, is_newborn in zip(homes, newborn) if is_newborn}
+    return np.array([home in found for home in homes], dtype=bool)
+
+
 def _check_ages(person, year, needed, credit_couple):
     """Raise when a missing age would remove a benefit or a family's credits."""
     variables = person.simulation.tax_benefit_system.variables
@@ -226,6 +247,13 @@ def _derived_income_cents(person, period, claims):
 
     has_credits = _credit_families(person, year)
     _check_ages(person, year, needed, has_credits | has_credits[partner])
+    undated = has_credits & _beside_an_undated_newborn(person, period, year)
+    if np.any(needed & (undated | undated[partner])):
+        raise ValueError(
+            f"The rates rebate reads the credits of {year}, so enter age for {year} "
+            "for the whole family, child_birth_date for a child born later, or "
+            "rates_rebate_household_income_override."
+        )
 
     own = _own_income_cents(person, year, needed)
     parts = [own, where(couple, own[partner], 0)]
@@ -389,15 +417,20 @@ class rates_rebate_household_income_override(Variable):
         "the wages, business, investments and benefits only. If some people in a "
         "run have an income input for that year or an earlier one, the others "
         "count as nil. If nobody has, the model raises an error. Enter the ages "
-        "of the whole household for both years, since the benefits and the "
-        "credits read them. An entered total replaces everything and includes "
+        "of the whole household for both years, and has_partner and living_alone "
+        "for the year before too, since the benefits and the credits read them. "
+        "Give child_birth_date for a child born after the year before. An amount "
+        "of a benefit, supplement or credit entered for one person or family "
+        "counts as 0 for the others in the run, so enter it for all of them. "
+        "An entered total replaces everything and includes "
         "the Working for Families payments received, except the Family Tax "
         "Credit. Enter it for two owners who live there and aren't a couple, "
         "because the model doesn't know the rating record. With $20,000 each and "
         "rates of $2,560 they get $752, and without the total the model says "
         "$830. Enter it too when there is money that the model doesn't hold: "
         "accident compensation, rent, trust and overseas income, private "
-        "pensions, a Veteran's Pension, other benefits and supplements. "
+        "pensions, a Veteran's Pension, Paid Parental Leave, other benefits and "
+        "supplements. "
         "Enter it, too, for somebody whose wages were earned before their Sole "
         "Parent Support or Supported Living Payment began: section 2(1) leaves "
         "those wages out, and the model counts them. The model leaves out the "

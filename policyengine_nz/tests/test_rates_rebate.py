@@ -691,6 +691,28 @@ def test_missing_ages_of_the_year_before_raise():
         assert INCOME in str(error.value)
 
 
+def test_a_missing_age_of_a_child_or_housemate_raises():
+    # Age 0 in 2026 would add a newborn's credits, 2,535 and 1,913.74.
+    late = _person(age=0)
+    housemate = {
+        "people": {
+            "p": _sole_parent()["people"]["p"],
+            "s": _person(age=45),
+        }
+    }
+    situations = [housemate]
+    for child in (_person(age=8), late):
+        situation = _sole_parent()
+        situation["people"]["c"] = child
+        situations.append(situation)
+    for situation in situations:
+        with pytest.raises(ValueError, match="enter age for 2026"):
+            _rebates(situation)
+    # Born after the year before, and after 1 July.
+    late["child_birth_date"] = {"ETERNITY": "2026-10-01"}
+    assert _rebates(situations[-1])[0] == pytest.approx(800)
+
+
 def test_a_year_before_that_nobody_entered_raises():
     def rebate(**inputs):
         return _rebates({"people": {"p": _claimant(4_000, **inputs)}})
