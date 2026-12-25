@@ -201,6 +201,28 @@ SUPER = {"jobseeker_partner_has_super_or_veterans_pension": True}
 EXCLUDED = {"in_work_tax_credit_excluded_payment": True}
 
 
+def _couple_with_child(system, first, second, income):
+    people = {"a": first, "b": second, "c": {"age": 5}}
+    return Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                name: {key: {"2027": value} for key, value in inputs.items()}
+                for name, inputs in people.items()
+            },
+            "benefit_units": {
+                "u": {
+                    "adults": ["a", "b"],
+                    "children": ["c"],
+                    "jobseeker_weekly_assessable_income": {"2027": income},
+                }
+            },
+            "families": {"f": {"parents": ["a", "b"], "children": ["c"]}},
+            "households": {"h": {"members": ["a", "b", "c"]}},
+        },
+    )
+
+
 # Income Tax Act 2007, section MD 8: the credit needs both partners to be off
 # main benefits. NZ Superannuation and a veteran's pension are not main benefits.
 @pytest.mark.parametrize(
@@ -216,29 +238,29 @@ EXCLUDED = {"in_work_tax_credit_excluded_payment": True}
 )
 def test_working_couple(system, first, second, benefit, credit):
     first = PARTNERED | {"employment_income": 37336, HOURS: 40} | first
-    people = {"a": first, "b": PARTNER | second, "c": {"age": 5}}
-    sim = Simulation(
-        tax_benefit_system=system,
-        situation={
-            "people": {
-                name: {key: {"2027": value} for key, value in inputs.items()}
-                for name, inputs in people.items()
-            },
-            "benefit_units": {
-                "u": {
-                    "adults": ["a", "b"],
-                    "children": ["c"],
-                    "jobseeker_weekly_assessable_income": {"2027": 718},
-                }
-            },
-            "families": {"f": {"parents": ["a", "b"], "children": ["c"]}},
-            "households": {"h": {"members": ["a", "b", "c"]}},
-        },
-    )
+    sim = _couple_with_child(system, first, PARTNER | second, income=718)
     assert sim.calculate("jobseeker_support", "2027").tolist() == pytest.approx(
         [benefit, benefit, 0], abs=0.01
     )
     assert sim.calculate("in_work_tax_credit", "2027")[0] == pytest.approx(credit)
+
+
+# Income Tax Act 2007, sections MC 6(b) and ME 1. Net income is 31,200 less tax
+# of 4,368, and 36,604 - 26,832 = 9,772.
+@pytest.mark.parametrize(
+    "partner,credit",
+    [
+        pytest.param(MAIN_BENEFIT, 0, id="main_benefit"),
+        pytest.param(SUPER, 9772, id="super_or_pension"),
+    ],
+)
+def test_minimum_family_tax_credit(system, partner, credit):
+    work = {"employment_income": 31200, "work_hours_per_week": 40}
+    sim = _couple_with_child(system, PARTNERED | work | partner, PARTNER, income=600)
+    assert sim.calculate("jobseeker_support", "2027")[0] == 0
+    assert sim.calculate("minimum_family_tax_credit", "2027")[0] == pytest.approx(
+        credit
+    )
 
 
 @pytest.mark.parametrize("order", ["abc", "cba"])

@@ -170,10 +170,10 @@ class jobseeker_partner_has_main_benefit(Variable):
         "A linked partner set to receive both counts under clause 1(g). "
         "Where no linked partner's award decides, this input takes precedence over "
         "jobseeker_partner_has_super_or_veterans_pension. When full-time work ends "
-        "this person's grant, this input keeps the In-Work Tax Credit blocked "
-        "(Income Tax Act 2007 section MD 8(a)). Leave it unset for a linked partner "
-        "whose benefit is Jobseeker Support, because full-time work can end that "
-        "grant too."
+        "this person's grant, this input keeps the In-Work Tax Credit and the "
+        "Minimum Family Tax Credit blocked (Income Tax Act 2007 sections MD 8(a) "
+        "and MC 6(b)). Leave it unset for a linked partner whose benefit is "
+        "Jobseeker Support, because full-time work can end that grant too."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 

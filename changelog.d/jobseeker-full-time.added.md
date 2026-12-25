@@ -1,1 +1,1 @@
-Apply the 30-hour full-time work test to Jobseeker Support. When hours end a grant for the whole year, the grant no longer blocks the In-Work Tax Credit, unless the inputs say that the partner has a main benefit.
+Apply the 30-hour full-time work test to Jobseeker Support. When hours end a grant for the whole year, the grant no longer blocks the In-Work Tax Credit. If the inputs say that the partner has a main benefit, the In-Work Tax Credit and the Minimum Family Tax Credit stay blocked.
