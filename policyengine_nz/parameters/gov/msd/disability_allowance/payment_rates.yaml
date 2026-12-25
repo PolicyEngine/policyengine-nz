@@ -1,4 +1,4 @@
-description: Disability Allowance and Child Disability Allowance weekly rates and Schedule 5 Part 3 weekly income limits (Social Security Act 2018, ss 78-88, Schedule 4 Part 9, and Schedule 5 Part 3, as amended by Social Security (Rates of Benefits and Allowances) Order 2026 clause 5). Both allowances are exempt from income tax under Income Tax Act 2007 s CW 33.
+description: Disability Allowance and Child Disability Allowance weekly rates and Schedule 5 Part 3 weekly income limits (Social Security Act 2018, ss 78-88, Schedule 4 Part 9, and Schedule 5 Part 3, as amended by Social Security (Rates of Benefits and Allowances) Order 2026 clause 7(1)). Both allowances are exempt from income tax under Income Tax Act 2007 s CW 33.
 metadata:
   label: Disability Allowance and Child Disability Allowance rates and income limits
   reference:
@@ -7,9 +7,9 @@ metadata:
       href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118455/
     - &sch5_pt3
       title: Social Security Act 2018, Schedule 5 Part 3 (Income limits for disability allowance)
-      href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784830/
+      href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784895/
     - &order_2026
-      title: Social Security (Rates of Benefits and Allowances) Order 2026 (SL 2026/36), clause 5
+      title: Social Security (Rates of Benefits and Allowances) Order 2026 (SL 2026/36), clause 7(1)
       href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2026/36/en/latest/
 rates:
   disability_allowance_maximum_weekly:

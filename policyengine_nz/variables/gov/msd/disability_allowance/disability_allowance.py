@@ -17,7 +17,7 @@ SCH4_PT9 = (
     "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118455/"
 )
 SCH5_PT3 = (
-    "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784830/"
+    "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784895/"
 )
 DEPENDENT_CHILD_AGE_LIMIT = 18.0
 
@@ -48,7 +48,7 @@ class disability_allowance_eligible_disability(Variable):
         "85 of the Social Security Act 2018 (and Social Security Regulations "
         "2018 regs 50-51). Period-specific."
     )
-    reference = SSA + "DLM6783254.html"
+    reference = SSA + "DLM6783280.html"
 
 
 class disability_allowance_dependent_18_year_old(Variable):
@@ -80,7 +80,7 @@ class disability_allowance_weekly_expenses(Variable):
         "disability before Schedule 3 clause 19 health/disability insurance "
         "reductions and other assistance. Period-specific."
     )
-    reference = SSA + "DLM6783254.html"
+    reference = SSA + "DLM6783280.html"
     unit = NZD
 
 
@@ -93,10 +93,10 @@ class disability_allowance_weekly_insurance_reduction(Variable):
         "Weekly insurance reimbursement reduction for disability expenses (Sch 3 cl 19)"
     )
     documentation = (
-        "Weekly health or disability insurance payment offsetting the person's "
-        "disability expenses under Schedule 3 clause 19. Period-specific."
+        "Weekly reduction MSD considers appropriate under Schedule 3 clause "
+        "19(2). This can be less than the insurance payment. Period-specific."
     )
-    reference = SSA + "DLM6783254.html"
+    reference = SSA + "DLM6784845.html"
     unit = NZD
 
 
@@ -110,7 +110,7 @@ class disability_allowance_weekly_other_assistance(Variable):
         "Weekly assistance received from other agencies or sources towards "
         "ongoing disability expenses under section 85(2)(d). Period-specific."
     )
-    reference = SSA + "DLM6783254.html"
+    reference = SSA + "DLM6783280.html"
     unit = NZD
 
 
@@ -125,7 +125,7 @@ class disability_allowance_section_87_weekly_reduction(Variable):
         "receives ACC, Veteran's Support disablement pension, or an analogous "
         "overseas payment for the same disability. Period-specific."
     )
-    reference = SSA + "DLM6783256.html"
+    reference = SSA + "DLM6783283.html"
     unit = NZD
 
 
@@ -139,7 +139,7 @@ class disability_allowance_expenses_excluded_s86(Variable):
         "residential care or Pae Ora Act funded residential care costs). "
         "Period-specific."
     )
-    reference = SSA + "DLM6783255.html"
+    reference = SSA + "DLM6783282.html"
 
 
 class disability_allowance_receiving_main_benefit(Variable):
@@ -150,12 +150,12 @@ class disability_allowance_receiving_main_benefit(Variable):
         "Receiving an unmodelled SSA main benefit (Disability Allowance s 85(2)(c)(i))"
     )
     documentation = (
-        "Explicit flag for a main benefit under the Social Security Act 2018 "
-        "exempting the person from the Schedule 5 Part 3 income test under "
-        "section 85(2)(c)(i), in addition to modelled Jobseeker Support, "
-        "Sole Parent Support, and Supported Living Payment. Period-specific."
+        "Positive Jobseeker Support and Sole Parent Support payments waive "
+        "the income test automatically under section 85(2)(c)(i). Use this "
+        "flag for Youth Payment, Young Parent Payment, emergency benefits and "
+        "Supported Living Payment until the model calculates it. Period-specific."
     )
-    reference = SSA + "DLM6783254.html"
+    reference = SSA + "DLM6783280.html"
 
 
 class disability_allowance_dependent_children(Variable):
@@ -166,10 +166,14 @@ class disability_allowance_dependent_children(Variable):
     default_value = -1
     label = "Dependent children count override for Disability Allowance income limit"
     documentation = (
-        "Explicit count of dependent children for Schedule 5 Part 3 clauses "
-        "10-14. Sentinel -1 counts linked under-18 non-financially-independent "
-        "children in the benefit unit (with a floor of 1 if is_sole_parent is "
-        "True)."
+        "Schedule 5 Part 3 count. By default (-1), count every dependent "
+        "child in the unit's child role, including qualifying 18-year-olds, "
+        "with at least one for a sole parent. Count children receiving an "
+        "orphan's or unsupported child's benefit despite MSD's general guidance "
+        "to exclude them. Schedule 2 limits that exclusion to specific parts "
+        "of Schedule 4. Exclude children with section 363 payments under the "
+        "Oranga Tamariki Act 1989 by keeping them out of the child role or "
+        "entering the count here."
     )
     reference = SCH5_PT3
 
@@ -195,19 +199,27 @@ class disability_allowance_weekly_assessable_income(Variable):
     default_value = -1.0
     label = "Weekly assessable income override for Disability Allowance (Sch 5 Pt 3)"
     documentation = (
-        "Weekly total income (including a partner's income if partnered) "
-        "compared strictly against the Schedule 5 Part 3 income limit under "
-        "section 85(2)(c)(ii). Sentinel -1 divides annual employment, "
-        "self-employment, investment income, and modelled taxable benefits "
-        "(including NZ Superannuation) by 52. Required for an unlinked "
-        "partnered applicant not receiving a main benefit. Period-specific."
+        "Full weekly income before tax, including a spouse or partner's income. "
+        "The default (-1) sums annual employment, self-employment and investment "
+        "income and NZ Superannuation (plus a veteran's pension once modelled), "
+        "counting each negative amount as zero, then divides by 52. Main benefits "
+        "waive the test and are excluded from income (Schedule 3 Part 2 cl 8). "
+        "Enter the full total for an unlinked partner or unmodelled pension "
+        "unless exempt, and to include weekly accident compensation, paid parental "
+        "leave, a student allowance, child support, rent or boarders, or overseas "
+        "pensions. Partners do not share entries. Enter the total for each "
+        "claiming adult and on the parent for a linked child. Period-specific."
     )
-    reference = (SSA + "DLM6783254.html", SCH5_PT3)
+    reference = (SSA + "DLM6783280.html", SCH5_PT3)
     unit = NZD
 
 
 def _receives_modelled_main_benefit(person, period) -> np.ndarray:
-    """Return True for people paid a modelled SSA 2018 main benefit."""
+    """Combine the flag with positive Jobseeker or Sole Parent Support.
+
+    The flag covers youth, young parent and emergency payments, and Supported
+    Living Payment until its formula is available for the same positive test.
+    """
     tbs_vars = person.simulation.tax_benefit_system.variables
     receiving = np.asarray(
         _period_only_values(
@@ -433,9 +445,17 @@ class disability_allowance_weekly_income_limit(Variable):
     documentation = (
         "Weekly income threshold under Schedule 5 Part 3 clauses 10-14 of the "
         "Social Security Act 2018 (strict `<` test under s 85(2)(c)(ii)). "
-        "Dependent children in an explicit benefit unit inherit their parent "
-        "or guardian's income limit. Rates start on 1 April 2026; earlier "
-        "periods return 0."
+        "Assume a single person with dependent children is their principal "
+        "caregiver and thus a sole parent. If disability_allowance_not_principal_caregiver "
+        "applies, no item fits. Item 11 ($870) requires no dependent children. "
+        "Zero means no applicable limit, so only a main benefit qualifies. "
+        "For a married sole parent living apart, use the specific item 13 or "
+        "14 instead of item 12, which is $323.60 or $271.52 higher. Living "
+        "with the linked partner keeps item 12. A linked spouse's income still "
+        "counts under s 85(2)(c)(ii). If MSD regards the person as single under "
+        "s 8(2), omit has_partner and exclude the spouse's income. Linked "
+        "children inherit the parent or guardian's limit. Before 1 April 2026 "
+        "the limit is zero."
     )
     reference = SCH5_PT3
     unit = NZD
@@ -453,13 +473,23 @@ class disability_allowance(Variable):
         "52 times the weekly Disability Allowance payable under sections "
         "84-88, Schedule 3 clause 19, Schedule 4 Part 9 clause 2, and "
         "Schedule 5 Part 3 of the Social Security Act 2018 (effective from "
-        "1 April 2026 under SL 2026/36). Dependent children in an explicit "
-        "benefit unit are tested against their parent or guardian's income "
-        "and main-benefit status while retaining an individual maximum cap. "
+        "1 April 2026 under SL 2026/36). Link dependent children to a parent "
+        "or guardian in benefit_units. Following MSD and the family limits, "
+        "s 85(1B) claims use the parent's income. Using the child's often nil income "
+        "could pay up to $82.85 weekly per child even above the family limit. "
+        "A sole parent living apart supplies the child's limit, waiver and "
+        "entered total. Otherwise all adults count. Derived annual income "
+        "always includes all adults in the unit. Each child has a separate cap. "
+        "We read MSD's dependent partner waiver as covering a linked partner "
+        "in the same household without their own NZ Super or veteran's pension. "
+        "A broader reading would cover every linked partner. Enter special "
+        "cases under regulations 50 and 51 through "
+        "disability_allowance_eligible_disability. The model omits partial "
+        "years and the section 89 special disability allowance. "
         "Non-taxable under Income Tax Act 2007 section CW 33. Earlier periods "
         "return 0."
     )
-    reference = (SSA + "DLM6783254.html", SCH4_PT9, SCH5_PT3)
+    reference = (SSA + "DLM6783280.html", SCH4_PT9, SCH5_PT3)
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
@@ -675,7 +705,7 @@ class receiving_child_disability_allowance(Variable):
         "qualifying children, set child_disability_allowance_qualifying_children. "
         "Period-specific."
     )
-    reference = SSA + "DLM6783242.html"
+    reference = SSA + "DLM6783267.html"
 
 
 class child_disability_allowance_qualifying_children(Variable):
@@ -688,9 +718,11 @@ class child_disability_allowance_qualifying_children(Variable):
         "Count of dependent children with serious disabilities for whom the "
         "caregiver qualifies for Child Disability Allowance (sections 78-83, "
         "net of section 83 exclusions). Overrides receiving_child_disability_allowance "
-        "when positive. Period-specific."
+        "when positive. The section 83 flag only applies to the single child "
+        "of receiving_child_disability_allowance. For two children with one "
+        "excluded, enter 1 and omit the flag. Period-specific."
     )
-    reference = (SSA + "DLM6783242.html", SCH4_PT9)
+    reference = (SSA + "DLM6783267.html", SCH4_PT9)
 
 
 class child_disability_allowance_excluded_s83(Variable):
@@ -702,9 +734,11 @@ class child_disability_allowance_excluded_s83(Variable):
         "Whether Child Disability Allowance is excluded under section 83 "
         "(e.g. child receives another non-exempt SSA benefit, non-children's "
         "Veteran's Support pension, or ACC weekly compensation). "
-        "Period-specific."
+        "Use only for the single child of receiving_child_disability_allowance. "
+        "The qualifying count already excludes these children. For two children "
+        "with one excluded, enter 1 and omit the flag. Period-specific."
     )
-    reference = SSA + "DLM6783251.html"
+    reference = SSA + "DLM6783276.html"
 
 
 class child_disability_allowance(Variable):
@@ -717,9 +751,10 @@ class child_disability_allowance(Variable):
         "qualifying child from 1 April 2026 under SL 2026/36) payable under "
         "sections 78-83 and Schedule 4 Part 9 clause 1 of the Social Security "
         "Act 2018. Non-income-tested and non-taxable under Income Tax Act "
-        "2007 section CW 33. Earlier periods return 0."
+        "2007 section CW 33. Only full 52-week years are modelled. Earlier "
+        "periods return 0."
     )
-    reference = (SSA + "DLM6783242.html", SCH4_PT9)
+    reference = (SSA + "DLM6783267.html", SCH4_PT9)
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
