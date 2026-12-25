@@ -77,7 +77,7 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 ```
 
 ### Social Security Benefits (Work and Income)
-- **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who falls outside clause 1(c), which covers some people moved to Jobseeker Support on 15 July 2013 under the Social Security Act 1964's transitional provisions (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
+- **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who falls outside clause 1(c), which covers some people moved to Jobseeker Support on 15 July 2013 under the Social Security Act 1964's transitional provisions (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027), subject to the full-time work test of 30 hours a week
 - **Sole Parent Support** (sections 29 to 33, Schedule 4 Part 2): the annualised weekly rate net of tax for a person that `receiving_sole_parent_support` marks as a recipient, after Income Test 1 and the childcare earnings disregard
 - **New Zealand Superannuation**: the annualised gross rate, from age 65, for a person that `receiving_nz_super` marks as a recipient, including the section 19 hospital rates, the sections 17 and 18 long-term residential care rates and the Schedule 1 Part 2 saved couple rates
 - **Accommodation Supplement**: the annualised payable amount, after the regulation 18 income reduction and rounding up to the complete dollar under regulation 19, for an applicant who meets the cash assets test; it assumes the other eligibility requirements are met
