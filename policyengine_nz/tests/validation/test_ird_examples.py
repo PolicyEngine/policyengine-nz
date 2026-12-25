@@ -42,7 +42,8 @@ def _household(system, parents, children=()):
 
 
 def _truncated(actual, printed, unit=1):
-    # Allow for float32 storage just below the printed lower bound.
+    # Allow a tenth of a cent for float32 storage, and in row 38 for the
+    # maximum levy, which Inland Revenue rounds (exact figure $1,181.49995).
     assert printed - 0.001 <= actual < printed + unit
 
 
@@ -54,6 +55,7 @@ def _credit(annual, expected, weekly):
 # A. Worked examples, read 25 December 2026.
 # https://www.ird.govt.nz/working-for-families/types/family-tax-credit (25 February 2026)
 # https://www.ird.govt.nz/working-for-families/types/in-work-tax-credit (24 March 2026)
+# The $7,670 In-Work amount holds unless an Order in Council ends it early.
 # We split each couple's $100,000 equally and assume Jaimee is single.
 # Sarah's 7-month-old and Brooklyn's 3-year-old have chosen birth dates
 # for full-year care and, for Brooklyn, no Best Start eligibility.
@@ -191,11 +193,12 @@ def test_weekly_minimum_credit(system, income, couple, weekly):
 # IR271 p. 2, April 2026:
 # https://www.ird.govt.nz/-/media/project/ir/home/documents/forms-and-guides/ir200---ir299/ir271/ir271-2027.pdf
 # We chose one earner and births on 1 April for a full income-tested year.
+# The Farajs are a couple. One parent here gives the same amount.
 @pytest.mark.parametrize(
     "count, income, weekly, fortnightly",
     [
         # Faraj's baby was born 1 June 2026 with paid parental leave to
-        # 14 October. The model omits leave, so check only the full-year rate.
+        # 14 October. Best Start here ignores leave, so check only the full-year rate.
         pytest.param(1, 83_500, 59, None, id="20-Faraj"),
         pytest.param(1, 80_000, 73, 146, id="21"),
         pytest.param(2, 78_500, 154, 309, id="22"),
@@ -241,10 +244,12 @@ def test_familyboost(system, income, quarterly):
 
 
 # F. PAYE, ACC and independent earner credit, read 25 December 2026.
-# IR340, April 2026 (row 38 on p. 103):
+# IR340, April 2026 (rows 31 to 38 on pp. 17, 20, 27, 37, 38, 43, 81 and 103):
 # https://www.ird.govt.nz/-/media/project/ir/home/documents/forms-and-guides/ir300---ir399/ir340/ir340-apr-2026.pdf
-# IR335, September 2026, pp. 24 and 28 (John and Lani):
+# IR335, September 2026, pp. 24 and 28 (John and Lani, code_m):
 # https://www.ird.govt.nz/-/media/project/ir/home/documents/forms-and-guides/ir300---ir399/ir335/ir335.pdf
+# Lani's weekly tax and levy are worked out from her PAYE at 1.75%, not printed.
+# John's $600 is one short week on code M SL. We leave out his student loan.
 # We chose a single childless employee with 52 identical weeks of pay.
 @pytest.mark.parametrize(
     "pay, code_m, code_me, tax, levy",
