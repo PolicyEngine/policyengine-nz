@@ -470,3 +470,31 @@ def test_rates_rebate_sol_r2_regressions():
         },
     )
     assert sim_ref.calculate("rates_rebate", 2027)[0] == pytest.approx(600.0, abs=0.01)
+
+
+def test_birth_date_given_for_one_person_only_loads_and_counts_the_child():
+    """A birth date holds for every period, so it can be entered for one person under ETERNITY."""
+    parent = {
+        "age": {"2027": 45},
+        "rates_rebate_is_residential_ratepayer": {"2027": True},
+        "rates_payable_before_rebate": {"2027": 1_360.0},
+        "rates_rebate_household_income_override": {"2027": 33_710.0},
+    }
+    rebates = []
+    # Born on 1 July 2008, the child is already 18 on 1 July 2026. A day later, still 17.
+    for born in ("2008-07-01", "2008-07-02"):
+        sim = Simulation(
+            tax_benefit_system=CountryTaxBenefitSystem(),
+            situation={
+                "people": {
+                    "parent": parent,
+                    "child": {"child_birth_date": {"ETERNITY": born}},
+                },
+                "benefit_units": {"b": {"adults": ["parent"], "children": ["child"]}},
+                "households": {"h": {"members": ["parent", "child"]}},
+            },
+        )
+        rebates.append(sim.calculate("rates_rebate", 2027)[0])
+    # (1,360 - 160) x 2/3 = 800. Income is $500 over $33,210, which takes off 62.
+    # A dependant raises the threshold by $500, so nothing comes off.
+    assert rebates == pytest.approx([738.0, 800.0], abs=0.01)

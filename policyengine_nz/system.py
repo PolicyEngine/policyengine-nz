@@ -139,7 +139,6 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                 default_period,
                 (
                     "age",
-                    "child_birth_date",
                     "employment_income",
                     "has_partner",
                     "is_financially_independent",

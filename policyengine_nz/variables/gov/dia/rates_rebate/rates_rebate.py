@@ -215,13 +215,6 @@ class age_is_explicit(Variable):
     label = "Whether age was explicitly supplied for this person in this period"
 
 
-class child_birth_date_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether child_birth_date was explicitly supplied"
-
-
 class has_partner_is_explicit(Variable):
     value_type = bool
     entity = Person
@@ -617,11 +610,8 @@ class rates_rebate(Variable):
         # Section 2 dependant test: child under 18 on 1 July (already born on or
         # before 1 July, not yet 18 on 1 July), unmarried/unpartnered, not
         # financially independent, and ordinarily resident in the same household.
-        given_birth, birth_known = _rating_period_values(
-            person, "child_birth_date", period, ""
-        )
-        if not np.any(birth_known):
-            given_birth = entity_values(person, "child_birth_date", period)
+        # A birth date holds for every period, and an empty one means not given.
+        given_birth = entity_values(person, "child_birth_date", period)
         birth_parsed = iso_dates(given_birth, "child_birth_date")
 
         # O(N) accumulator keyed by (benefit_unit_id, household_id).
