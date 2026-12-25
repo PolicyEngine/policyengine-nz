@@ -187,8 +187,8 @@ def test_disability_allowance_main_benefit_exemption_deductions_partner_and_vali
 
 
 def test_disability_allowance_dependent_child_exact_cutoffs_partner_links_and_vp():
-    # 1. Exact strict-`<` equality across all 5 categories (both weekly override
-    #    and equivalent annual earnings = limit * 52) must return $0.
+    # Equality pays zero. Weekly cases cover age 17, both sole-parent limits and
+    # couples. Annual earnings cover age 17, other singles and both sole-parent limits.
     sim_eq = _sim(
         {
             "people": {
@@ -200,6 +200,7 @@ def test_disability_allowance_dependent_child_exact_cutoffs_partner_links_and_vp
                 },
                 "young_ann": {
                     "age": {"2027": 17},
+                    "is_financially_independent": {"2027": True},
                     "disability_allowance_eligible_disability": {"2027": True},
                     "disability_allowance_weekly_expenses": {"2027": 100.0},
                     "employment_income": {"2027": 696.60 * 52.0},
@@ -279,8 +280,7 @@ def test_disability_allowance_dependent_child_exact_cutoffs_partner_links_and_vp
                     "disability_allowance_eligible_disability": {"2027": True},
                     "disability_allowance_weekly_expenses": {"2027": 100.0},
                 },
-                # Linked partners in separate households keep the main-benefit waiver,
-                # even if one partner carries is_sole_parent=True.
+                # Separate households prevent sep_b from sharing sep_a’s waiver.
                 "sep_a": {
                     "age": {"2027": 45},
                     "has_partner": {"2027": True},
@@ -312,7 +312,7 @@ def test_disability_allowance_dependent_child_exact_cutoffs_partner_links_and_vp
     assert da_child[1] == 0.0
     assert da_child[2] == pytest.approx(82.85 * 52.0, abs=0.02)
     assert da_child[3] == pytest.approx(82.85 * 52.0, abs=0.02)
-    assert da_child[5] == pytest.approx(50.0 * 52.0, abs=0.02)
+    assert da_child[5] == 0.0
 
     # 3. Unrelated adults without explicit benefit_units must NOT share waiver;
     #    expired 2027 costs in 2028 must NOT raise missing-income error.
@@ -524,7 +524,7 @@ def test_disability_allowance_sol_r2_regressions():
     )
     assert list(sim_dec.calculate("disability_allowance", 2027)) == [0.0, 0.0]
 
-    # 4. Period-specific medical eligibility and VP check are independent of
+    # 4. Period-specific medical eligibility is independent of
     #    unrelated people's input years.
     sim_iso = _sim(
         {
@@ -557,4 +557,267 @@ def test_disability_allowance_sol_r2_regressions():
     assert sim_pair.calculate("disability_allowance", 2028)[0] == 0.0
     assert sim_pair.calculate("disability_allowance", 2028)[1] == pytest.approx(
         50.0 * 52.0, abs=0.02
+    )
+
+
+def _claim(age, costs=50, **inputs):
+    return {
+        "age": {"2027": age},
+        "disability_allowance_eligible_disability": {"2027": True},
+        "disability_allowance_weekly_expenses": {"2027": costs},
+        **{key: {"2027": value} for key, value in inputs.items()},
+    }
+
+
+@pytest.mark.parametrize("case", ["implicit", "adult", "teen", "continuing", "unset"])
+def test_unlinked_child(case):
+    child = _claim(10, 100)
+    situation = {
+        "people": {"child": child, "parent": {"employment_income": {"2027": 80000}}}
+    }
+    if case == "adult":
+        situation["benefit_units"] = {
+            "a": {"adults": ["child"]},
+            "b": {"adults": ["parent"]},
+        }
+    elif case == "teen":
+        situation["people"]["child"] = _claim(17)
+    elif case == "continuing":
+        child.update(
+            age={"2027": 18}, disability_allowance_dependent_18_year_old={"2027": True}
+        )
+    elif case == "unset":
+        del child["age"]
+    with pytest.raises(
+        ValueError,
+        match="benefit_units.*is_financially_independent.*weekly_assessable_income",
+    ):
+        _sim(situation).calculate("disability_allowance", 2027)
+
+
+def test_unlinked_exceptions():
+    sim = _sim(
+        {
+            "people": {
+                "own": _claim(10, 100, disability_allowance_weekly_assessable_income=0),
+                "teen": _claim(17, is_financially_independent=True),
+                "waived": _claim(17, disability_allowance_receiving_main_benefit=True),
+                "inactive": _claim(10, 0),
+            }
+        }
+    )
+    assert list(sim.calculate("disability_allowance", 2027)) == pytest.approx(
+        [4308.20, 2600, 2600, 0]
+    )
+
+
+@pytest.mark.parametrize("waived", [False, True])
+def test_linked_child_entry(waived):
+    sim = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 40},
+                    "employment_income": {"2027": 80000},
+                    "disability_allowance_receiving_main_benefit": {"2027": waived},
+                },
+                "child": _claim(
+                    12, 100, disability_allowance_weekly_assessable_income=0
+                ),
+            },
+            "benefit_units": {"u": {"adults": ["parent"], "children": ["child"]}},
+        }
+    )
+    if waived:
+        assert sim.calculate("disability_allowance", 2027)[1] == pytest.approx(4308.20)
+    else:
+        with pytest.raises(ValueError, match="parent"):
+            sim.calculate("disability_allowance", 2027)
+
+
+@pytest.mark.parametrize(
+    "income,weekly,expected", [(45000, 865.38, 0), (40000, 769.23, 2600)]
+)
+def test_super_partner(income, weekly, expected):
+    sim = _sim(
+        {
+            "people": {
+                "worker": _claim(
+                    60, 0, has_partner=True, receiving_jobseeker_support=True
+                ),
+                "retired": _claim(
+                    67,
+                    has_partner=True,
+                    receiving_nz_super=True,
+                    investment_income=income,
+                ),
+            },
+            "benefit_units": {
+                "u": {
+                    "adults": ["worker", "retired"],
+                    "jobseeker_weekly_assessable_income": {"2027": weekly},
+                }
+            },
+        }
+    )
+    js = sim.calculate("jobseeker_support", 2027)[0]
+    assert js > 0
+    if income == 45000:
+        assert js == pytest.approx(3651.44)
+    assert sim.calculate("nz_superannuation", 2027)[1] == pytest.approx(25591.28)
+    assert sim.calculate("disability_allowance", 2027)[1] == expected
+
+
+@pytest.mark.parametrize("vp,own", [(False, False), (True, False), (True, True)])
+def test_partner_waiver(vp, own):
+    sim = _sim(
+        {
+            "people": {
+                "a": _claim(
+                    40,
+                    0,
+                    has_partner=True,
+                    disability_allowance_receiving_main_benefit=True,
+                ),
+                "b": _claim(
+                    40,
+                    has_partner=True,
+                    employment_income=70000,
+                    receiving_veterans_pension=vp,
+                    disability_allowance_receiving_main_benefit=own,
+                ),
+            },
+            "benefit_units": {"u": {"adults": ["a", "b"]}},
+        }
+    )
+    if vp and not own:
+        with pytest.raises(ValueError, match="Veteran"):
+            sim.calculate("disability_allowance", 2027)
+    else:
+        assert sim.calculate("disability_allowance", 2027)[1] == 2600
+
+
+@pytest.mark.parametrize(
+    "case,mother,father,expected",
+    [
+        ("apart", 52000, 0, 0),
+        ("cent", 50518.51, 0, 4308.20),
+        ("combined", 44200, 16000, 0),
+        ("single", 44200, 16000, 4308.20),
+        ("together", 52000, 0, 4308.20),
+        ("waiver", 52000, 0, 0),
+        ("override", 52000, 0, 0),
+        ("parent_entry", 52000, 0, 4308.20),
+    ],
+)
+def test_married_parent(case, mother, father, expected):
+    linked = case != "single"
+    people = {
+        "m": _claim(
+            40, 82.85, employment_income=mother, has_partner=linked, is_sole_parent=True
+        ),
+        "f": _claim(
+            42,
+            0,
+            employment_income=father,
+            has_partner=linked,
+            disability_allowance_receiving_main_benefit=case == "waiver",
+        ),
+        "c": _claim(10, 100),
+        "other": _claim(35, disability_allowance_receiving_main_benefit=True),
+    }
+    if case == "override":
+        people["f"]["disability_allowance_weekly_assessable_income"] = {"2027": 0}
+    if case == "parent_entry":
+        people["m"]["disability_allowance_weekly_assessable_income"] = {"2027": 900}
+        people["f"]["disability_allowance_weekly_assessable_income"] = {"2027": 1500}
+    units = {
+        "family": {"adults": ["f", "m"] if linked else ["m"], "children": ["c"]},
+        "other": {"adults": ["other"]},
+    }
+    if not linked:
+        units["father"] = {"adults": ["f"]}
+    homes = {"home": {"members": ["m", "c"]}, "other": {"members": ["other"]}}
+    if case == "together":
+        homes["home"]["members"].append("f")
+    else:
+        homes["father"] = {"members": ["f"]}
+    for members in (people, dict(reversed(people.items()))):
+        sim = _sim({"people": members, "households": homes, "benefit_units": units})
+        payments = dict(zip(members, sim.calculate("disability_allowance", 2027)))
+        assert payments == pytest.approx(
+            {"m": expected, "c": expected, "f": 0, "other": 2600}
+        )
+        limits = dict(
+            zip(
+                members, sim.calculate("disability_allowance_weekly_income_limit", 2027)
+            )
+        )
+        for member in ("m", "c"):
+            assert limits[member] == pytest.approx(
+                1295.11 if case == "together" else 971.51
+            )
+
+
+@pytest.mark.parametrize(
+    "case,limit,payment",
+    [
+        ("default", 971.51, 2600),
+        ("other", 0, 0),
+        ("waived", 0, 2600),
+        ("sole", 971.51, 2600),
+        ("partner", 1295.11, 2600),
+        ("none", 870, 0),
+        ("previous", 971.51, 2600),
+        ("niece", 1023.59, 4308.20),
+        ("s363", 971.51, 0),
+    ],
+)
+def test_caregiver_limit(case, limit, payment):
+    two = case in ("niece", "s363")
+    adult = _claim(
+        40,
+        100 if two else 50,
+        disability_allowance_weekly_assessable_income=1000 if two else 900,
+        is_sole_parent=two or case == "sole",
+        has_partner=case == "partner",
+        disability_allowance_receiving_main_benefit=case == "waived",
+    )
+    if not two and case != "default":
+        adult["disability_allowance_not_principal_caregiver"] = {
+            "2026" if case == "previous" else "2027": True
+        }
+    if case == "s363":
+        adult["disability_allowance_dependent_children"] = {"2027": 1}
+    children = [] if case == "none" else ["child", "niece"] if two else ["child"]
+    sim = _sim(
+        {
+            "people": {"adult": adult, **{c: {"age": {"2027": 8}} for c in children}},
+            "benefit_units": {"u": {"adults": ["adult"], "children": children}},
+        }
+    )
+    assert sim.calculate("disability_allowance_weekly_income_limit", 2027)[
+        0
+    ] == pytest.approx(limit)
+    assert sim.calculate("disability_allowance", 2027)[0] == pytest.approx(payment)
+
+
+def test_insurance_and_total_income():
+    sim = _sim(
+        {
+            "people": {
+                "insured": _claim(
+                    35, 80, disability_allowance_weekly_insurance_reduction=10
+                ),
+                "earned": _claim(35, employment_income=44000),
+                "total": _claim(
+                    35,
+                    employment_income=44000,
+                    disability_allowance_weekly_assessable_income=46000 / 52,
+                ),
+            }
+        }
+    )
+    assert list(sim.calculate("disability_allowance", 2027)) == pytest.approx(
+        [3640, 2600, 0]
     )
