@@ -90,7 +90,7 @@ CLAIMS = {
     "not eligible": (dict(eligible=False, ordinary=1_000), 0, 0),
     "not eligible, by default": (dict(eligible=None, ordinary=1_000), 0, 0),
     "not eligible, bad inputs": (
-        dict(eligible=False, ordinary=-10, average=np.nan, weeks=-2, before_july=99),
+        dict(eligible=False, ordinary=-10, average=np.inf, weeks=-2, before_july=99),
         0,
         0,
     ),
@@ -191,7 +191,8 @@ def test_parts_of_weeks_can_add_up_to_26():
         (dict(wages=80_000), "at least one of paid_parental_leave_ordinary"),
         (dict(ordinary=1_000, weeks=None), "needs paid_parental_leave_weeks_taken"),
         (dict(ordinary=-10), "ordinary_weekly_pay must be a finite"),
-        (dict(ordinary=np.nan), "ordinary_weekly_pay must be a finite"),
+        # Core itself refuses an input that is not a number, and names it.
+        (dict(ordinary=np.nan), "ordinary_weekly_pay"),
         (dict(average=np.inf), "average_weekly_earnings must be a finite"),
         (dict(net=-500), "average_weekly_income must .* Enter 0 for a loss"),
         (dict(ordinary=1_000, weeks=-2), "weeks_taken must be a finite"),
