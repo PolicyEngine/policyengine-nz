@@ -48,7 +48,7 @@ class receiving_supported_living_payment(Variable):
         "Whether MSD granted the person Supported Living Payment under "
         "sections 34-42 of the Social Security Act 2018. Enforces the "
         "statutory minimum age (16 for restricted work capacity or total "
-        "blindness under s 34(2)(a); 18 without dependent children or 20 "
+        "blindness under section 34(c); 18 without dependent children or 20 "
         "with dependent children for caring under s 40(1)(c))."
     )
     reference = SSA + "DLM6783174.html"
@@ -83,6 +83,14 @@ class supported_living_payment_totally_blind(Variable):
     reference = SCH4_PT3
 
 
+CARE_CONDITIONS = (
+    "Care must be long-term in a hospital or rest home because of a disability "
+    "and must not be means assessed under Part 6 of the Residential Care and "
+    "Disability Support Services Act 2018. Enter both partners in one benefit "
+    "unit and household to calculate the outside partner's derived payment."
+)
+
+
 class supported_living_payment_in_residential_care(Variable):
     value_type = bool
     entity = Person
@@ -91,8 +99,8 @@ class supported_living_payment_in_residential_care(Variable):
     documentation = (
         "Whether a partnered Supported Living Payment beneficiary is "
         "personally in long-term residential care so Schedule 4 Part 3 "
-        "clause 5 halves both the gross weekly partnered rate and the income "
-        "test reduction. Period-specific."
+        "clause 5 halves both the weekly partnered rate and the income "
+        "test reduction. Period-specific. " + CARE_CONDITIONS
     )
     reference = SCH4_PT3
 
@@ -107,7 +115,7 @@ class supported_living_payment_partner_in_residential_care(Variable):
         "is in long-term residential care. Under Schedule 4 Part 3 clause 6 "
         "the community partner receives the single rate, while under clause 5 "
         "the linked partner in residential care receives half the partnered "
-        "rate and half abatement. Period-specific."
+        "rate and half abatement. Period-specific. " + CARE_CONDITIONS
     )
     reference = SCH4_PT3
 
@@ -136,7 +144,8 @@ class supported_living_payment_has_dependent_child(Variable):
         "Explicit flag indicating the beneficiary has one or more dependent "
         "children for Schedule 4 Part 3 rates and section 40(1)(c) caring "
         "minimum age, in addition to any under-18 child in the benefit unit "
-        "or is_sole_parent."
+        "after exclusions. Either partner's is_sole_parent is a fallback only "
+        "when no dependent children or exclusions are recorded."
     )
     reference = SCH4_PT3
 
@@ -154,7 +163,10 @@ class supported_living_payment_weekly_assessable_income(Variable):
         "Sentinel -1 divides annual employment, self-employment, and "
         "investment income (including a linked partner's income when "
         "partnered) by 52. Required for a partnered beneficiary without a "
-        "linked partner in the benefit unit. Period-specific."
+        "linked partner in the benefit unit. The model can disregard up to $20 "
+        "or all earnings of a blind person only when it knows personal earnings. A single "
+        "adult with $450 weekly income receives $271.60 if all $450 is entered "
+        "as earnings and $257.60 if earnings are omitted."
     )
     reference = (SSA + "DLM6784552.html", SSA + "DLM6784554.html", SCH4_PT3)
     unit = NZD
@@ -214,10 +226,14 @@ class supported_living_payment_blind_other_weekly_income(Variable):
         "Other weekly income from all sources for blind subsidy cap (Sch 4 Pt 3 cl 2)"
     )
     documentation = (
-        "Weekly income from all sources other than the blind subsidy itself, "
-        "used to cap the Schedule 4 Part 3 clauses 2-4 blind subsidy. "
-        "Sentinel -1 sums the beneficiary's net weekly SLP payment plus "
-        "weekly personal earnings. Period-specific."
+        "Replaces the person's entire weekly income before the blind subsidy. "
+        "Include their own SLP share, earnings before tax, investment income, "
+        "Disability Allowance, Accommodation Supplement and other extra help. "
+        "Exclude the partner's income. With $1,300 of annual Disability Allowance, "
+        "$360.72 + $9,000 / 52 + $1,300 / 52 is about $558.80. Using the "
+        "unrounded sum gives $1,200.84 a year in subsidy. At -1 the model adds "
+        "only SLP, earnings, investment income and Accommodation Supplement, "
+        "giving $2,250 in this example."
     )
     reference = SCH4_PT3
     unit = NZD
@@ -646,14 +662,27 @@ class supported_living_payment(Variable):
     label = "Supported Living Payment"
     documentation = (
         "52 times the net weekly Supported Living Payment paid under sections "
-        "34-42 and Schedule 4 Part 3 of the Social Security Act 2018 (effective "
-        "from 1 April 2026 under SL 2026/36). Covers restricted work capacity "
-        "or total blindness (cl 1(a)-(e), 1(g) apportioned 50% to claimant "
-        "under reg 191 and 50% to a linked partner) and caring (cl 1(a)-(e), "
-        "1(h) floor-and-cap carer abatement), the $20/wk restricted / 100% "
-        "totally-blind personal earnings disregard, Income Test 1 vs Income "
-        "Test 2, and clauses 5-6 long-term residential care rules. Earlier "
-        "periods return 0."
+        "34-42 and Schedule 4 Part 3 of the Social Security Act 2018. The "
+        "model takes the grant, residence and medical eligibility as inputs. "
+        "Rates start on 1 April 2026 (SL 2026/36). Earlier, a flagged person "
+        "gets zero unless a payment is supplied. Without a positive payment "
+        "family_scheme_income raises an error. So does taxable_income unless "
+        "the person supplies taxable income directly. "
+        "Income tests count whole dollars after any earnings disregard. "
+        "Regulation 191 splits clause 1(g) equally. In care, clause 5 halves "
+        "the applicable partnered rate and its deduction. Section 442(3)(a) "
+        "prevents sharing these care payments. We read section 38(3) to pay "
+        "the outside partner even without a grant, unless they have their own "
+        "benefit (section 201(2)). Requiring a separate grant would pay them "
+        "nothing. Clause 6 specifies 1(b) or (c) even under 18, where section "
+        "38(3) alone could suggest 1(a). Without a grant we use Income Test 1 "
+        "on the couple's income before disregards. "
+        "For partnered carers MSD's manual adds two income-tested 1(d) "
+        "shares and caps them at 1(h), $360.72 or $392.94. At $848 weekly "
+        "income that pays $275.84. The printed 1(h) Income Test 1 gives $0. "
+        "MSD gives no couple rate for carers and its examples pay the client "
+        "the full amount, allowed by regulation 191(3)(a). Splitting it would "
+        "change whose income it is while preserving the couple's total."
     )
     reference = (SSA + "DLM6783174.html", SCH4_PT3)
     unit = NZD
@@ -787,9 +816,9 @@ class supported_living_payment(Variable):
             self_in_care, full_reduction / divisor, full_reduction
         )
 
-        # Schedule 4 Part 3 clause 1(h) partnered carer abatement: apply Income
-        # Test 2 to two hypothetical cl 1(d) shares, sum them, and cap at the
-        # carer's single/sole-parent rate.
+        # MSD's carer manual sums two Test 2 shares up to the 1(h) rate
+        # ($360.72 or $392.94). At $848 this pays the carer $275.84 under
+        # reg 191(3)(a), whereas the printed 1(h) Test 1 would pay $0.
         with np.errstate(invalid="ignore"):
             standard_net = np.fmax(0.0, gross_weekly - reduction_weekly)
             carer_hypothetical_sum = 2.0 * np.fmax(0.0, partner_both_main_rate - red_2)
@@ -843,8 +872,10 @@ class supported_living_payment_blind_subsidy(Variable):
         "weekly personal earnings, capped so total weekly income from all "
         "sources (including SLP, personal earnings, investment income, and "
         "supplementary assistance) does not exceed the statutory maximum "
-        "($581.89 partnered, $657.21 single from 1 April 2026). Exempt from "
-        "income tax under Income Tax Act 2007 section CW 33(1)(a). Earlier "
+        "($581.89 partnered, $657.21 single from 1 April 2026). The model treats "
+        "this as tax free. Income Tax Act 2007 section CW 33(1)(a) exempts "
+        "monetary benefits except payments of a main benefit. We read Part 3 "
+        "clause 3's 'additional allowance' as outside the main benefit. Earlier "
         "periods return 0."
     )
     reference = SCH4_PT3

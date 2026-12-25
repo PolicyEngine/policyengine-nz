@@ -88,8 +88,8 @@ class winter_energy_payment_receiving_other_qualifying_benefit(Variable):
     label = "Receiving another qualifying benefit for Winter Energy Payment"
     documentation = (
         "Whether the person receives a payable qualifying main benefit not yet "
-        "individually modelled in policyengine-nz (such as Sole Parent Support, "
-        "Supported Living Payment, Youth Payment, Young Parent Payment, or "
+        "individually modelled in policyengine-nz (such as "
+        "Youth Payment, Young Parent Payment, or "
         "Emergency Benefit) under section 71 and section 72(1)."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
@@ -109,7 +109,9 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
         "supported_living_payment > 0 (from 1 April 2026; earlier periods "
         "check the corresponding receiving_* flags), "
         "receiving_veterans_pension, and "
-        "winter_energy_payment_receiving_other_qualifying_benefit."
+        "winter_energy_payment_receiving_other_qualifying_benefit. Before "
+        "1 April 2026, entering any SLP amount sets aside the SLP grant flag "
+        "for everyone in the run. Enter amounts for all recipients or none."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
 

@@ -13,7 +13,7 @@ metadata:
       href: https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2021/16/en/latest/
 eligibility:
   minimum_age_restricted_or_blind:
-    description: Minimum age for Supported Living Payment on ground of restricted work capacity or total blindness (section 34(2)(a)).
+    description: Minimum age for Supported Living Payment on ground of restricted work capacity or total blindness (section 34(c)).
     metadata:
       unit: year
       label: Minimum age (restricted work capacity or total blindness)
@@ -23,7 +23,7 @@ eligibility:
     values:
       2026-04-01: 16
   minimum_age_caring_without_children:
-    description: Minimum age for Supported Living Payment on ground of caring for another person when single without dependent children (section 40(1)(c)(i)).
+    description: Minimum age for Supported Living Payment on ground of caring for another person without dependent children (section 40(1)(c)(i)).
     metadata:
       unit: year
       label: Minimum age (caring, without dependent children)
@@ -149,7 +149,7 @@ earned_income_disregard_maximum:
   values:
     2026-04-01: 20
 residential_care_halving_divisor:
-  description: Divisor applied to gross weekly rate and income test reduction when a partnered beneficiary's partner is in long-term residential care (Schedule 4 Part 3 clause 5).
+  description: Divisor applied to the printed weekly rate and income test reduction when the partnered beneficiary is in long-term residential care (Schedule 4 Part 3 clause 5).
   metadata:
     unit: /1
     label: Residential care halving divisor

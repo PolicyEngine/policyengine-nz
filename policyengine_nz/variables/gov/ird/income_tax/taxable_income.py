@@ -67,8 +67,8 @@ def benefit_recipients(person, period):
     A person counts when receiving_nz_super, receiving_jobseeker_support,
     receiving_sole_parent_support, or receiving_supported_living_payment marks
     them as a recipient. The function reads only the flags, so none of the
-    benefit formulas run. Those formulas raise for periods before their rates
-    start (1 April 2022 for NZS/Jobseeker/SPS; 1 April 2026 for SLP).
+    benefit formulas run. NZ Super, Jobseeker and Sole Parent raise
+    before 1 April 2022. SLP returns zero before 1 April 2026 unless supplied.
     """
     return (
         np.asarray(entity_values(person, "receiving_nz_super", period), dtype=bool)
@@ -151,17 +151,16 @@ class taxable_income(Variable):
         "Net income from the modelled sources, floored at zero (sections BC 4 "
         "and BC 5). The sources are employment, self-employment and "
         "investment income, NZ Superannuation (section CF 1(1)(e)), and "
-        "Jobseeker Support (section CF 1(1)(c)) together with "
-        "jobseeker_support_tax, the income tax that the model assumes MSD "
-        "pays on it, which section 351(b)(iv) of the Social Security Act 2018 "
-        "makes the person's income. The model offsets a loss "
+        "Jobseeker Support, Sole Parent Support and Supported Living Payment "
+        "(section CF 1(1)(c)), including jobseeker_support_tax, "
+        "sole_parent_support_tax and supported_living_payment_tax paid by MSD "
+        "(Social Security Act 2018 section 351(b)(iv)). The model offsets a loss "
         "in one modelled source against the others, and assumes no other "
         "income, no further deductions and no available tax losses. The "
-        "benefit rates start on 1 April 2022, and for a period that starts "
-        "earlier taxable income leaves out both benefits. It raises an error, "
-        "for every person in the calculation, when receiving_nz_super or "
-        "receiving_jobseeker_support marks anyone as a recipient, and leaves "
-        "out an amount of either benefit given without one of those flags."
+        "model excludes benefits before 1 April 2022 and raises for flagged "
+        "recipients. From then until 1 April 2026 each flagged Supported "
+        "Living Payment recipient needs a positive entered payment. An entered "
+        "taxable income bypasses these checks for that person."
     )
     reference = (
         ACT + "DLM1512339.html",

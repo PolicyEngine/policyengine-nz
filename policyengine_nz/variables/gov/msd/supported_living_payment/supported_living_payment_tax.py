@@ -6,7 +6,6 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
     grossed_up_tax,
 )
-
 from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
     _apply_partial_slp_override,
 )
@@ -41,8 +40,9 @@ class supported_living_payment_tax(Variable):
         "2018 (assessable income under section 351(b)(iv)). Approximates "
         "periodic PAYE withholding by inverting the annual personal income "
         "tax schedule on supported_living_payment alone, following "
-        "jobseeker_support_tax. Rates start on 1 April 2026; earlier periods "
-        "return 0."
+        "jobseeker_support_tax. From 1 April 2022 the model grosses up entered "
+        "payments even before SLP rates start on 1 April 2026. An entered "
+        "tax amount, including zero, overrides only that person's tax."
     )
     reference = (
         SSA + "DLM6783836.html",
