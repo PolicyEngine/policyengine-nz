@@ -174,11 +174,10 @@ def _credit_families(person, year):
 
 def _check_ages(person, year, needed, credit_couple):
     """Raise when a missing age would remove NZ Super or a family's credits."""
-    children = person.has_role(BenefitUnit.CHILD), person.has_role(Family.CHILD)
+    child = person.has_role(BenefitUnit.CHILD)
     age_matters = (
         entity_values(person, "receiving_nz_super", year)
-        | person.benefit_unit.any(children[0], role=BenefitUnit.CHILD)
-        | person.family.any(children[1], role=Family.CHILD)
+        | person.benefit_unit.any(child, role=BenefitUnit.CHILD)
         | credit_couple
     )
     if np.any(needed & (entity_values(person, "age", year) == 0) & age_matters):

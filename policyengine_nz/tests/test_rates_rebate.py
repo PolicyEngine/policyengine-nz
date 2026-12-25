@@ -344,8 +344,9 @@ def test_rates_rebate_income_branch_and_partner_links():
         [514.0, 514.0], abs=0.01
     )
 
-    # 3. Being 66 gives no card, partner with only one has_partner=True combines income, linked partner in
-    #    separate household is excluded without raising, and partnered 17yo is excluded.
+    # 3. Being 66 gives no card, partner with only one has_partner=True combines
+    #    income, linked partner in separate household is excluded without raising,
+    #    and partnered 17yo is excluded.
     sim_links = _sim(
         {
             "people": {
@@ -677,7 +678,11 @@ def test_missing_ages_of_the_year_before_raise():
         }
     )
     del couple["families"]
-    for situation in (_sole_parent(age=40), {"people": {"p": pensioner}}, couple):
+    # Here the parent would count as a child too, and nobody as a caregiver.
+    parent = _sole_parent(age=40)
+    del parent["families"]
+    people = {"people": {"p": pensioner}}
+    for situation in (_sole_parent(age=40), parent, people, couple):
         with pytest.raises(ValueError, match="enter age for 2026") as error:
             _rebates(situation)
         assert INCOME in str(error.value)
@@ -755,7 +760,8 @@ def test_whole_cents():
     )
     # 65,840.05 x 2/3 = 43,893.3667, less 43,200.
     large = _claimant(66_000.05, **{INCOME: 378_810})
-    assert _rebates({"people": {"w": wages, "l": large}}) == _approx(674, 693.3667)
+    rebates = _rebates({"people": {"w": wages, "l": large}})
+    assert rebates == pytest.approx([674, 693.3667], abs=0.0005)
 
 
 def test_two_owners_who_are_not_a_couple_need_the_total():
