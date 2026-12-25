@@ -234,3 +234,22 @@ def test_income_tax_leaves_the_payment_out():
     assert paid(with_leave, without_leave, variable="income_tax") == cents(
         [3_913.00, 3_913.00]
     )
+
+
+def test_a_lower_limit_leaves_the_weeks_before_july():
+    # A reform to 10 weeks: all 10 come before July, at $788.66.
+    system = NewZealandTaxBenefitSystem()
+    rates = system.parameters.gov.ird.paid_parental_leave.rates
+    rates.entitlement_weeks.update(start="2026-07-01", value=10)
+    simulation = Simulation(
+        tax_benefit_system=system,
+        situation={"people": {"p0": person(ordinary=1_000, before_july=13)}},
+    )
+    assert simulation.calculate(AMOUNT, 2027)[0] == cents(7_886.60)
+
+
+def test_an_entered_rate_needs_no_pay_for_the_weeks_from_1_july():
+    # The first person has no weeks before July, so needs no pay figure, also
+    # when somebody else has such weeks: 26 x 700, and 13 x 500 + 13 x 700.
+    people = person(rate=700), person(ordinary=500, rate=700, before_july=13)
+    assert paid(*people) == cents([18_200.00, 15_600.00])
