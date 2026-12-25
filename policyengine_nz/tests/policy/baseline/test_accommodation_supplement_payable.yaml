@@ -631,6 +631,31 @@
     accommodation_supplement_weekly_base_rate: [673.846923, 372.55, 673.846923, 372.55, 821.726923, 821.726923, 372.55]
     accommodation_supplement: [1196, 0, 1196, 0, 3484, 0, 0]
 
+# Issue case 16. Clause 6A treats the community spouse as single for clause 6B.
+- name: A partner in care on NZ Super does not lower the homeowner threshold
+  period: 2028
+  input:
+    people:
+      applicant:
+        age: 60
+        has_partner: true
+        accommodation_supplement_is_community_spouse: true
+        accommodation_supplement_is_homeowner: true
+        accommodation_supplement_area: 1
+        accommodation_supplement_weekly_costs: 300
+        accommodation_supplement_cash_assets: 2000
+        accommodation_supplement_assessed_weekly_base_rate: 400
+      partner_in_care:
+        age: 80
+        receiving_nz_super: true
+        nz_super_in_long_term_residential_care: true
+    benefit_units:
+      couple:
+        adults: [applicant, partner_in_care]
+  output:
+    accommodation_supplement_is_specified_person: [false, true]
+    accommodation_supplement: [5096, 0]
+
 # Work and Income, 1 April 2026. Each pair is $1 below and at the cut-out.
 # Single, couples with 0 and 1 child, sole parents with 1 and 2 children.
 # https://map.workandincome.govt.nz/map/deskfile/extra-help-information/accommodation-supplement-tables/income-cut-out-points-for-non-beneficiaries-curren.html
