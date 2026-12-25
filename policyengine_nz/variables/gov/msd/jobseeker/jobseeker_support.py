@@ -11,9 +11,8 @@ from policyengine_nz.working_for_families import (
     orphans_or_unsupported_child_paid,
 )
 
-# The youngest age in section 25(4). No formula tests entitlement, but a grant to
-# a person below this age, such as one whose age is unset and reads as 0, pays
-# nothing.
+# The youngest age in section 25(4). A grant to a person below this age, such as
+# one whose age is unset and reads as 0, pays nothing.
 MINIMUM_AGE = 16
 
 
@@ -35,8 +34,9 @@ class receiving_jobseeker_support(Variable):
     label = "Receiving Jobseeker Support"
     documentation = (
         "Whether MSD granted the person Jobseeker Support in their own right, under "
-        "section 20 or on the ground of hardship under section 25. The model does "
-        "not test entitlement, but pays nothing on a grant to a person aged under "
+        "section 20 or on the ground of hardship under section 25. Full-time work can "
+        "end payment even with a grant. The model tests no other entitlement "
+        "conditions and pays nothing on a grant to a person aged under "
         "16 (the youngest age in section 25(4)). An unset age reads as 0. The "
         "partner's share of a clause 1(j) couple rate does not depend on the "
         "partner's age."
@@ -176,7 +176,11 @@ class jobseeker_partner_has_main_benefit(Variable):
         "whatever this input says, since section 18 bars both in their own right. "
         "A linked partner set to receive both counts under clause 1(g). "
         "Where no linked partner's award decides, this input takes precedence over "
-        "jobseeker_partner_has_super_or_veterans_pension."
+        "jobseeker_partner_has_super_or_veterans_pension. When full-time work ends "
+        "this person's grant, this input keeps the In-Work Tax Credit and the "
+        "Minimum Family Tax Credit blocked (Income Tax Act 2007 sections MD 8(a) "
+        "and MC 6(b)). Leave it unset for a linked partner whose benefit is "
+        "Jobseeker Support, because full-time work can end that grant too."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 
@@ -329,6 +333,61 @@ class jobseeker_weekly_housekeeper_increase(Variable):
         return where(receiving, capped, 0.0)
 
 
+class jobseeker_weekly_work_hours(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1
+    label = "Average weekly hours in the longest job or business"
+    documentation = (
+        "Negative values use work_hours_per_week (default 0). We read Schedule 2 "
+        "as testing one contract at a time, so enter the longest job rather than "
+        "adding two jobs under 30 hours. Enter 30 if an agreement calls the work "
+        "full-time. Enter 0 for earnings lost through illness or injury, or for "
+        "temporary full-time work that section 21(3) allowed. Until 30 June 2025 it "
+        "covered grants at the clause 1(c), (e) or (f) rate, and since then it "
+        "covers only some grants that began before 1 July 2025 (Schedule 1 clause "
+        "102(3)). The hours count for every week of the year, so the model can't end "
+        "a grant partway through a year. Give the hours for each year: they do not "
+        "carry over to later years, although the grant does."
+    )
+    reference = [
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784375/",
+        "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6783146/",
+    ]
+
+
+def _full_time(person, period, msd):
+    # Core otherwise carries an earlier year's hours forward.
+    def current_hours(name, default):
+        if has_explicit_input(person, name, period):
+            return entity_values(person, name, period)
+        return np.full(person.count, default)
+
+    hours = current_hours("jobseeker_weekly_work_hours", -1)
+    fallback = current_hours("work_hours_per_week", 0)
+    return np.where(hours < 0, fallback, hours) >= msd.jobseeker.full_time_hours
+
+
+class jobseeker_support_ended_by_full_time_work(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Full-time work ends Jobseeker Support for the whole year"
+    documentation = (
+        "Whether hours rule out every week of a grant, regardless of income. It "
+        "reads the grant and the hours, not an amount supplied for "
+        "jobseeker_support."
+    )
+    reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6783146/"
+
+    def formula_2022_04_01(person, period, parameters):
+        return jobseeker_support.formula_2022_04_01(
+            person, period, parameters, hours_only=True
+        )
+
+
 class jobseeker_support(Variable):
     value_type = float
     entity = Person
@@ -349,8 +408,14 @@ class jobseeker_support(Variable):
         "beneficiary whose partner is not linked gets half. Each share counts as "
         "that person's income (regulation 191(4)). The model pays a clause 1(g) "
         "or 1(h) rate wholly to its recipient, so a partner on NZ Superannuation "
-        "gets no Jobseeker Support. Not modelled: entitlement, "
-        "the clause 2 housekeeper amount, the clause 3 special rate, the half rates "
+        "gets no Jobseeker Support. From April 2022, full-time work by the "
+        "grantee stops payment for a single person (including clause 6) and "
+        "during clause 3 weeks. Otherwise the couple keeps both shares if the "
+        "partner can take over, including when both have grants. A partner in "
+        "full-time work or on a different main benefit or pension cannot take "
+        "over. An unlinked partner's hours are unknown, so payment continues "
+        "unless another benefit or pension is specified. The model omits other "
+        "entitlement tests, the half rates "
         "under sections 183C and 23C, apportionment that MSD determines under "
         "regulation 191(3), and instalment rounding."
     )
@@ -398,11 +463,12 @@ class jobseeker_support(Variable):
 
         return where(receiving_jobseeker, annual_amount, 0)
 
-    def formula_2022_04_01(person, period, parameters):
+    def formula_2022_04_01(person, period, parameters, *, hours_only=False):
         age = entity_values(person, "age", period)
-        receiving = np.asarray(
+        has_grant = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
-        ) & (age >= MINIMUM_AGE)
+        )
+        receiving = has_grant & (age >= MINIMUM_AGE)
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
@@ -473,9 +539,8 @@ class jobseeker_support(Variable):
         )
 
         # A partner's own grant is a fact about the award, whatever the amount.
-        linked_benefit = (
-            with_partner & (partner_sum(receiving) > 0)
-        ) | with_sps_partner
+        partner_jobseeker = with_partner & (partner_sum(receiving) > 0)
+        linked_benefit = partner_jobseeker | with_sps_partner
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a
         # main benefit together with NZ Superannuation or a veteran's pension.
@@ -493,6 +558,33 @@ class jobseeker_support(Variable):
             dtype=bool,
         )
         own_benefit_couple = partnered & (partner_on_benefit | partner_on_super)
+
+        # With two grants, one remaining grant pays the same two halves.
+        # Keep the existing split without moving a grant between partners.
+        full_time = _full_time(person, period, msd)
+        other_benefit = own_benefit_couple & ~partner_jobseeker
+        partner_full_time = with_partner & (partner_sum(full_time) > 0)
+        ineligible = np.asarray(
+            entity_values(person, "jobseeker_partner_ineligible", period), dtype=bool
+        )
+        cl3_active = partnered & ineligible & ~own_benefit_couple
+        raw_cl3_weeks = np.asarray(
+            entity_values(person, "jobseeker_partner_ineligible_weeks", period),
+            dtype=np.float64,
+        )
+        ended = (
+            has_grant
+            & full_time
+            & (
+                ~partnered
+                | other_benefit
+                | partner_full_time
+                | (cl3_active & (raw_cl3_weeks == WEEKS_IN_YEAR))
+            )
+        )
+        if hours_only:
+            return ended
+        receiving &= ~ended
 
         # Each condition below applies where none above it does. Clause 1(e)
         # covers any single beneficiary whose youngest dependent child is at
@@ -521,14 +613,6 @@ class jobseeker_support(Variable):
         # before clause 1(j) only when the partner has no own benefit/super,
         # chooses cl 3(ii) on the claimant's own dependent children, applies
         # Income Test 4, and pays wholly to the beneficiary for those weeks.
-        partner_ineligible = np.asarray(
-            entity_values(person, "jobseeker_partner_ineligible", period), dtype=bool
-        )
-        cl3_active = partnered & partner_ineligible & ~own_benefit_couple
-        raw_cl3_weeks = np.asarray(
-            entity_values(person, "jobseeker_partner_ineligible_weeks", period),
-            dtype=np.float64,
-        )
         with np.errstate(invalid="ignore"):
             invalid_weeks = cl3_active & (
                 ~np.isfinite(raw_cl3_weeks)
@@ -548,7 +632,7 @@ class jobseeker_support(Variable):
             rates.partner_ineligible,
         )
         cl3_weekly_grant = where(
-            receiving & cl3_active,
+            receiving & cl3_active & ~full_time,
             np.fmax(0, cl3_rate + housekeeper - test_4),
             0,
         )
