@@ -802,6 +802,27 @@ def test_caregiver_limit(case, limit, payment):
     assert sim.calculate("disability_allowance", 2027)[0] == pytest.approx(payment)
 
 
+@pytest.mark.parametrize("count,flag", [(2, True), (1, False)])
+def test_net_child_count(count, flag):
+    sim = _sim(
+        {
+            "people": {
+                "adult": {
+                    "child_disability_allowance_qualifying_children": {"2027": count},
+                    "child_disability_allowance_excluded_s83": {"2027": flag},
+                }
+            }
+        }
+    )
+    if flag:
+        with pytest.raises(ValueError, match="excluded_s83"):
+            sim.calculate("child_disability_allowance", 2027)
+    else:
+        assert sim.calculate("child_disability_allowance", 2027)[0] == pytest.approx(
+            3246.36
+        )
+
+
 def test_insurance_and_total_income():
     sim = _sim(
         {

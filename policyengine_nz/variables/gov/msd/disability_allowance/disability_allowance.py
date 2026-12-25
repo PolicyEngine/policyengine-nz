@@ -746,6 +746,11 @@ class child_disability_allowance(Variable):
             ),
             dtype=bool,
         )
+        if np.any((raw_count > 0) & excluded):
+            raise ValueError(
+                "child_disability_allowance_qualifying_children already excludes "
+                "ineligible children. Omit child_disability_allowance_excluded_s83."
+            )
         n_qualifying = np.where(
             excluded, 0, np.where(raw_count > 0, raw_count, flag.astype(np.int64))
         )
