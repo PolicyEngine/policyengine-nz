@@ -394,7 +394,7 @@ def test_per_person_overrides_preserve_calculated_values_for_others(system):
     ).tolist() == [False, True]
     assert income_sim.calculate(
         "accommodation_supplement", "2027"
-    ).tolist() == pytest.approx([1872.0, 0.0])
+    ).tolist() == pytest.approx([2652.0, 0.0])
 
 
 def test_non_beneficiary_override_clears_paid_benefit_bases_while_keeping_assessed(
@@ -437,9 +437,9 @@ def test_non_beneficiary_override_clears_paid_benefit_bases_while_keeping_assess
     ).tolist() == [False, False, False, True, True]
     assert sim.calculate(
         "accommodation_supplement_weekly_base_rate", "2027"
-    ).tolist() == pytest.approx([372.55, 372.55, 410.0, 384.52, 595.57], abs=0.01)
+    ).tolist() == pytest.approx([372.55, 372.55, 410.0, 384.52, 512.45], abs=0.01)
     assert sim.calculate("accommodation_supplement", "2027").tolist() == pytest.approx(
-        [3900.0, 3900.0, 3588.0, 3796.0, 1872.0]
+        [3900.0, 3900.0, 3588.0, 3796.0, 2652.0]
     )
 
 

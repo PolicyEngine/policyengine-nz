@@ -162,10 +162,10 @@
     age: [65, 65, 65]
     employment_income: [38522.12, 38522.64, 38522.172]
   output:
-    accommodation_supplement_weekly_base_rate: [595.57, 595.57, 595.57]
+    accommodation_supplement_weekly_base_rate: [512.45, 512.45, 512.45]
     accommodation_supplement_is_excluded_by_pension_income: [false, true, true]
     accommodation_supplement_weekly_income_reduction: [0, 0, 0]
-    accommodation_supplement: [1872, 0, 0]
+    accommodation_supplement: [2652, 0, 0]
 
 # Issue case 11. Clause 6 and SL 2026/36 clause 7 and Schedule 2 Part 1.
 - name: Payable Accommodation Supplement below the April 2026 NZ Super income limit
@@ -175,7 +175,7 @@
       {age: 65, receiving_nz_super: true, investment_income: 37960}]
   output:
     accommodation_supplement_is_excluded_by_pension_income: false
-    accommodation_supplement: 1872
+    accommodation_supplement: 2652
 
 - name: Payable Accommodation Supplement above the March 2026 NZ Super income limit
   period: 2026
@@ -208,9 +208,9 @@
         adults: [applicant_above_limit, partner_above_limit]
   output:
     accommodation_supplement_relevant_weekly_income: [1076.04, 576.04, 1076.05, 576.05]
-    accommodation_supplement_weekly_base_rate: [492.14, 372.55, 492.14, 372.55]
+    accommodation_supplement_weekly_base_rate: [427.04, 372.55, 427.04, 372.55]
     accommodation_supplement_is_excluded_by_pension_income: [false, false, true, false]
-    accommodation_supplement: [2808, 0, 0, 0]
+    accommodation_supplement: [3432, 0, 0, 0]
 
 # Issue case 13. Section 67(e)(ii), Schedule 5 Part 2 clause 9A and regulation
 # 17(2)(ea) use single circumstances for the community spouse.
@@ -229,10 +229,10 @@
       couple:
         adults: [applicant, partner_in_care]
   output:
-    accommodation_supplement_weekly_base_rate: [595.57, 372.55]
+    accommodation_supplement_weekly_base_rate: [512.45, 372.55]
     accommodation_supplement_relevant_weekly_income: [740.81, 500]
     accommodation_supplement_is_excluded_by_pension_income: [false, false]
-    accommodation_supplement: [1872, 0]
+    accommodation_supplement: [2652, 0]
 
 # Issue case 14. Section 67(e) applies to the pension recipient personally.
 # Regulations 17(2)(h) and 18(3)(c) still apply to the non-beneficiary.
@@ -253,7 +253,7 @@
         adults: [applicant, partner]
   output:
     accommodation_supplement_is_excluded_by_pension_income: [false, true]
-    accommodation_supplement_weekly_base_rate: [633.94, 492.14]
+    accommodation_supplement_weekly_base_rate: [633.94, 427.04]
     accommodation_supplement_weekly_income_level: [1066, 1066]
     accommodation_supplement_weekly_income_reduction: [233.5, 0]
     accommodation_supplement: [0, 0]
@@ -339,8 +339,8 @@
       home:
         members: [applicant, partner, child]
   output:
-    accommodation_supplement_weekly_base_rate: [826.84, 826.84, 372.55]
-    accommodation_supplement: [3432, 0, 0]
+    accommodation_supplement_weekly_base_rate: [761.74, 761.74, 372.55]
+    accommodation_supplement: [4004, 0, 0]
 
 # Regulation 18(2A) counts only the community spouse's income. The partnered
 # 18(3)(c) cut-out uses clause 1(j)(i), while regulation 17(2)(i) uses (g).
@@ -416,7 +416,7 @@
       couple:
         adults: [applicant, partner_in_care]
   output:
-    accommodation_supplement_weekly_base_rate: [595.57, 372.55]
+    accommodation_supplement_weekly_base_rate: [512.45, 372.55]
     accommodation_supplement_relevant_weekly_income: [740.81, 500]
     accommodation_supplement_is_excluded_by_pension_income: [true, false]
     accommodation_supplement: [0, 0]
@@ -448,10 +448,10 @@
     benefit_units: {}
   output:
     accommodation_supplement_is_beneficiary: [true, true, true, true]
-    accommodation_supplement_weekly_base_rate: [400, 372.55, 595.57, 595.57]
+    accommodation_supplement_weekly_base_rate: [400, 372.55, 512.45, 512.45]
     accommodation_supplement_weekly_assessable_income: [800, 0, 0, 800]
     accommodation_supplement_is_excluded_by_pension_income: [false, false, false, true]
-    accommodation_supplement: [3640, 3900, 1872, 0]
+    accommodation_supplement: [3640, 3900, 2652, 0]
 
 # Pre-2022 assessed inputs keep their overrides before April 2022.
 - name: Payable Accommodation Supplement uses pre-2022 beneficiary and base overrides

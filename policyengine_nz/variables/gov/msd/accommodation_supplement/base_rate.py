@@ -20,6 +20,10 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     regulation_community_spouse,
     schedule_4_child_counts,
 )
+from policyengine_nz.variables.gov.msd.superannuation.nz_superannuation import (
+    _hospital_reduced_mask,
+    saved_couple_status,
+)
 from policyengine_nz.working_for_families import entity_values
 
 
@@ -118,7 +122,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
     label = "Applicant's assessed weekly base rate under regulation 17"
     documentation = (
         "Uses accommodation_supplement_assessed_weekly_base_rate when at least "
-        "0, and otherwise uses the maximum Jobseeker Support or gross NZ Super "
+        "0, and otherwise uses the maximum Jobseeker Support or net NZ Super "
         "rates from April 2022 plus the maximum annual eldest-child Family Tax "
         "Credit divided by 52 where applicable. A single Jobseeker beneficiary "
         "under 25 uses the rate at age 25, while a single non-beneficiary uses "
@@ -136,7 +140,19 @@ class accommodation_supplement_weekly_base_rate(Variable):
         "assessed under regulation 17(2)(e), or circumstances the model "
         "cannot infer. An unassessed (-1) amount gives a supplement of zero, as "
         "does a NaN amount, which only a calculation can supply since Core "
-        "refuses NaN in a numeric input."
+        "refuses NaN in a numeric input. "
+        "Regulation 17 says before any abatement or deduction. Counting tax "
+        "as a deduction implies the gross Schedule 1 rate. We read deduction "
+        "as other deductions and use code M after tax, like the net main "
+        "benefits under section 350. Only this matches Work and Income's "
+        "rent thresholds, including $139 for someone living alone with wages. "
+        "From 1 April 2026 through 31 March 2027, maximum weekly increases "
+        "before rounding (rent, homeowner) are $16.14 and $19.37 living "
+        "alone, $14.55 and $17.46 sharing, $22.79 and $27.34 for two "
+        "recipients, and $30.14 and $36.17 for a saved couple since October "
+        "1991. With no linked partner, counting the full saved award instead "
+        "of one gross share can reduce rent support by $55.99 or $63.34 "
+        "for the pre-1991 alternative."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/"
 
@@ -148,7 +164,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
     def formula_2022_04_01(person, period, parameters):
         p = parameters(period).gov
         jobseeker = p.msd.jobseeker.payment_rates.rates
-        super_rates = p.msd.superannuation.payment_rates.rates
+        super_rates = p.msd.superannuation.after_tax_rates
         status = entity_values(
             person, "accommodation_supplement_beneficiary_status", period
         )
@@ -275,8 +291,25 @@ class accommodation_supplement_weekly_base_rate(Variable):
             + partner_jobseeker_paid_rate
             + super_rates.couple_each * partner_super_paid
         )
+        # Regulation 191 splits one saved award between the adults. Count
+        # its full maximum once, including when only the grantee is modelled.
+        _, saved_active = saved_couple_status(
+            person, period, _hospital_reduced_mask(person, period, parameters)
+        )
+        pre_1991 = entity_values(person, "nz_super_saved_couple_pre_1991", period)
+        saved_total = where(
+            saved_active & pre_1991,
+            max(super_rates.saved_couple_pre_1991, super_rates.saved_couple),
+            super_rates.saved_couple,
+        )
+        saved_total = where(saved_active, saved_total, 0.0)
+        saved_total = saved_total + partner_value(person, saved_total)
         partnered_super = (
-            super_rates.couple_each * (1 + partner_super_paid)
+            where(
+                saved_total > 0,
+                saved_total,
+                super_rates.couple_each * (1 + partner_super_paid),
+            )
             + partner_jobseeker_paid_rate
             + sps_weekly * partner_sps_paid
         )

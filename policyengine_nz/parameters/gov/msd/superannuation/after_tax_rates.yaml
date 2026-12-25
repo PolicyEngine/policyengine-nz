@@ -1,0 +1,82 @@
+description: Weekly NZ Super rates after tax at code M for Accommodation Supplement. Reforms changing gross payment rates must also update these published rates.
+metadata:
+  label: NZ Super after tax at code M
+  reference:
+    - &m_2022_04_01
+      title: Work and Income, NZ Superannuation and Veteran's Pension rates, M tax code, 1 April 2022
+      href: https://map.workandincome.govt.nz/map/deskfile/nz-superannuation-and-veterans-pension-tables/at-1-april-2022.html
+    - &m_2023_04_01
+      title: Work and Income, NZ Superannuation and Veteran's Pension rates, M tax code, 1 April 2023
+      href: https://map.workandincome.govt.nz/map/deskfile/nz-superannuation-and-veterans-pension-tables/at-1-april-2023.html
+    - &m_2024_04_01
+      title: Work and Income, NZ Superannuation and Veteran's Pension rates, M tax code, 1 April 2024
+      href: https://map.workandincome.govt.nz/map/deskfile/nz-superannuation-and-veterans-pension-tables/at-1-april-2024.html
+    - &m_2024_07_31
+      title: Work and Income, NZ Superannuation and Veteran's Pension rates, M tax code, 31 July 2024
+      href: https://map.workandincome.govt.nz/map/deskfile/nz-superannuation-and-veterans-pension-tables/at-31-july-2024.html
+    - &m_2025_04_01
+      title: Work and Income, NZ Superannuation and Veteran's Pension rates, M tax code, 1 April 2025
+      href: https://map.workandincome.govt.nz/map/deskfile/nz-superannuation-and-veterans-pension-tables/at-1-april-2025.html
+    - &m_2026_04_01
+      title: Work and Income, NZ Superannuation and Veteran's Pension rates, M tax code, 1 April 2026
+      href: https://map.workandincome.govt.nz/map/deskfile/nz-superannuation-and-veterans-pension-tables/new-zealand-superannuation-and-veterans-pension-ra.html
+single_living_alone:
+  description: Single person living alone, weekly NZ Super after tax at code M
+  metadata:
+    unit: currency-NZD
+    label: Single person living alone
+  values:
+    2022-04-01: {value: 462.94, metadata: {reference: [*m_2022_04_01]}}
+    2023-04-01: {value: 496.37, metadata: {reference: [*m_2023_04_01]}}
+    2024-04-01: {value: 519.47, metadata: {reference: [*m_2024_04_01]}}
+    2024-07-31: {value: 521.62, metadata: {reference: [*m_2024_07_31]}}
+    2025-04-01: {value: 538.42, metadata: {reference: [*m_2025_04_01]}}
+    2026-04-01: {value: 555.15, metadata: {reference: [*m_2026_04_01]}}
+single_sharing:
+  description: Single person sharing accommodation, weekly NZ Super after tax at code M
+  metadata:
+    unit: currency-NZD
+    label: Single person sharing accommodation
+  values:
+    2022-04-01: {value: 427.33, metadata: {reference: [*m_2022_04_01]}}
+    2023-04-01: {value: 458.18, metadata: {reference: [*m_2023_04_01]}}
+    2024-04-01: {value: 479.51, metadata: {reference: [*m_2024_04_01]}}
+    2024-07-31: {value: 481.66, metadata: {reference: [*m_2024_07_31]}}
+    2025-04-01: {value: 497.00, metadata: {reference: [*m_2025_04_01]}}
+    2026-04-01: {value: 512.45, metadata: {reference: [*m_2026_04_01]}}
+couple_each:
+  description: Each member of a couple, weekly NZ Super after tax at code M
+  metadata:
+    unit: currency-NZD
+    label: Each member of a couple
+  values:
+    2022-04-01: {value: 356.11, metadata: {reference: [*m_2022_04_01]}}
+    2023-04-01: {value: 381.82, metadata: {reference: [*m_2023_04_01]}}
+    2024-04-01: {value: 399.59, metadata: {reference: [*m_2024_04_01]}}
+    2024-07-31: {value: 401.74, metadata: {reference: [*m_2024_07_31]}}
+    2025-04-01: {value: 414.17, metadata: {reference: [*m_2025_04_01]}}
+    2026-04-01: {value: 427.04, metadata: {reference: [*m_2026_04_01]}}
+saved_couple:
+  description: Saved couple total for a partner included since 1 October 1991, weekly NZ Super after tax at code M
+  metadata:
+    unit: currency-NZD
+    label: Saved couple total for a partner included since 1 October 1991
+  values:
+    2022-04-01: {value: 676.96, metadata: {reference: [*m_2022_04_01]}}
+    2023-04-01: {value: 725.84, metadata: {reference: [*m_2023_04_01]}}
+    2024-04-01: {value: 759.64, metadata: {reference: [*m_2024_04_01]}}
+    2024-07-31: {value: 763.94, metadata: {reference: [*m_2024_07_31]}}
+    2025-04-01: {value: 787.58, metadata: {reference: [*m_2025_04_01]}}
+    2026-04-01: {value: 812.06, metadata: {reference: [*m_2026_04_01]}}
+saved_couple_pre_1991:
+  description: Alternative saved couple total for a partner included before 1 October 1991, weekly NZ Super after tax at code M
+  metadata:
+    unit: currency-NZD
+    label: Alternative saved couple total for a partner included before 1 October 1991
+  values:
+    2022-04-01: {value: 712.22, metadata: {reference: [*m_2022_04_01]}}
+    2023-04-01: {value: 763.64, metadata: {reference: [*m_2023_04_01]}}
+    2024-04-01: {value: 799.18, metadata: {reference: [*m_2024_04_01]}}
+    2024-07-31: {value: 803.48, metadata: {reference: [*m_2024_07_31]}}
+    2025-04-01: {value: 828.34, metadata: {reference: [*m_2025_04_01]}}
+    2026-04-01: {value: 854.08, metadata: {reference: [*m_2026_04_01]}}
