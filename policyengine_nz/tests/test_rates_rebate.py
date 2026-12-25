@@ -651,6 +651,17 @@ def test_nz_super_of_the_year_before_counts_before_tax():
     assert _rebates({"people": {"p": person}}) == _approx(649)
 
 
+def test_a_benefit_counts_with_the_tax_paid_on_it():
+    # 15,000 + 20,000 + 2,500 = 37,500: a cut of 536.
+    person = _claimant(
+        1_360,
+        employment_income={"2026": 15_000},
+        jobseeker_support={"2026": 20_000},
+        jobseeker_support_tax={"2026": 2_500},
+    )
+    assert _rebates({"people": {"p": person}}) == _approx(264)
+
+
 def test_missing_ages_of_the_year_before_raise():
     pensioner = _claimant(
         1_360,
