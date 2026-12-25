@@ -1,4 +1,4 @@
-"""Tests for Orphan's Benefit and Unsupported Child's Benefit (SSA 2018 ss 43-46)."""
+"""Tests for Orphan's Benefit and Unsupported Child's Benefit (SSA 2018 ss 43-48)."""
 
 import numpy as np
 import pytest
@@ -49,7 +49,7 @@ def test_ocb_all_four_age_bands_and_mutual_exclusivity():
     ob = sim.calculate("orphans_benefit", 2027)
     ucb = sim.calculate("unsupported_childs_benefit", 2027)
     assert list(ob) == pytest.approx(
-        [301.53 * 52.0, 303.62 * 52.0, 0.0, 350.58 * 52.0, 0.0, 0.0], abs=0.02
+        [301.53 * 52.0, 303.62 * 52.0, 0.0, 350.58 * 52.0, 9_115.08, 0.0], abs=0.02
     )
     # c14 has both flags set -> Orphan's Benefit takes priority, UCB is $0.
     assert list(ucb) == pytest.approx(
@@ -168,7 +168,7 @@ def test_ocb_child_income_diminution_exact_dollars_earnings_exemption_and_caregi
     assert list(sim_inf.calculate("orphans_benefit", 2027)) == [0.0, 0.0]
 
 
-def test_ocb_caregiver_required_in_explicit_units_and_carryover_precedence():
+def test_ocb_caregiver_required_in_explicit_units_and_annual_grants():
     # Explicit benefit units without an 18+ adult fail s 44(a)/s 47(a) whether
     # the minor is listed under children or adults.
     sim_no_adult = _sim(
@@ -199,7 +199,7 @@ def test_ocb_caregiver_required_in_explicit_units_and_carryover_precedence():
         0.0,
     ]
 
-    # Explicit 2028 UCB grant takes precedence over a carried-over 2027 OB flag,
+    # Only the 2028 UCB grant applies in 2028,
     # and an unflagged adult's negative non-earned income override does not fail.
     sim_switch = _sim(
         {
@@ -231,9 +231,8 @@ def test_ocb_caregiver_required_in_explicit_units_and_carryover_precedence():
     )
 
 
-def test_ocb_per_child_carryover_ftc_jobseeker_exclusions_and_approved_18():
-    # 1. Child A's carried-over 2027 UCB grant must survive when Child B alone
-    #    supplies a 2028 UCB grant.
+def test_ocb_per_child_grants_ftc_jobseeker_exclusions_and_approved_18():
+    # 1. Only Child B has a grant in 2028.
     sim_carry = _sim(
         {
             "people": {
@@ -250,7 +249,7 @@ def test_ocb_per_child_carryover_ftc_jobseeker_exclusions_and_approved_18():
     )
     assert list(
         sim_carry.calculate("unsupported_childs_benefit", 2028)
-    ) == pytest.approx([327.16 * 52.0, 350.58 * 52.0], abs=0.02)
+    ) == pytest.approx([0.0, 350.58 * 52.0], abs=0.02)
 
     # 2. A child paid OB/UCB is automatically excluded from Family Tax Credit
     #    (ITA s YA 1) and from Jobseeker Support sole-parent child rates (Sch 4 Pt 1 cl 7).
@@ -280,8 +279,7 @@ def test_ocb_per_child_carryover_ftc_jobseeker_exclusions_and_approved_18():
         372.55 * 52.0, abs=0.50
     )
 
-    # 3. Approved 18-year-old continuing in education receives the 14+ rate;
-    #    unapproved 18-year-old still receives $0.
+    # 3. Approval extends payment from the birthday week to December.
     sim_18 = _sim(
         {
             "people": {
@@ -298,5 +296,125 @@ def test_ocb_per_child_carryover_ftc_jobseeker_exclusions_and_approved_18():
         }
     )
     assert list(sim_18.calculate("orphans_benefit", 2027)) == pytest.approx(
-        [350.58 * 52.0, 0.0], abs=0.02
+        [13_672.62, 9_115.08], abs=0.02
+    )
+
+
+def _person(age, **inputs):
+    eternal = {"child_birth_date", "wff_child_last_day"}
+    return {
+        key: {"ETERNITY" if key in eternal else "2027": value}
+        for key, value in dict(age=age, **inputs).items()
+    }
+
+
+def _family(children, adults=None):
+    adults = (
+        adults
+        if adults is not None
+        else {"a": {"age": {str(year): year - 1987 for year in range(2027, 2031)}}}
+    )
+    return _sim(
+        {
+            "people": adults | children,
+            "families": {"f": {"parents": list(adults), "children": list(children)}},
+            "benefit_units": {
+                "u": {"adults": list(adults), "children": list(children)}
+            },
+            "households": {"h": {"members": list(adults) + list(children)}},
+        }
+    )
+
+
+def test_full_year_basic_rates_and_no_grant_outside_calendar_periods():
+    children = {
+        f"c{age}": _person(age, receiving_unsupported_childs_benefit=True)
+        for age in range(3, 18)
+    }
+    weekly = [301.53] * 2 + [303.62] * 5 + [327.16] * 4 + [350.58] * 4
+    sim = _family(children)
+    assert sim.calculate("unsupported_childs_benefit", 2027)[1:] == pytest.approx(
+        [rate * 52 for rate in weekly]
+    )
+    assert not sim.calculate("orphans_benefit", "year:2027-04-01").any()
+
+
+def test_annual_grants_expire_and_switch():
+    child = {
+        "age": {"2027": 13, "2028": 14, "2029": 15, "2030": 16},
+        "receiving_orphans_benefit": {"2027": True},
+        "receiving_unsupported_childs_benefit": {"2028": True, "2029": True},
+    }
+    sim = _family({"c": child})
+    for year, ob, ucb in [
+        (2027, 17012.32, 0),
+        (2028, 0, 18230.16),
+        (2029, 0, 18230.16),
+        (2030, 0, 0),
+    ]:
+        assert sim.calculate("orphans_benefit", year)[1] == pytest.approx(ob)
+        assert sim.calculate("unsupported_childs_benefit", year)[1] == pytest.approx(
+            ucb
+        )
+
+
+def test_branch_replaces_grants_and_invalidates_absent_inputs():
+    name = "receiving_orphans_benefit"
+    child = _person(14, receiving_orphans_benefit=True)
+    child["age"].update({"2028": 15, "2029": 16})
+    sim = _family({"c": child, "d": _person(14)})
+    assert sim.calculate("orphans_benefit", 2027) == pytest.approx([0, 18230.16, 0])
+    switch = sim.get_branch("switch")
+    switch.set_input(name, 2027, np.array([False, False, True]))
+    assert switch.calculate("orphans_benefit", 2027) == pytest.approx([0, 0, 18230.16])
+    assert sim.calculate("orphans_benefit", 2028)[1] == 0
+    assert sim.calculate("orphans_benefit", 2029)[1] == 0
+    add = sim.get_branch("add")
+    add.set_input(name, 2029, np.array([False, True, False]))
+    assert add.calculate("orphans_benefit", 2029)[1] == pytest.approx(18230.16)
+    remove = add.get_branch("remove")
+    remove.set_input(name, 2029, np.zeros(3, dtype=bool))
+    assert remove.calculate("orphans_benefit", 2029)[1] == 0
+    assert sim.calculate("orphans_benefit", 2029)[1] == 0
+
+
+def test_mondays_through_birthday_or_approved_december():
+    def child(date, **inputs):
+        return _person(
+            18, receiving_orphans_benefit=True, child_birth_date=date, **inputs
+        )
+
+    approved = child("2009-02-01", orphans_unsupported_child_approved_18_year_old=True)
+    for key, value in approved.items():
+        if key == "child_birth_date":
+            continue
+        value["2028"] = 19 if key == "age" else value["2027"]
+    sim = _family(
+        {
+            "oct": child("2008-10-01"),
+            "monday": child("2008-10-05"),
+            "income": child("2008-10-01", investment_income=10115.08),
+            "feb": child("2009-02-01"),
+            "approved": approved,
+        }
+    )
+    assert sim.calculate("orphans_benefit", 2027) == pytest.approx(
+        [0, 9115.08, 9465.66, 8615.08, 15425.52, 18230.16]
+    )
+    assert sim.calculate("family_tax_credit", 2027)[0] == 0
+    assert sim.calculate("orphans_benefit", 2028)[-1] == pytest.approx(13672.62)
+
+
+def test_recipient_cannot_be_own_carer():
+    adults = {
+        "student": _person(
+            18,
+            receiving_orphans_benefit=True,
+            orphans_unsupported_child_approved_18_year_old=True,
+        )
+    }
+    assert _family({}, adults).calculate("orphans_benefit", 2027)[0] == 0
+    adults["a"] = _person(40)
+    assert _family({}, adults).calculate("orphans_benefit", 2027)[0] == pytest.approx(
+        13672.62
     )

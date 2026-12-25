@@ -1,9 +1,7 @@
-"""Orphan's Benefit and Unsupported Child's Benefit (SSA 2018, ss 43-46, Sch 4 Pts 4-5)."""
+"""Orphan's Benefit and Unsupported Child's Benefit (SSA 2018, ss 43-48, Sch 4 Pts 4-5)."""
 
 from decimal import Decimal, ROUND_FLOOR
 
-from policyengine_core import periods
-from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
@@ -11,7 +9,12 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
-from policyengine_nz.working_for_families import entity_values
+from policyengine_nz.working_for_families import (
+    add_months,
+    birth_dates,
+    entity_values,
+    tax_year,
+)
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
 SCH4_PT4 = (
@@ -22,17 +25,32 @@ SCH4_PT5 = (
 )
 
 
-def _has_recorded_explicit_input(person, name: str, period) -> bool:
-    """Check explicit input while recording a store_history dependency for branches."""
-    store_history = getattr(person.simulation, "_store_history", None)
-    if store_history is not None:
-        store_history.record_store(name, period, next_sequence_number())
-    return has_explicit_input(person, name, period)
+GRANT_SCOPE = (
+    " Enter the grant each year. It covers the whole tax year through the week "
+    "of the 18th birthday unless extended. Other start and stop dates are not "
+    "modelled. The grant represents MSD’s decision on the parents’ circumstances, "
+    "residence and whether the principal caregiver is at least 18 and is not a "
+    "parent. The model cannot identify the carer. It only checks for another "
+    "adult aged 18 or over in a supplied benefit unit. Without units it makes "
+    "no carer check."
+)
+
+BASIC_RATE_LIMITS = (
+    " This is the basic rate after the child’s income. Clauses 3 to 14 are "
+    "omitted. At 14 or over, clothing ($44.34 weekly), holiday ($175.29) and "
+    "birthday ($175.29) allowances total $2,656.26 a year. Using age on 31 March "
+    "for the whole year can overstate payment by up to $108.68, $1,224.08 or "
+    "$1,217.84 in the year of the 5th, 10th or 14th birthday respectively. "
+    "Any positive amount excludes the child from the Family Tax Credit and "
+    "Minimum Family Tax Credit for the whole year. At zero the child counts "
+    "again. Set wff_care_payment_child if the carer still receives the clothing "
+    "allowance."
+)
 
 
 def _period_only_values(person, name: str, period, default):
     """Read an input only if explicitly supplied for `period` (no auto carry-over)."""
-    if not _has_recorded_explicit_input(person, name, period):
+    if not has_explicit_input(person, name, period):
         return np.full(person.count, default)
     return entity_values(person, name, period)
 
@@ -49,6 +67,7 @@ class receiving_orphans_benefit(Variable):
         "disappearance, or long-term serious disablement, with an eligible "
         "caregiver aged 18+)."
     )
+    documentation += GRANT_SCOPE
     reference = SSA + "DLM6783190.html"
 
 
@@ -64,24 +83,8 @@ class receiving_unsupported_childs_benefit(Variable):
         "care for or support the child, with an eligible caregiver aged 18+). "
         "Mutually exclusive with Orphan's Benefit."
     )
+    documentation += GRANT_SCOPE
     reference = SSA + "DLM6783194.html"
-
-
-class receiving_orphans_benefit_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether receiving_orphans_benefit was explicitly supplied for this person"
-
-
-class receiving_unsupported_childs_benefit_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = (
-        "Whether receiving_unsupported_childs_benefit was explicitly supplied "
-        "for this person"
-    )
 
 
 class orphans_unsupported_child_approved_18_year_old(Variable):
@@ -92,7 +95,8 @@ class orphans_unsupported_child_approved_18_year_old(Variable):
     documentation = (
         "Whether MSD approved continuing Orphan's Benefit or Unsupported "
         "Child's Benefit for a financially dependent 18-year-old continuing "
-        "in education (paid at the age 14+ rate). Period-specific."
+        "in education through 31 December of the birthday year. For a January "
+        "to March birthday enter both grant and approval next period as well."
     )
     reference = (
         "https://map.workandincome.govt.nz/map/income-support/main-benefits/"
@@ -112,7 +116,9 @@ class orphans_unsupported_child_non_earned_annual_income(Variable):
         "Annual income of the child other than personal earnings used for the "
         "Schedule 4 Part 4 clause 2 / Part 5 clause 2 diminution ($1 reduction "
         "for each complete $1 above 50% of the annualised clause 1 rate). "
-        "Sentinel -1 uses max(0, investment_income). Period-specific."
+        "The default (-1) uses non-negative investment_income. Enter the full "
+        "amount for the year if there is other income, such as trust income or "
+        "weekly accident compensation."
     )
     reference = (SCH4_PT4, SCH4_PT5)
     unit = NZD
@@ -141,84 +147,21 @@ def _exact_complete_dollar_reduction(
     return out
 
 
-def _person_explicit_mask(person, name: str, period) -> np.ndarray:
-    """Return per-person mask of whether `name` was explicitly supplied at `period`."""
-    if not _has_recorded_explicit_input(person, name, period):
-        return np.zeros(person.count, dtype=bool)
-    flag_var = f"{name}_is_explicit"
-    if (
-        flag_var in person.simulation.tax_benefit_system.variables
-        and _has_recorded_explicit_input(person, flag_var, period)
-    ):
-        return np.asarray(entity_values(person, flag_var, period), dtype=bool)
-    return np.ones(person.count, dtype=bool)
-
-
-def _per_person_carried_bool(
-    person, name: str, period
-) -> tuple[np.ndarray, np.ndarray]:
-    """Read a boolean grant flag with per-person carry-over across prior periods."""
-    explicit_cur = _person_explicit_mask(person, name, period)
-    if np.all(explicit_cur):
-        return (
-            np.asarray(entity_values(person, name, period), dtype=bool),
-            explicit_cur,
-        )
-    values = np.zeros(person.count, dtype=bool)
-    known = np.zeros(person.count, dtype=bool)
-    if np.any(explicit_cur):
-        cur_vals = np.asarray(entity_values(person, name, period), dtype=bool)
-        values = np.where(explicit_cur, cur_vals, values)
-        known |= explicit_cur
-
-    holder = person.get_holder(name)
-    storage = getattr(holder, "_memory_storage", None)
-    raw_arrays = getattr(storage, "_arrays", None)
-    if isinstance(raw_arrays, dict):
-        prior_periods = []
-        for raw_key in raw_arrays:
-            key_str = (
-                raw_key.split(":", 1)[1]
-                if isinstance(raw_key, str) and ":" in raw_key
-                else raw_key
-            )
-            try:
-                cand = periods.period(key_str)
-            except (ValueError, TypeError):
-                continue
-            if cand.start < period.start:
-                prior_periods.append(cand)
-        for cand in sorted(prior_periods, key=lambda p: p.start, reverse=True):
-            if np.all(known):
-                break
-            cand_explicit = _person_explicit_mask(person, name, cand)
-            take = cand_explicit & ~known
-            if np.any(take):
-                cand_vals = np.asarray(entity_values(person, name, cand), dtype=bool)
-                values = np.where(take, cand_vals, values)
-                known |= take
-    if not np.any(known):
-        values = np.asarray(entity_values(person, name, period), dtype=bool)
-    return values, explicit_cur
-
-
 def _resolved_grant_flags(person, period) -> tuple[np.ndarray, np.ndarray]:
-    """Resolve mutually exclusive OB/UCB flags per person (explicit beats carry-over; OB wins ties)."""
-    ob_flag, ob_explicit = _per_person_carried_bool(
-        person, "receiving_orphans_benefit", period
+    """Only this year's grants apply. Orphan's Benefit wins a tie."""
+    ob = _period_only_values(person, "receiving_orphans_benefit", period, False)
+    ucb = _period_only_values(
+        person, "receiving_unsupported_childs_benefit", period, False
     )
-    ucb_flag, ucb_explicit = _per_person_carried_bool(
-        person, "receiving_unsupported_childs_benefit", period
-    )
-    both = ob_flag & ucb_flag
-    ucb_wins = both & ucb_explicit & ~ob_explicit
-    return ob_flag & ~ucb_wins, ucb_flag & (~both | ucb_wins)
+    return ob, ucb & ~ob
 
 
-def _ocb_annual_payment(
-    person, period, parameters, flag_mask: np.ndarray
-) -> np.ndarray:
-    """Compute annualised Orphan's or Unsupported Child's Benefit for qualifying children."""
+def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarray:
+    """Apply the annual income test before prorating by payable weeks."""
+    ob, ucb = _resolved_grant_flags(person, period)
+    flag_mask = ob if orphan else ucb
+    if not np.any(flag_mask):
+        return np.zeros(person.count, dtype=np.float64)
     p = parameters(period).gov.msd.orphans_unsupported_child_benefit.payment_rates
     raw_inc = calculation_amount(
         _period_only_values(
@@ -228,8 +171,6 @@ def _ocb_annual_payment(
             -1.0,
         )
     )
-    if not np.any(flag_mask):
-        return np.zeros(person.count, dtype=np.float64)
     with np.errstate(invalid="ignore"):
         inc_sent = raw_inc == -1.0
         if np.any(flag_mask & ~inc_sent & (raw_inc < 0.0)):
@@ -248,7 +189,6 @@ def _ocb_annual_payment(
         ),
         dtype=bool,
     )
-    max_child_age = float(p.eligibility.child_maximum_age)
     min_cg_age = float(p.eligibility.caregiver_minimum_age)
 
     # When explicit benefit_units are supplied, enforce s 44(a)/s 47(a)
@@ -261,20 +201,28 @@ def _ocb_annual_payment(
     unit = person.benefit_unit
     adult_role = person.has_role(BenefitUnit.ADULT)
     with np.errstate(invalid="ignore"):
-        eligible_adult = adult_role & np.isfinite(age) & (age >= min_cg_age)
+        eligible_adult = (
+            adult_role & ~(ob | ucb) & np.isfinite(age) & (age >= min_cg_age)
+        )
     bu_has_eligible_adult = (
         unit.sum(eligible_adult.astype(int), role=BenefitUnit.ADULT) > 0
     )
     caregiver_ok = np.where(explicit_bu, bu_has_eligible_adult, True)
 
     with np.errstate(invalid="ignore"):
-        age_ok = np.isfinite(age) & (
-            ((age >= 0.0) & (age < max_child_age))
-            | (approved_18 & (age >= max_child_age) & (age < max_child_age + 1.0))
-        )
-        child_ok = flag_mask & age_ok & ~fin_indep & caregiver_ok
+        child_ok = flag_mask & np.isfinite(age) & (age >= 0) & ~fin_indep & caregiver_ok
     if not np.any(child_ok):
         return np.zeros(person.count, dtype=np.float64)
+
+    # Apply ss 103E-F throughout 2026-27, including before 4 September.
+    # The week containing the last payable day counts, even on a Monday.
+    start, end = tax_year(period)
+    birth = birth_dates(entity_values(person, "child_birth_date", period), age, start)
+    birthday = add_months(birth, 12 * p.eligibility.child_maximum_age)
+    next_january = (birthday.astype("datetime64[Y]") + 1).astype("datetime64[D]")
+    stop = np.where(approved_18, next_january, birthday + 1)
+    weeks = np.busday_count(start, np.clip(stop, start, end), weekmask="Mon")
+    weeks = np.minimum(weeks, WEEKS_IN_YEAR)
 
     r = p.rates
     b = p.age_bands
@@ -305,7 +253,7 @@ def _ocb_annual_payment(
     with np.errstate(invalid="ignore"):
         return np.where(
             child_ok & np.isfinite(reduction),
-            np.fmax(0.0, annual_rate - reduction),
+            np.fmax(0.0, annual_rate - reduction) * weeks / WEEKS_IN_YEAR,
             0.0,
         )
 
@@ -323,12 +271,12 @@ class orphans_benefit(Variable):
         "Non-taxable under Income Tax Act 2007 section CW 33. Earlier "
         "periods return 0."
     )
+    documentation += BASIC_RATE_LIMITS
     reference = (SSA + "DLM6783190.html", SCH4_PT4)
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
-        ob_flag, _ = _resolved_grant_flags(person, period)
-        return _ocb_annual_payment(person, period, parameters, ob_flag)
+        return _ocb_annual_payment(person, period, parameters, orphan=True)
 
 
 class unsupported_childs_benefit(Variable):
@@ -344,9 +292,9 @@ class unsupported_childs_benefit(Variable):
         "diminution. Mutually exclusive with Orphan's Benefit. Non-taxable "
         "under Income Tax Act 2007 section CW 33. Earlier periods return 0."
     )
+    documentation += BASIC_RATE_LIMITS
     reference = (SSA + "DLM6783194.html", SCH4_PT5)
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
-        _, ucb_flag = _resolved_grant_flags(person, period)
-        return _ocb_annual_payment(person, period, parameters, ucb_flag)
+        return _ocb_annual_payment(person, period, parameters, orphan=False)

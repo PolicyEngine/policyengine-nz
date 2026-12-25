@@ -1,1 +1,1 @@
-Add Orphan's Benefit and Unsupported Child's Benefit (SSA 2018 ss 43-46, Sch 4 Pts 4-5).
+Add Orphan's Benefit and Unsupported Child's Benefit basic rates (SSA 2018 ss 43-48, Sch 4 Pts 4-5).
