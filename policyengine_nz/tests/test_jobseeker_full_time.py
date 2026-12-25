@@ -124,9 +124,22 @@ def test_unlinked(system, extra, expected):
     ) * 52 == pytest.approx(expected, abs=0.01)
 
 
-def test_sole_parent_support(system):
+def test_partner_in_another_household(system):
+    # The two are not linked, so the partner's hours do not count.
+    people = {"a": PARTNERED | {HOURS: 40}, "b": PARTNER | {HOURS: 40}}
+    units = {"u": {"adults": ["a", "b"], "jobseeker_weekly_assessable_income": 800}}
+    households = {"h": ["a"], "i": ["b"]}
+    sim = _simulation(system, people, units, households)
+    assert sim.calculate("jobseeker_support", "2027").tolist() == pytest.approx(
+        [4834.44, 0], abs=0.01
+    )
+    assert sim.calculate(ENDED, "2027").tolist() == [False, False]
+
+
+@pytest.mark.parametrize("hours,expected", [({}, 9396.40), ({HOURS: 30}, 0)])
+def test_sole_parent_support(system, hours, expected):
     people = {
-        "a": PARTNERED | {HOURS: 30},
+        "a": PARTNERED | hours,
         "b": PARTNER
         | {"receiving_sole_parent_support": True, "is_sole_parent": True, HOURS: 40},
         "c": {"age": 5},
@@ -139,19 +152,17 @@ def test_sole_parent_support(system):
         }
     }
     sim = _simulation(system, people, units)
-    assert sim.calculate("jobseeker_support", "2027")[0] == 0
+    assert sim.calculate("jobseeker_support", "2027")[0] == pytest.approx(
+        expected, abs=0.01
+    )
     assert sim.calculate("sole_parent_support", "2027")[1] == pytest.approx(
         27119.04, abs=0.01
     )
-    assert (
-        _single(
-            system,
-            PARTNERED | {"is_sole_parent": True, HOURS: 30},
-            children=[5],
-            income=718,
-        )
-        == 0
-    )
+
+
+def test_treated_as_single(system):
+    person = PARTNERED | {"is_sole_parent": True, HOURS: 30}
+    assert _single(system, person, children=[5], income=718) == 0
 
 
 @pytest.mark.parametrize("hours,benefit,credit", [(None, 8679.84, 0), (30, 0, 7670)])
@@ -183,6 +194,51 @@ def test_working_parent(system, hours, benefit, credit):
     assert sim.calculate("in_work_tax_credit", "2027")[0] == pytest.approx(credit)
     for key in ("jobseeker_support_tax", "winter_energy_payment"):
         assert (sim.calculate(key, "2027")[0] > 0) == (benefit > 0)
+
+
+MAIN_BENEFIT = {"jobseeker_partner_has_main_benefit": True}
+SUPER = {"jobseeker_partner_has_super_or_veterans_pension": True}
+EXCLUDED = {"in_work_tax_credit_excluded_payment": True}
+
+
+# Income Tax Act 2007, section MD 8: the credit needs both partners to be off
+# main benefits. NZ Superannuation and a veteran's pension are not main benefits.
+@pytest.mark.parametrize(
+    "first,second,benefit,credit",
+    [
+        # The partner can take over: (669.40 - 0.7 x 558) / 2 = 139.40 a week.
+        pytest.param({}, {}, 7248.80, 0, id="payment_goes_on"),
+        pytest.param({}, {HOURS: 30}, 0, 7670, id="both_full_time"),
+        pytest.param({}, {HOURS: 30} | EXCLUDED, 0, 0, id="excluded_payment"),
+        pytest.param(MAIN_BENEFIT, {}, 0, 0, id="partner_on_main_benefit"),
+        pytest.param(SUPER, {}, 0, 7670, id="partner_on_super_or_pension"),
+    ],
+)
+def test_working_couple(system, first, second, benefit, credit):
+    first = PARTNERED | {"employment_income": 37336, HOURS: 40} | first
+    people = {"a": first, "b": PARTNER | second, "c": {"age": 5}}
+    sim = Simulation(
+        tax_benefit_system=system,
+        situation={
+            "people": {
+                name: {key: {"2027": value} for key, value in inputs.items()}
+                for name, inputs in people.items()
+            },
+            "benefit_units": {
+                "u": {
+                    "adults": ["a", "b"],
+                    "children": ["c"],
+                    "jobseeker_weekly_assessable_income": {"2027": 718},
+                }
+            },
+            "families": {"f": {"parents": ["a", "b"], "children": ["c"]}},
+            "households": {"h": {"members": ["a", "b", "c"]}},
+        },
+    )
+    assert sim.calculate("jobseeker_support", "2027").tolist() == pytest.approx(
+        [benefit, benefit, 0], abs=0.01
+    )
+    assert sim.calculate("in_work_tax_credit", "2027")[0] == pytest.approx(credit)
 
 
 @pytest.mark.parametrize("order", ["abc", "cba"])

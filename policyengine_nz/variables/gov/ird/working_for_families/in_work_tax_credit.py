@@ -227,8 +227,13 @@ class in_work_tax_credit_eligible(Variable):
             & (
                 (
                     entity_values(members, "receiving_jobseeker_support", period)
-                    & ~entity_values(
-                        members, "jobseeker_support_ended_by_full_time_work", period
+                    & (
+                        ~entity_values(
+                            members, "jobseeker_support_ended_by_full_time_work", period
+                        )
+                        | entity_values(
+                            members, "jobseeker_partner_has_main_benefit", period
+                        )
                     )
                 )
                 | sps_excluded

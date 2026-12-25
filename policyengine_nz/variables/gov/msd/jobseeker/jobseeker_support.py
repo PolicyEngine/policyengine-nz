@@ -8,7 +8,8 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 )
 from policyengine_nz.working_for_families import entity_values
 
-# Section 25(4). A grant below this age pays nothing. An unset age reads as 0.
+# The youngest age in section 25(4). A grant to a person below this age, such as
+# one whose age is unset and reads as 0, pays nothing.
 MINIMUM_AGE = 16
 
 
@@ -168,7 +169,11 @@ class jobseeker_partner_has_main_benefit(Variable):
         "whatever this input says, since section 18 bars both in their own right. "
         "A linked partner set to receive both counts under clause 1(g). "
         "Where no linked partner's award decides, this input takes precedence over "
-        "jobseeker_partner_has_super_or_veterans_pension."
+        "jobseeker_partner_has_super_or_veterans_pension. When full-time work ends "
+        "this person's grant, this input keeps the In-Work Tax Credit blocked "
+        "(Income Tax Act 2007 section MD 8(a)). Leave it unset for a linked partner "
+        "whose benefit is Jobseeker Support, because full-time work can end that "
+        "grant too."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118447/"
 
@@ -333,8 +338,12 @@ class jobseeker_weekly_work_hours(Variable):
         "as testing one contract at a time, so enter the longest job rather than "
         "adding two jobs under 30 hours. Enter 30 if an agreement calls the work "
         "full-time. Enter 0 for earnings lost through illness or injury, or for "
-        "temporary full-time work allowed by section 21(3) for some grants from "
-        "before 1 July 2025 (Schedule 1 clause 102(3))."
+        "temporary full-time work that section 21(3) allowed. Until 30 June 2025 it "
+        "covered grants at the clause 1(c), (e) or (f) rate, and since then it "
+        "covers only some grants that began before 1 July 2025 (Schedule 1 clause "
+        "102(3)). The hours count for every week of the year, so the model can't end "
+        "a grant partway through a year. Give the hours for each year: they do not "
+        "carry over to later years, although the grant does."
     )
     reference = [
         "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784375/",
@@ -360,7 +369,9 @@ class jobseeker_support_ended_by_full_time_work(Variable):
     definition_period = YEAR
     label = "Full-time work ends Jobseeker Support for the whole year"
     documentation = (
-        "Whether hours rule out every week of a grant, regardless of income."
+        "Whether hours rule out every week of a grant, regardless of income. It "
+        "reads the grant and the hours, not an amount supplied for "
+        "jobseeker_support."
     )
     reference = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6783146/"
 
