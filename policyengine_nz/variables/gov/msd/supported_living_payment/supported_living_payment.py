@@ -293,7 +293,7 @@ def _slp_partner_and_child_context(person, period, parameters):
     with_partner = (
         adult
         & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-        & (unit.sum(partnered, role=BenefitUnit.ADULT) == 2)
+        & (unit.sum(has_partner, role=BenefitUnit.ADULT) == 2)
         & (partner_sum(household) == household)
     )
 
@@ -303,6 +303,8 @@ def _slp_partner_and_child_context(person, period, parameters):
     )
     # Schedule 4 Part 3 clause 8 excludes children covered by Orphan's Benefit
     # or Unsupported Child's Benefit from SLP dependent-child rate selection.
+    # wff_care_payment_child also covers foster children with section 363
+    # payments, excluded by the Schedule 2 definition of dependent child.
     excluded_care_child = np.asarray(
         entity_values(person, "wff_care_payment_child", period), dtype=bool
     ).copy()
@@ -315,34 +317,25 @@ def _slp_partner_and_child_context(person, period, parameters):
                 entity_values(person, excl_var, period), dtype=bool
             )
     with np.errstate(invalid="ignore"):
-        dep_child = (
-            child_role
-            & (age < DEPENDENT_CHILD_AGE_LIMIT)
-            & ~fin_indep
-            & ~excluded_care_child
-        )
-    linked_child_count = np.where(
-        adult, unit.sum(dep_child.astype(int), role=BenefitUnit.CHILD), 0
+        dependent = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
+    total = unit.sum(dependent, role=BenefitUnit.CHILD)
+    marked = unit.sum(dependent & excluded_care_child, role=BenefitUnit.CHILD)
+    reported = np.asarray(
+        entity_values(person, "accommodation_supplement_excluded_children", period),
+        dtype=np.int64,
     )
-    if "accommodation_supplement_excluded_children" in tbs_vars:
-        excl_count = np.maximum(
-            0,
-            np.asarray(
-                entity_values(
-                    person, "accommodation_supplement_excluded_children", period
-                ),
-                dtype=np.int64,
-            ),
-        )
-        linked_child_count = np.maximum(0, linked_child_count - excl_count)
-    linked_child = linked_child_count > 0
+    # Both reports can describe the same children as the individual flags.
+    excluded = np.maximum(
+        marked, np.maximum(reported, np.where(with_partner, partner_sum(reported), 0))
+    )
+    sole_parent_hint = sole_parent | (with_partner & (partner_sum(sole_parent) > 0))
     own_child_flag = np.asarray(
         entity_values(person, "supported_living_payment_has_dependent_child", period),
         dtype=bool,
     )
     has_child = (
-        sole_parent
-        | linked_child
+        (adult & (total > excluded))
+        | (sole_parent_hint & (total == 0) & (excluded == 0))
         | own_child_flag
         | (with_partner & (partner_sum(own_child_flag) > 0))
     )
@@ -404,23 +397,12 @@ def _slp_partner_and_child_context(person, period, parameters):
         )
     )
 
-    with_sps_partner = (
-        adult
-        & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-        & has_partner
-        & (partner_sum(has_partner) > 0)
-        & (partner_sum(sps_receiving) > 0)
-        & (partner_sum(household) == household)
-    )
-    linked_partner_main = (
-        with_partner
-        & (
-            partner_sum(
-                (eligible_grant | direct_slp | js_receiving | sps_receiving).astype(int)
-            )
-            > 0
+    linked_partner_main = with_partner & (
+        partner_sum(
+            (eligible_grant | direct_slp | js_receiving | sps_receiving).astype(int)
         )
-    ) | with_sps_partner
+        > 0
+    )
     linked_partner_super = with_partner & (partner_sum(super_receiving.astype(int)) > 0)
     partner_on_main = linked_partner_main | (
         np.asarray(
@@ -565,12 +547,21 @@ def _slp_schedule_rate_details(person, period, parameters):
     )
     schedule_rate = np.where(
         partner_is_in_care,
-        single_rate,
+        single_reg17_rate,
         np.where(partnered, partnered_rate, single_rate),
     )
     divisor = float(p.residential_care_halving_divisor)
-    gross_weekly = np.where(
-        self_in_care, partner_both_main_rate / divisor, schedule_rate
+    gross_weekly = np.where(self_in_care, partnered_rate / divisor, schedule_rate)
+    # Section 38(3) creates a separate payment for the linked partner.
+    # Section 201(2) precludes it alongside their own benefit.
+    care_claimant = (
+        self_in_care & ctx["eligible_grant"] & ~partner_on_main & ~partner_on_super
+    )
+    ctx["community_partner"] = (
+        with_partner
+        & ~in_care_self_flag
+        & ~ctx["eligible_grant"]
+        & (partner_sum(care_claimant) > 0)
     )
     return (
         ctx,
@@ -598,7 +589,7 @@ def slp_regulation_17_weekly_rate(person, period, parameters):
         partner_is_in_care,
         _div,
     ) = _slp_schedule_rate_details(person, period, parameters)
-    eligible = ctx["eligible_grant"] | ctx["direct_slp"]
+    eligible = ctx["eligible_grant"] | ctx["direct_slp"] | ctx["community_partner"]
     partnered = ctx["partnered"]
     with_partner = ctx["with_partner"]
     partner_sum = ctx["partner_sum"]
@@ -691,7 +682,7 @@ class supported_living_payment(Variable):
             _schedule_rate,
             gross_weekly,
             partner_both_main_rate,
-            _single_reg17_rate,
+            single_reg17_rate,
             uses_cl1g_couple_split,
             self_in_care,
             partner_is_in_care,
@@ -769,12 +760,10 @@ class supported_living_payment(Variable):
                 np.nan,
             )
 
-        # Income Test 2 when partnered and partner has main benefit/super (or
-        # beneficiary is in residential care under cl 5); cl 6 community partner
-        # is assessed as single under Income Test 1.
+        # Clause 5 halves the reduction under the applicable couple test.
         uses_test_2 = (
-            partnered & (partner_on_main | partner_on_super | self_in_care)
-        ) & ~partner_is_in_care
+            partnered & (partner_on_main | partner_on_super) & ~partner_is_in_care
+        )
         is_caring_cl1h = (
             partnered
             & is_caring
@@ -785,6 +774,7 @@ class supported_living_payment(Variable):
         )
         with np.errstate(invalid="ignore"):
             finite_inc = np.where(np.isfinite(net_test_income), net_test_income, 0.0)
+            finite_inc = np.floor(np.round(finite_inc, 9))
             red_1 = np.asarray(p.income_test_1.calc(finite_inc), dtype=np.float64)
             red_2 = np.asarray(p.income_test_2.calc(finite_inc), dtype=np.float64)
             full_reduction = np.where(
@@ -824,6 +814,17 @@ class supported_living_payment(Variable):
             0.0,
         )
         own_weekly_paid = np.where(own_split, net_weekly * 0.5, net_weekly)
+        # Clause 6 uses P's joint income before any personal disregard.
+        community = ctx["community_partner"]
+        if np.any(community):
+            joint = partner_sum(
+                np.where(self_in_care & np.isfinite(total_weekly), total_weekly, 0.0)
+            )
+            reduction = p.income_test_1.calc(np.floor(np.round(joint, 9)))
+            valid = partner_sum((~np.isfinite(total_weekly)).astype(int)) == 0
+            partner_share += np.where(
+                community & valid, np.maximum(0.0, single_reg17_rate - reduction), 0.0
+            )
         computed = (own_weekly_paid + partner_share) * WEEKS_IN_YEAR
         return _apply_partial_slp_override(person, period, computed)
 

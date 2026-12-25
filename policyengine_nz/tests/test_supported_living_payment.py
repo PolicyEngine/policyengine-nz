@@ -662,3 +662,143 @@ def test_slp_sol_r1_regressions():
     res_cl8 = sim_cl8_inf.calculate("supported_living_payment", 2027)
     assert res_cl8[0] == pytest.approx(424.60 * 52.0, abs=0.02)
     assert res_cl8[2] == 0.0
+
+
+
+GRANT = {"receiving_supported_living_payment": True}
+CARE = {"supported_living_payment_in_residential_care": True}
+SUPER = {"age": 67, "receiving_nz_super": True}
+SOLE = {"is_sole_parent": True}
+EXCLUDED = {"accommodation_supplement_excluded_children": 1}
+
+
+def _household(p, s=None, children=(), reverse=False, year=2027):
+    adults = {"p": p} if s is None else {"p": p, "s": s}
+    if reverse:
+        adults = dict(reversed(list(adults.items())))
+    people = {
+        k: {"age": 45, "has_partner": s is not None, **v} for k, v in adults.items()
+    }
+    kids = {
+        f"child{i}": {"age": 10, "wff_care_payment_child": marked}
+        for i, marked in enumerate(children)
+    }
+    people.update(kids)
+    members = list(people)
+    people["other"] = {"age": 45, "investment_income": 5200}
+    return _sim(
+        {
+            "people": {
+                k: {name: {str(year): value} for name, value in v.items()}
+                for k, v in people.items()
+            },
+            "benefit_units": {
+                "unit": {"adults": list(adults), "children": list(kids)},
+                "other": {"adults": ["other"]},
+            },
+            "households": {
+                "home": {"members": members},
+                "other": {"members": ["other"]},
+            },
+        }
+    )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "p,s,children,weekly",
+    [
+        (CARE, {}, (), (360.72, 424.60)),
+        (CARE, {}, (False,), (378.47, 581.96)),
+        (CARE, SUPER, (False,), (196.47, 0)),
+        (CARE, {"investment_income": 15600}, (), (329.72, 362.60)),
+        (CARE, SUPER | {"investment_income": 15600}, (False,), (180.97, 0)),
+        (CARE, GRANT, (), (180.36, 424.60)),
+        (CARE, GRANT | {"age": 17}, (), (180.36, 424.60)),
+        (
+            CARE
+            | {
+                "supported_living_payment_weekly_assessable_income": 300.99,
+                "supported_living_payment_weekly_personal_earnings": 100,
+            },
+            SOLE,
+            (),
+            (354.47, 519.96),
+        ),
+        (EXCLUDED, GRANT, (False,), (360.72, 360.72)),
+        ({}, SOLE | {"receiving_jobseeker_support": True}, (False,), (378.47, 0)),
+        ({}, SOLE, (False,), (378.47, 378.47)),
+        (CARE, {"receiving_veterans_pension": True}, (False,), (196.47, 0)),
+    ],
+)
+def test_linked_rates(p, s, children, weekly, reverse):
+    sim = _household(GRANT | p, s, children, reverse)
+    amounts = sim.calculate("supported_living_payment", 2027)
+    assert amounts[-1] == 0
+    assert amounts[:2][:: -1 if reverse else 1] == pytest.approx(
+        np.array(weekly) * 52, abs=0.02
+    )
+    if s.get("receiving_jobseeker_support"):
+        assert sim.calculate("jobseeker_support", 2027)[
+            int(not reverse)
+        ] == pytest.approx(27119.04, abs=0.02)
+        assert sum(sim.calculate("winter_energy_payment", 2027)) == pytest.approx(
+            700, abs=0.02
+        )
+
+
+def test_care_base_rate():
+    sim = _household(GRANT | CARE, {})
+    assert sim.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+        :2
+    ] == pytest.approx([785.32] * 2, abs=0.02)
+
+
+@pytest.mark.parametrize(
+    "inputs,children,weekly",
+    [
+        (EXCLUDED, (True, False), 581.96),
+        (SOLE, (True,), 424.60),
+        (SOLE, (), 581.96),
+        (SOLE | EXCLUDED, (), 424.60),
+        ({"investment_income": 251.99 * 52}, (), 396.90),
+        ({"investment_income": 160.99 * 52}, (), 424.60),
+        ({"employment_income": 450.99 * 52}, (), 271.60),
+        ({"employment_income": 450 * 52}, (), 271.60),
+        ({"investment_income": 520 * 52}, (), 208.60),
+    ],
+)
+def test_single_income_and_children(inputs, children, weekly):
+    sim = _household(GRANT | inputs, children=children)
+    assert sim.calculate("supported_living_payment", 2027)[0] == pytest.approx(
+        weekly * 52, abs=0.02
+    )
+
+
+@pytest.mark.parametrize(
+    "wages,weekly", [(848, 275.84), (848.99, 275.84), (370, 360.72)]
+)
+def test_carer_income(wages, weekly):
+    sim = _household(
+        GRANT | {"supported_living_payment_category": "CARING"},
+        {"employment_income": wages * 52},
+    )
+    assert sim.calculate("supported_living_payment", 2027)[:2] == pytest.approx(
+        [weekly * 52, 0], abs=0.02
+    )
+
+
+@pytest.mark.parametrize("income,annual", [(-1, 2250), (360.72 + 10300 / 52, 1200.84)])
+def test_blind_complete_income(income, annual):
+    sim = _household(
+        GRANT
+        | {
+            "supported_living_payment_totally_blind": True,
+            "employment_income": 9000,
+            "supported_living_payment_blind_other_weekly_income": income,
+        },
+        {},
+    )
+    assert sim.calculate("supported_living_payment_blind_subsidy", 2027)[
+        0
+    ] == pytest.approx(annual, abs=0.02)
