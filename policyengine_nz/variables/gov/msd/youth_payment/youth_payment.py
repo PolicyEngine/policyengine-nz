@@ -304,7 +304,8 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
             "youth_payment_weeks_payable: the weeks of the tax year for which "
             "the payment was payable."
         )
-    weeks_payable = np.where(weeks_given, weeks_in, float(WEEKS_IN_YEAR))
+    # Weeks entered for a person without the grant change nothing.
+    weeks_payable = np.where(flag & weeks_given, weeks_in, float(WEEKS_IN_YEAR))
 
     raw_inc = calculation_amount(
         _period_only_values(

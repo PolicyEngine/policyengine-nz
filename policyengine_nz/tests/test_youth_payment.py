@@ -551,6 +551,19 @@ def test_a_working_youth_payment_recipients_tax_and_credits(system):
     )
 
 
+def test_a_young_parent_payment_stops_the_independent_earner_credit(system):
+    # The child isn't linked, so no Working for Families credit stops it.
+    _assert_results(
+        system,
+        _family(MOTHER),
+        {
+            "taxable_income": [45_547.93],
+            "family_tax_credit": 0.0,
+            "independent_earner_tax_credit": [0.0],
+        },
+    )
+
+
 @pytest.mark.parametrize("first", ["mother", "father"])
 def test_either_partners_payment_stops_the_work_credits(system, first):
     mother = {"age": 19, "has_partner": True, YPP: True}
