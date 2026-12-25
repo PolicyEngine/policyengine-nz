@@ -30,7 +30,9 @@ class work_hours_per_week(Variable):
         "Average hours worked per week. Section MD 9 sets no hours test for "
         "the In-Work Tax Credit; this input is used as the default weekly "
         "PAYE hours for the full-time earner test of the Minimum Family Tax "
-        "Credit (section MA 7) when mftc_paye_hours_per_week is unset."
+        "Credit (section MA 7) when mftc_paye_hours_per_week is unset. "
+        "It also supplies the Jobseeker Support full-time test when "
+        "jobseeker_weekly_work_hours is negative or unset."
     )
     reference = ACT + "DLM1518419.html"
 
@@ -230,7 +232,17 @@ class in_work_tax_credit_eligible(Variable):
             family,
             caregiver
             & (
-                entity_values(members, "receiving_jobseeker_support", period)
+                (
+                    entity_values(members, "receiving_jobseeker_support", period)
+                    & (
+                        ~entity_values(
+                            members, "jobseeker_support_ended_by_full_time_work", period
+                        )
+                        | entity_values(
+                            members, "jobseeker_partner_has_main_benefit", period
+                        )
+                    )
+                )
                 | sps_excluded
                 | slp_excluded
                 | entity_values(members, "in_work_tax_credit_excluded_payment", period)

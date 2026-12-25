@@ -9,6 +9,7 @@ from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
     missing_slp_payment,
 )
 from policyengine_nz.working_for_families import (
+    care_payment_children,
     add_cents,
     caregivers,
     cents_by_family,
@@ -49,9 +50,7 @@ def child_passive_cents(family, period, parameters, care_payment):
     is_child = entity_values(members, "wff_child_end_day", period) > entity_values(
         members, "wff_child_start_day", period
     )
-    counted = is_child & (
-        entity_values(members, "wff_care_payment_child", period) == care_payment
-    )
+    counted = is_child & (care_payment_children(members, period) == care_payment)
     over = positive(positive(investment_cents(members, period)) - exemption)
     has_caregiver = family_any(family, caregivers(family, period, Family.PARENT))
     total = cents_by_family(family, where(counted, over, 0))
@@ -239,7 +238,8 @@ class best_start_family_income(Variable):
     documentation = (
         "family_income, plus the investment income over the section MB 11 "
         "exemption of each child for whom a care payment is made "
-        "(wff_care_payment_child). Section YA 1 includes such a child in the "
+        "(modelled or supplied via wff_care_payment_child). Section YA 1 "
+        "includes such a child in the "
         "definition of dependent child for Best Start only, and section MB 11 "
         "counts a dependent child's income. family_income is rounded to the "
         "nearest cent first, and the sum is in whole cents."

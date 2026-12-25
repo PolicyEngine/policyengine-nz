@@ -781,6 +781,71 @@ def test_care_payments_and_base_rate(apart):
     ] == pytest.approx([785.32] * 2, abs=0.02)
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "hours,weekly",
+    [
+        # Full-time work ends the partner's Jobseeker Support, so clause 1(g)
+        # applies: (721.44 - 272) / 2 each, $23,370.88 a year together.
+        (30, (224.72, 224.72)),
+        # Below 30 hours the partner's grant stands: 360.72 - 136.
+        (20, (224.72, 0)),
+    ],
+)
+def test_partner_jobseeker_grant_and_hours(hours, weekly, reverse):
+    partner = {
+        "receiving_jobseeker_support": True,
+        "jobseeker_weekly_work_hours": hours,
+        "employment_income": 600 * 52,
+    }
+    sim = _household(GRANT, partner, reverse=reverse)
+    order = -1 if reverse else 1
+    assert sim.calculate("supported_living_payment", 2027)[:2][
+        ::order
+    ] == pytest.approx(np.array(weekly) * 52, abs=0.02)
+    jobseeker = sim.calculate("jobseeker_support", 2027)[:2][::order]
+    assert jobseeker[0] == 0
+    assert (jobseeker[1] == 0) == (hours == 30)
+
+
+@pytest.mark.parametrize(
+    "child_income,year,weekly",
+    [
+        (0, 2027, 424.60),
+        # The child's income takes the whole benefit, so the child counts.
+        (30000, 2027, 581.96),
+        # The grant holds for its own year only.
+        (0, 2028, 581.96),
+    ],
+)
+def test_child_with_unsupported_childs_benefit(child_income, year, weekly):
+    # Clause 8 leaves out a child for whom the benefit "is being paid".
+    sim = _sim(
+        {
+            "people": {
+                "carer": {
+                    "age": {"2027": 45},
+                    "receiving_supported_living_payment": {"2027": True},
+                },
+                "niece": {
+                    "age": {"2027": 14},
+                    "receiving_unsupported_childs_benefit": {"2027": True},
+                    "investment_income": {"2027": child_income},
+                },
+            },
+            "benefit_units": {"unit": {"adults": ["carer"], "children": ["niece"]}},
+            "households": {"home": {"members": ["carer", "niece"]}},
+        }
+    )
+    assert sim.calculate("supported_living_payment", year)[0] == pytest.approx(
+        weekly * 52, abs=0.02
+    )
+    child_amount = 0 if weekly == 424.60 else 7921 / 52
+    assert sim.calculate("accommodation_supplement_weekly_base_rate", year)[
+        0
+    ] == pytest.approx(weekly + child_amount, abs=0.02)
+
+
 # Income counts in whole dollars of the year. $251.99 a week is $13,103.48 a
 # year, so $13,103 counts: 22,079.20 - 0.3 x 4,680 - 0.7 x 103.
 @pytest.mark.parametrize(

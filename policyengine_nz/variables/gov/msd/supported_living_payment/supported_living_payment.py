@@ -9,7 +9,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
     partner_value,
 )
-from policyengine_nz.working_for_families import entity_values
+from policyengine_nz.working_for_families import care_payment_children, entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
 SCH4_PT3 = (
@@ -289,8 +289,11 @@ def _apply_partial_slp_override(
     return np.where(mask, override, computed)
 
 
-def _slp_partner_and_child_context(person, period, parameters):
-    """Return eligibility, partner linkage, child status, and partner-benefit flags."""
+def _slp_grant_context(person, period, parameters):
+    """Return the grant, the link between partners and the child status.
+
+    This reads no other benefit, because Jobseeker Support reads the grant.
+    """
     p = parameters(period).gov.msd.supported_living_payment.payment_rates
     age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
     receiving = np.asarray(
@@ -316,25 +319,15 @@ def _slp_partner_and_child_context(person, period, parameters):
     # partners who live apart, such as one in care and one at home.
     with_partner = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
 
-    tbs_vars = person.simulation.tax_benefit_system.variables
     fin_indep = np.asarray(
         entity_values(person, "is_financially_independent", period), dtype=bool
     )
-    # Schedule 4 Part 3 clause 8 excludes children covered by Orphan's Benefit
-    # or Unsupported Child's Benefit from SLP dependent-child rate selection.
-    # wff_care_payment_child also covers foster children with section 363
-    # payments, excluded by the Schedule 2 definition of dependent child.
-    excluded_care_child = np.asarray(
-        entity_values(person, "wff_care_payment_child", period), dtype=bool
-    ).copy()
-    for excl_var in (
-        "receiving_orphans_benefit",
-        "receiving_unsupported_childs_benefit",
-    ):
-        if excl_var in tbs_vars:
-            excluded_care_child |= np.asarray(
-                entity_values(person, excl_var, period), dtype=bool
-            )
+    # Schedule 4 Part 3 clause 8 excludes a child for whom Orphan's Benefit or
+    # Unsupported Child's Benefit "is being paid", so the amount decides and
+    # not the grant. wff_care_payment_child also covers foster children with
+    # section 363 payments, excluded by the Schedule 2 definition of dependent
+    # child.
+    excluded_care_child = np.asarray(care_payment_children(person, period), dtype=bool)
     with np.errstate(invalid="ignore"):
         dependent = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
     # A count entered for children who aren't in the unit, as for the
@@ -377,8 +370,25 @@ def _slp_partner_and_child_context(person, period, parameters):
     min_age = np.where(is_caring, min_age_caring, min_age_rb)
     with np.errstate(invalid="ignore"):
         eligible_grant = receiving & (age >= min_age)
-    direct_slp = _direct_slp_positive(person, period)
+    return {
+        "age": age,
+        "eligible_grant": eligible_grant,
+        "direct_slp": _direct_slp_positive(person, period),
+        "is_caring": is_caring,
+        "is_restricted_or_blind": is_restricted_or_blind,
+        "partnered": partnered,
+        "with_partner": with_partner,
+        "has_child": has_child,
+        "partner_sum": partner_sum,
+    }
 
+
+def _slp_partner_and_child_context(person, period, parameters):
+    """Add the partner's benefits to the grant context."""
+    ctx = _slp_grant_context(person, period, parameters)
+    age = ctx["age"]
+    with_partner = ctx["with_partner"]
+    partner_sum = ctx["partner_sum"]
     msd = parameters(period).gov.msd
     super_age = float(msd.superannuation.payment_rates.eligibility.age_threshold)
     sps_min_age = float(msd.sole_parent_support.payment_rates.eligibility.minimum_age)
@@ -388,11 +398,16 @@ def _slp_partner_and_child_context(person, period, parameters):
         if has_explicit_input(person, "jobseeker_support", period)
         else np.zeros(person.count, dtype=bool)
     )
+    # Full-time work can end a Jobseeker Support grant.
     js_receiving = (
         np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
         )
         & (age >= 16.0)
+        & ~np.asarray(
+            entity_values(person, "jobseeker_support_ended_by_full_time_work", period),
+            dtype=bool,
+        )
     ) | direct_js
     direct_sps = (
         np.asarray(
@@ -427,7 +442,9 @@ def _slp_partner_and_child_context(person, period, parameters):
 
     linked_partner_main = with_partner & (
         partner_sum(
-            (eligible_grant | direct_slp | js_receiving | sps_receiving).astype(int)
+            (
+                ctx["eligible_grant"] | ctx["direct_slp"] | js_receiving | sps_receiving
+            ).astype(int)
         )
         > 0
     )
@@ -449,18 +466,9 @@ def _slp_partner_and_child_context(person, period, parameters):
         ),
         dtype=bool,
     )
-    return {
-        "age": age,
-        "eligible_grant": eligible_grant,
-        "direct_slp": direct_slp,
-        "is_caring": is_caring,
-        "is_restricted_or_blind": is_restricted_or_blind,
-        "partnered": partnered,
-        "with_partner": with_partner,
-        "has_child": has_child,
+    return ctx | {
         "partner_on_main": partner_on_main,
         "partner_on_super": partner_on_super,
-        "partner_sum": partner_sum,
     }
 
 
@@ -471,7 +479,7 @@ def slp_eligible_grant_mask(person, period, parameters) -> np.ndarray:
     direct_slp = _direct_slp_positive(person, period)
     if period.start.date < date(2026, 4, 1):
         return direct_slp
-    ctx = _slp_partner_and_child_context(person, period, parameters)
+    ctx = _slp_grant_context(person, period, parameters)
     return ctx["eligible_grant"] | direct_slp
 
 
