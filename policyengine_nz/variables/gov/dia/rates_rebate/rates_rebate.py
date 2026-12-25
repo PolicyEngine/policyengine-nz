@@ -6,6 +6,9 @@ from policyengine_core.periods import Instant, Period
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
+from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
+    missing_slp_payment,
+)
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
@@ -85,6 +88,15 @@ def _given_for_year(person, name, period):
     return person.get_holder(name).default_array()
 
 
+def _amount_was_entered(person, name, year) -> bool:
+    """Whether an amount was entered for the whole run or, by its mark, for some."""
+    variables = person.simulation.tax_benefit_system.variables
+    return any(
+        given in variables and has_explicit_input(person, given, year)
+        for given in (name, f"{name}_has_partial_override")
+    )
+
+
 def _income_was_entered(person, year) -> bool:
     """Whether the run has an income input that counts for the tax year.
 
@@ -94,8 +106,7 @@ def _income_was_entered(person, year) -> bool:
     simulation = person.simulation
     variables = simulation.tax_benefit_system.variables
     payments = [name for names in BENEFITS.values() for name in names]
-    own_year = ("taxable_income", "taxable_income_has_partial_override", *payments)
-    if any(has_explicit_input(person, n, year) for n in own_year if n in variables):
+    if any(_amount_was_entered(person, n, year) for n in ("taxable_income", *payments)):
         return True
     return any(
         given.start <= year.start
@@ -133,6 +144,16 @@ def _own_income_cents(person, year, needed):
 
     derived = needed & ~entered
     if np.any(derived):
+        if (
+            "receiving_supported_living_payment" in variables
+            and year.start.date < SUPPORTED_LIVING_PAYMENT_START
+            and np.any(derived & missing_slp_payment(person, year))
+        ):
+            raise ValueError(
+                f"The model has no Supported Living Payment rates for {year}. Enter "
+                "supported_living_payment for each recipient, or "
+                "rates_rebate_household_income_override."
+            )
         names = list(TAXABLE_INCOMES)
         for flag, payments in BENEFITS.items():
             payments = [name for name in payments if name in variables]
@@ -142,8 +163,12 @@ def _own_income_cents(person, year, needed):
                 flag != "receiving_supported_living_payment"
                 or year.start.date >= SUPPORTED_LIVING_PAYMENT_START
             )
-            if any(has_explicit_input(person, name, year) for name in payments) or (
-                flag_counts and np.any(derived & entity_values(person, flag, year))
+            # A partner's grant can pay the other partner, also when they live apart.
+            if any(_amount_was_entered(person, name, year) for name in payments) or (
+                flag_counts
+                and np.any(
+                    derived & person.benefit_unit.any(entity_values(person, flag, year))
+                )
             ):
                 names += payments
         parts = [_received_cents(person, name, year) for name in names]
@@ -174,7 +199,7 @@ def _credit_families(person, year):
 
 
 def _beside_an_undated_newborn(person, period, year):
-    """Whether somebody in each person's family and household lacks an age.
+    """Whether somebody in each person's family lacks an age.
 
     Core reads a missing age as 0, and somebody of 0 brings a newborn's credits.
     Without a birth date, 0 fits only a person of 1 in the rating year.
@@ -187,10 +212,7 @@ def _beside_an_undated_newborn(person, period, year):
         & (entity_values(person, "age", period) != 1)
         & np.isnat(birth)
     )
-    families = person.simulation.populations["family"].members_entity_id
-    homes = list(zip(families, person.household.members_entity_id))
-    found = {home for home, is_newborn in zip(homes, newborn) if is_newborn}
-    return np.array([home in found for home in homes], dtype=bool)
+    return person.family.any(newborn)
 
 
 def _check_ages(person, year, needed, credit_couple):
@@ -411,7 +433,9 @@ class rates_rebate_household_income_override(Variable):
         "2027 that is the year from April 2025 to March 2026. -1 adds what the "
         "model holds for the ratepayer and a resident partner in that year: "
         "wages, business and investment income, each without losses; NZ "
-        "Superannuation, Jobseeker Support and Sole Parent Support before tax; "
+        "Superannuation, Jobseeker Support, Sole Parent Support and Supported "
+        "Living Payment before tax (the last from the year to March 2027; for an "
+        "earlier year enter its amount); "
         "the Accommodation Supplement; and the In-Work Tax Credit, the Minimum "
         "Family Tax Credit and Best Start. An entered taxable_income replaces "
         "the wages, business, investments and benefits only. If some people in a "
@@ -421,16 +445,18 @@ class rates_rebate_household_income_override(Variable):
         "for the year before too, since the benefits and the credits read them. "
         "Give child_birth_date for a child born after the year before. An amount "
         "of a benefit, supplement or credit entered for one person or family "
-        "counts as 0 for the others in the run, so enter it for all of them. "
+        "counts as 0 for the others in the run, so enter it for all of them "
+        "(Supported Living Payment from the year to March 2027 is still worked "
+        "out for the others). "
         "An entered total replaces everything and includes "
         "the Working for Families payments received, except the Family Tax "
         "Credit. Enter it for two owners who live there and aren't a couple, "
         "because the model doesn't know the rating record. With $20,000 each and "
         "rates of $2,560 they get $752, and without the total the model says "
-        "$830. Enter it too when there is money that the model doesn't hold: "
+        "$830. Enter it too when there is money that this income doesn't count: "
         "accident compensation, rent, trust and overseas income, private "
-        "pensions, a Veteran's Pension, Paid Parental Leave, other benefits and "
-        "supplements. "
+        "pensions, a Veteran's Pension, Paid Parental Leave, the extra payment for "
+        "blind people who work, other benefits and supplements. "
         "Enter it, too, for somebody whose wages were earned before their Sole "
         "Parent Support or Supported Living Payment began: section 2(1) leaves "
         "those wages out, and the model counts them. The model leaves out the "

@@ -676,6 +676,64 @@ def test_supported_living_payment_counts_from_its_first_year():
     assert _rebates(home, 2028)[0] == pytest.approx(399)
 
 
+def test_supported_living_payment_entered_for_one_of_two():
+    # 20,000 + 18,757.44 + tax of 2,655.21 = 41,412.65: a cut of 1,025.
+    adult = {
+        "age": {"2027": 45, "2028": 46},
+        "has_partner": {"2027": True, "2028": True},
+    }
+    ratepayer = _claimant(2_560, 2028, employment_income={"2027": 20_000}, **adult)
+    partner = _person(supported_living_payment={"2027": 18_757.44}, **adult)
+    home = _home({"p": ratepayer, "s": partner})
+    assert _rebates(home, 2028)[0] == pytest.approx(575)
+
+
+def test_supported_living_payment_before_its_first_year_needs_an_amount():
+    adult = {"age": _ages(45), "has_partner": {"2026": True, "2027": True}}
+    adult |= {"receiving_supported_living_payment": {"2026": True}}
+    home = _home({"p": _claimant(2_560, **adult), "s": _person(**adult)})
+    with pytest.raises(ValueError, match="Enter supported_living_payment") as error:
+        _rebates(home)
+    assert INCOME in str(error.value)
+    # 2 x (18,000 + tax of 2,494.55) = 40,989.10: a cut of 972.
+    for person in home["people"].values():
+        person["supported_living_payment"] = {"2026": 18_000}
+    assert _rebates(home)[0] == pytest.approx(628)
+
+
+def test_a_partner_in_care_brings_the_ratepayer_a_payment():
+    # 52 x 424.60 less 30% x (10,000 - 8,320) = 21,575.20, and tax of 3,252.92.
+    # With 10,000 invested: 34,828.12, a cut of 202.
+    adult = {
+        "age": {"2027": 45, "2028": 46},
+        "has_partner": {"2027": True, "2028": True},
+    }
+    care = {
+        "receiving_supported_living_payment": {"2027": True},
+        "supported_living_payment_in_residential_care": {"2027": True},
+    }
+    home = _home(
+        {
+            "p": _claimant(1_360, 2028, investment_income={"2027": 10_000}, **adult),
+            "s": _person(**adult, **care),
+        }
+    )
+    home["households"] = {"h": {"members": ["p"]}, "i": {"members": ["s"]}}
+    assert _rebates(home, 2028)[0] == pytest.approx(598)
+
+
+def test_an_undated_child_elsewhere_raises():
+    home = _sole_parent()
+    home["people"]["k"] = _person(age=5)
+    for group in ("families", "benefit_units"):
+        next(iter(home[group].values()))["children"].append("k")
+    home["households"]["i"] = {"members": ["k"]}
+    with pytest.raises(ValueError, match="enter age for 2026"):
+        _rebates(home)
+    home["people"]["k"] = _person(age=_ages(5))
+    assert _rebates(home)[0] == pytest.approx(229)
+
+
 def test_missing_ages_of_the_year_before_raise():
     pensioner = _claimant(
         1_360,
