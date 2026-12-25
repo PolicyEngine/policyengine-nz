@@ -653,10 +653,11 @@ def _whole_dollars_of_the_year(weekly):
     """Drop the part-dollar once, from the year's income.
 
     Regulation 205 and Schedule 6 of the Social Security Regulations 2018
-    assess income for this payment over 52 weeks. Rounding first stops an
-    annual amount divided by 52 from losing a dollar.
+    assess income for this payment over 52 weeks. Rounding to the cent first
+    stops an annual amount divided by 52 from losing a dollar, also when the
+    model stores the weekly amount in 32 bits.
     """
-    return np.floor(np.round(weekly * WEEKS_IN_YEAR, 6)) / WEEKS_IN_YEAR
+    return np.floor(np.round(weekly * WEEKS_IN_YEAR, 2)) / WEEKS_IN_YEAR
 
 
 def _slp_weekly_personal_earnings(person, period):

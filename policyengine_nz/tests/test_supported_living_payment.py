@@ -867,6 +867,13 @@ def test_child_with_unsupported_childs_benefit(child_income, year, weekly):
         ({"employment_income": 450.99 * 52}, (), 14087.50),
         ({"employment_income": 450 * 52}, (), 14123.20),
         ({"investment_income": 520 * 52}, (), 10847.20),
+        # $33,000 a year entered by the week: 22,079.20 - 1,404 - 0.7 x 20,000.
+        # Stored in 32 bits, 33,000 / 52 comes back a little below $33,000.
+        (
+            {"supported_living_payment_weekly_assessable_income": 33000 / 52},
+            (),
+            6675.20,
+        ),
     ],
 )
 def test_single_income_and_children(inputs, children, annual):
