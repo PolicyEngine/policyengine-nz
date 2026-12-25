@@ -43,7 +43,8 @@ class accommodation_supplement_beneficiary_status(Variable):
     documentation = (
         "Set for an unmodelled main benefit (such as Youth Payment or an "
         "emergency benefit) or to override status per person in a mixed "
-        "population. AUTOMATIC infers status from modelled benefits."
+        "population. AUTOMATIC infers status from modelled benefits, including "
+        "Sole Parent Support and Supported Living Payment."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/"
 
@@ -59,8 +60,8 @@ class accommodation_supplement_is_beneficiary(Variable):
     documentation = (
         "Uses accommodation_supplement_beneficiary_status when set, and "
         "otherwise counts a positive Jobseeker Support, Sole Parent Support, "
-        "Supported Living Payment or NZ Super payment, or "
-        "receipt of a veteran's pension. For Jobseeker Support, set "
+        "Supported Living Payment or NZ Super payment, or receipt of a "
+        "veteran's pension. For Jobseeker Support, set "
         "jobseeker_weekly_assessable_income on the benefit unit to assess the "
         "actual payment after its own income test. Supply "
         "accommodation_supplement_beneficiary_status and "
@@ -123,9 +124,11 @@ class accommodation_supplement_weekly_base_rate(Variable):
     label = "Applicant's assessed weekly base rate under regulation 17"
     documentation = (
         "Uses accommodation_supplement_assessed_weekly_base_rate when at least "
-        "0, and otherwise uses the maximum Jobseeker Support or gross NZ Super "
-        "rates from April 2022 plus the maximum annual eldest-child Family Tax "
-        "Credit divided by 52 where applicable. A single Jobseeker beneficiary "
+        "0, and otherwise uses the maximum Jobseeker Support, Sole Parent "
+        "Support or gross NZ Super rates from April 2022, or Supported Living "
+        "Payment rates from April 2026, plus the maximum annual eldest-child "
+        "Family Tax Credit divided by 52 where applicable. A single Jobseeker "
+        "beneficiary "
         "under 25 uses the rate at age 25, while a single non-beneficiary uses "
         "the appropriate Jobseeker rate including clause 1(a) under age 20 "
         "with a parent. Paragraphs (b), (f) and (h)(ii) omit the words 'if "

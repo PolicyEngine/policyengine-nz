@@ -232,7 +232,7 @@ def test_slp_totally_blind_disregard_blind_subsidy_tax_grossup_and_validation():
 
 def test_slp_cross_program_integration():
     # 1. Single SLP beneficiary (age 35): taxable_income & family_scheme_income include
-    #    net SLP + supported_living_payment_tax; IETC excluded; WEP paid ($450 single);
+    #    net SLP + supported_living_payment_tax; IETC excluded; WEP paid ($450.12 single);
     #    Student Loan s 4 salary/wages includes gross SLP; AS marks beneficiary with SLP base rate.
     sim_single = _sim(
         {
@@ -260,7 +260,7 @@ def test_slp_cross_program_integration():
     )
     assert sim_single.calculate("independent_earner_tax_credit", 2027)[0] == 0.0
     assert sim_single.calculate("winter_energy_payment", 2027)[0] == pytest.approx(
-        450.0, abs=0.01
+        450.12, abs=0.01
     )
     assert bool(
         sim_single.calculate("accommodation_supplement_is_beneficiary", 2027)[0]
@@ -288,7 +288,7 @@ def test_slp_cross_program_integration():
         120.0, abs=0.01
     )
 
-    # 2. Sole Parent Support brings the Winter Energy Payment ($700)
+    # 2. Sole Parent Support brings the Winter Energy Payment ($700.04)
     #    and counts in Student Loan s 4 salary or wages (triggering s 78 on $1,000 investment income).
     sim_sps = _sim(
         {
@@ -307,7 +307,7 @@ def test_slp_cross_program_integration():
         }
     )
     assert sim_sps.calculate("winter_energy_payment", 2027)[0] == pytest.approx(
-        700.0, abs=0.01
+        700.04, abs=0.01
     )
     assert sim_sps.calculate("student_loan_repayment", 2027)[0] == pytest.approx(
         120.0, abs=0.01
@@ -761,7 +761,7 @@ def test_linked_rates(p, s, children, weekly, reverse):
             int(not reverse)
         ] == pytest.approx(27119.04, abs=0.02)
         assert sum(sim.calculate("winter_energy_payment", 2027)) == pytest.approx(
-            700, abs=0.02
+            700.04, abs=0.005
         )
         # Both rates and the under-16 child amount: 378.47 + 521.52 + 7,921 / 52.
         assert sim.calculate("accommodation_supplement_weekly_base_rate", 2027)[

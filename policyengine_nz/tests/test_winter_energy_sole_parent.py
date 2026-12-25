@@ -42,20 +42,20 @@ def _check(sim, period, entitled, weekly, payment, rate=700, index=0):
     assert value("winter_energy_payment_weekly_instalment") == pytest.approx(
         weekly, abs=0.001
     )
-    assert value("winter_energy_payment") == pytest.approx(payment, abs=0.15)
+    assert value("winter_energy_payment") == pytest.approx(payment, abs=0.005)
 
 
 @pytest.mark.parametrize(
     "inputs, support, payment",
     [
-        ({}, 27119.04, 700),
-        ({"sole_parent_support_weekly_assessable_income": 956}, 16.64, 700),
+        ({}, 27119.04, 700.04),
+        ({"sole_parent_support_weekly_assessable_income": 956}, 16.64, 700.04),
         ({"sole_parent_support_weekly_assessable_income": 957}, 0, 0),
         ({"age": 19}, 0, 0),
         (
             {"winter_energy_payment_receiving_other_qualifying_benefit": True},
             27119.04,
-            700,
+            700.04,
         ),
         (
             {"winter_energy_payment_qualifying_benefit_status": "NOT_PAYABLE"},
@@ -63,8 +63,8 @@ def _check(sim, period, entitled, weekly, payment, rate=700, index=0):
             0,
         ),
         ({"winter_energy_payment_opted_out": True}, 27119.04, 0),
-        ({"winter_energy_payment_absent_days": 35}, 27119.04, 668.18),
-        ({"child": False, "is_sole_parent": True}, 27119.04, 700),
+        ({"winter_energy_payment_absent_days": 35}, 27119.04, 668.22),
+        ({"child": False, "is_sole_parent": True}, 27119.04, 700.04),
     ],
 )
 def test_parent(inputs, support, payment):
@@ -80,15 +80,16 @@ def test_first_year_with_modelled_support():
     assert sim.calculate("sole_parent_support", "2023")[0] == pytest.approx(
         22929.92, abs=0.01
     )
-    _check(sim, "2023", True, 31.82, 700)
+    _check(sim, "2023", True, 31.82, 700.04)
 
 
 @pytest.mark.parametrize(
-    "period, rate, weekly", [("2022", 700, 31.82), ("2021", 1400, 63.64)]
+    "period, rate, weekly, payment",
+    [("2022", 700, 31.82, 700.04), ("2021", 1400, 63.64, 1400.08)],
 )
-def test_grant_before_modelled_rates(period, rate, weekly):
+def test_grant_before_modelled_rates(period, rate, weekly, payment):
     sim = _simulate(_family(period))
-    _check(sim, period, True, weekly, rate, rate=rate)
+    _check(sim, period, True, weekly, payment, rate=rate)
 
 
 @pytest.mark.parametrize(
@@ -100,7 +101,7 @@ def test_only_first_adult_paid(adults):
     assert sim.calculate("sole_parent_support", "2027")[
         adults.index("parent")
     ] == pytest.approx(27119.04, abs=0.01)
-    _check(sim, "2027", True, 31.82, 700)
+    _check(sim, "2027", True, 31.82, 700.04)
     _check(sim, "2027", False, 0, 0, index=1)
 
 
@@ -113,5 +114,5 @@ def test_separate_households():
     situation["people"]["jobseeker"]["receiving_jobseeker_support"] = {"2027": True}
     sim = _simulate(situation)
     assert list(sim.calculate("winter_energy_payment", "2027")) == pytest.approx(
-        [700, 0, 0, 450], abs=0.15
+        [700.04, 0, 0, 450.12], abs=0.005
     )
