@@ -6,7 +6,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 ## Features
 
-- **Tax**: income tax on earnings, investment income, NZ Superannuation, Jobseeker Support and Sole Parent Support; the independent earner tax credit; the FamilyBoost childcare tax credit; New Zealand-based student loan repayments; and the ACC Earners' Levy
+- **Tax**: income tax on earnings, investment income, NZ Superannuation, Jobseeker Support and Sole Parent Support; the independent earner tax credit; the donation tax credit and the payroll donation credit; the FamilyBoost childcare tax credit; New Zealand-based student loan repayments; and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start, Minimum Family Tax Credit
 - **Benefits**: annualised Jobseeker Support and Sole Parent Support net of tax, for a supplied recipient and supplied weekly assessable income, including a linked partner's share of a Jobseeker Support couple rate; annualised gross NZ Superannuation for a supplied recipient, including the hospital, long-term residential care and saved couple rates; the annualised payable Accommodation Supplement, after the income reduction and rounding, with its cash assets test; and the Winter Energy Payment
 - **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
@@ -51,10 +51,11 @@ print(f"ACC levy: ${acc_levy[0]:,.2f}")
 
 ### Tax System (Inland Revenue Department)
 - **Personal income tax**: the progressive schedule for each tax year from 2021-22 (period `2022`). To 2023-24, rates of 10.5%, 17.5%, 30%, 33% and 39% start at $0, $14,000, $48,000, $70,000 and $180,000. From 2025-26, the same rates start at $0, $15,600, $53,500, $78,100 and $180,000, and 2024-25 uses the composite schedule that the Taxation (Budget Measures) Act 2024 sets for the year of the change. The tax applies to employment, self-employment and investment income from 2021-22, and from the 2022-23 tax year (period `2023`) also to gross NZ Superannuation, and to Jobseeker Support and Sole Parent Support with the income tax that the model assumes MSD pays on each (`jobseeker_support_tax`, `sole_parent_support_tax`). The model assumes MSD pays that tax to Inland Revenue on top of the benefit, as section 350(2) of the Social Security Act 2018 allows, so it does not come out of the benefit, and estimates it from the benefit alone. `income_tax` is the year's liability on all the modelled income before credits. `income_tax - jobseeker_support_tax - sole_parent_support_tax` is the balance after MSD's payments, which is negative when a loss brings the liability below them.
-- **Independent earner tax credit** (section LC 13, with sections LC 14 and LC 15 for 2024-25), from the 2022-23 tax year. `income_tax_after_credits` subtracts it from `income_tax`, never below zero.
+- **Independent earner tax credit** (section LC 13, with sections LC 14 and LC 15 for 2024-25), from the 2022-23 tax year. `income_tax_after_credits` subtracts it and the payroll donation credit from `income_tax`, never below zero.
 - **FamilyBoost** (subpart MH): the childcare tax credit on licensed early childhood education fees, summed over the four quarters of the tax year, from 1 July 2024.
 - **Student loan repayments**: payroll deductions and the end-of-year repayment obligation for a New Zealand-based borrower, from 1 April 2022.
 - **ACC Earners' Levy** on liable employee earnings, capped by tax year: an annual estimate at the GST-inclusive rate Inland Revenue publishes. It does not compute PAYE deductions pay by pay. A bare year uses the rate and cap in force on 1 January of that year, so `2025` uses those of the tax year from April 2024 to March 2025.
+- **Donation tax credits** (subpart LD): the refundable donation tax credit on gifts up to taxable income and, from 1 April 2027, up to $100,000; and the payroll donation credit on gifts from pay. Of the two, `income_tax_after_credits` subtracts only the payroll donation credit. Split a shared receipt between partners before you enter it. The amounts are not cut to the cent.
 - **GST**: the model stores the 15% rate as a parameter and does not calculate GST.
 
 ### Working for Families (Inland Revenue Department)
