@@ -10,6 +10,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start, Minimum Family Tax Credit
 - **Benefits**: annualised Jobseeker Support and Sole Parent Support net of tax, for a supplied recipient and supplied weekly assessable income, including a linked partner's share of a Jobseeker Support couple rate; annualised Supported Living Payment net of tax from 1 April 2026, for a supplied recipient, with the extra payment for blind people who work kept apart and treated as tax free; the basic Youth Payment and Young Parent Payment net of tax, for a supplied grant and weeks; annualised gross NZ Superannuation for a supplied recipient, including the hospital, long-term residential care and saved couple rates; the annualised payable Accommodation Supplement, after the income reduction and rounding, with its cash assets test; and the Winter Energy Payment
 - **Paid parental leave**: the gross payment for up to 26 weeks, for employees and self-employed people, from the weeks and weekly pay supplied for each parent; the model counts it only in the income test of the Youth Payment and Young Parent Payment, and doesn't yet tax it
+- **Council rates**: the rates rebate for homeowners with a low income
 - **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
 - **Care of another person's child**: annualised Orphan's Benefit and Unsupported Child's Benefit basic rates, for a supplied grant
 - **Parameters that no formula uses yet**: the GST rate
@@ -93,6 +94,9 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 
 ### Care of Another Person's Child (Work and Income)
 - **Orphan's Benefit** (sections 43 to 45, Schedule 4 Part 4) and **Unsupported Child's Benefit** (sections 46 to 48, Schedule 4 Part 5): the tax-free annualised basic rate, from period `2027`, for a child that `receiving_orphans_benefit` or `receiving_unsupported_childs_benefit` marks for that year. The weekly rate from 1 April 2026 is $301.53 under age 5, $303.62 from 5 to 9, $327.16 from 10 to 13 and $350.58 from 14. The yearly amount falls by $1 for each complete dollar of the child's yearly income, other than their own earnings, above half of the yearly rate. The clothing, holiday and birthday allowances are left out. A child for whom the model pays one of these benefits does not count for the Family Tax Credit, the Minimum Family Tax Credit, Jobseeker Support rates, or the rates and caps of the Accommodation Supplement
+
+### Council Rates (Department of Internal Affairs)
+- **Rates rebate** (Rates Rebate Act 1973, section 3): up to $830 for the rating year from July 2026 to June 2027 (period `2027`), for a homeowner whose income in the tax year before is low enough. The model starts with the rating year from July 2024. Enter the income and the ages of the year before too, or the total in `rates_rebate_household_income_override`.
 
 ### Retirement Savings
 - **KiwiSaver**: calculates annual employee payroll deductions (`kiwisaver_employee_contribution`), compulsory employer contributions (`kiwisaver_employer_contribution`), and government contributions / member tax credit (`kiwisaver_government_contribution`), including the Budget 2025 phase-in (3.5% from 1 April 2026, 4% from 1 April 2028, subpart 3B 3% temporary rate reduction, 25% match up to $260.72, and the $180,000 taxable-income cap from 1 July 2025).
