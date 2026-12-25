@@ -117,7 +117,8 @@ class charitable_donations(Variable):
         "not split receipts. Enter each partner's share without exceeding the "
         "receipt in total. Inland Revenue's December 2025 sharing guidance "
         "predates the cap. The model takes no position on whether splitting "
-        "one gift above $100,000 allows a couple to use two limits."
+        "one gift above $100,000 allows a couple to use two limits. "
+        "Read for the queried year only."
     )
     reference = (
         LD1_URL,
@@ -154,7 +155,8 @@ class donation_tax_credit_is_absentee(Variable):
     documentation = (
         "True only if the person was never resident in New Zealand during "
         "the tax year (YA 1), excluding them from the LD 1 credit under "
-        "LD 2(a). A part-year resident is not an absentee."
+        "LD 2(a). A part-year resident is not an absentee. Read for the "
+        "queried year only."
     )
     reference = (LD2_URL, YA1_URL)
 
@@ -171,8 +173,9 @@ class payroll_donation_credit_limit(Variable):
         "for the exact credit. The default -1 estimates the limit from the "
         "annual scale on employment_income alone. This works for even pay "
         "and gifts under the ordinary scale. Supply the sum for uneven pay "
-        "or gifts, gifts in only some periods, a second job's tax code or "
-        "code ME. The limit applies only to the queried year."
+        "or gifts, gifts in only some periods, code ME, or a secondary tax "
+        "code (a second job, or a job beside NZ Superannuation or a benefit). "
+        "The limit applies only to the queried year."
     )
     reference = (LD4_URL,)
     unit = NZD
@@ -382,7 +385,14 @@ class total_donation_tax_credits(Variable):
         "income_tax_after_credits already accounts for the payroll credit, "
         "so do not subtract this total from it."
     )
-    reference = (LD1_URL, LD2_URL, LD4_URL, "https://www.ird.govt.nz/payroll-giving")
+    reference = (
+        LD1_URL,
+        LD2_URL,
+        LD4_URL,
+        "https://www.ird.govt.nz/payroll-giving",
+        "https://www.ird.govt.nz/income-tax/income-tax-for-individuals/"
+        "individual-tax-credits/donation-tax-credits/about-donation-tax-credits",
+    )
     unit = NZD
 
     def formula(person, period, parameters):

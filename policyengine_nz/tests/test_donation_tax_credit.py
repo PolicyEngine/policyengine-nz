@@ -351,6 +351,15 @@ def test_payroll_limit_uses_pay_alone(period):
         )
 
 
+def test_unsupported_year_raises_independent_earner_error_first():
+    # Neither credit covers this year. The independent earner credit is read
+    # first, so its message is the one that the user sees.
+    period = "year:2026-07"
+    sim = _donors(period, donor=dict(employment_income=60_000, payroll_donations=300))
+    with pytest.raises(ValueError, match="Independent earner tax credit"):
+        sim.calculate("income_tax_after_credits", period)
+
+
 def test_payroll_credit_excludes_other_income_and_losses():
     sim = _donors(
         2027,
