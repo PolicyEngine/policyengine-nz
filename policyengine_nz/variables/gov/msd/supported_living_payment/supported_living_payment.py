@@ -7,6 +7,7 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
+    partner_value,
 )
 from policyengine_nz.working_for_families import entity_values
 
@@ -87,7 +88,8 @@ CARE_CONDITIONS = (
     "Care must be long-term in a hospital or rest home because of a disability "
     "and must not be means assessed under Part 6 of the Residential Care and "
     "Disability Support Services Act 2018. Enter both partners in one benefit "
-    "unit and household to calculate the outside partner's derived payment, and "
+    "unit to calculate the outside partner's payment. They can be in different "
+    "households. Also "
     "leave that partner's supported_living_payment to the model: an amount "
     "entered for them counts as a benefit of their own."
 )
@@ -146,8 +148,11 @@ class supported_living_payment_has_dependent_child(Variable):
         "Explicit flag indicating the beneficiary has one or more dependent "
         "children for Schedule 4 Part 3 rates and section 40(1)(c) caring "
         "minimum age, in addition to any under-18 child in the benefit unit "
-        "after exclusions. Either partner's is_sole_parent is a fallback only "
-        "when no dependent children or exclusions are recorded."
+        "after exclusions. accommodation_supplement_dependent_children can add "
+        "children outside the unit, and "
+        "accommodation_supplement_excluded_children can leave children out. "
+        "Either partner's is_sole_parent is a fallback only when no dependent "
+        "children or exclusions are recorded."
     )
     reference = SCH4_PT3
 
@@ -303,17 +308,13 @@ def _slp_partner_and_child_context(person, period, parameters):
     unit = person.benefit_unit
     adult = person.has_role(BenefitUnit.ADULT)
     child_role = person.has_role(BenefitUnit.CHILD)
-    household = person.household.members_entity_id
 
     def partner_sum(values):
         return unit.sum(values, role=BenefitUnit.ADULT) - values
 
-    with_partner = (
-        adult
-        & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-        & (unit.sum(has_partner, role=BenefitUnit.ADULT) == 2)
-        & (partner_sum(household) == household)
-    )
+    # As for the Accommodation Supplement, a supplied benefit unit links
+    # partners who live apart, such as one in care and one at home.
+    with_partner = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
 
     tbs_vars = person.simulation.tax_benefit_system.variables
     fin_indep = np.asarray(
@@ -336,7 +337,16 @@ def _slp_partner_and_child_context(person, period, parameters):
             )
     with np.errstate(invalid="ignore"):
         dependent = child_role & (age < DEPENDENT_CHILD_AGE_LIMIT) & ~fin_indep
-    total = unit.sum(dependent, role=BenefitUnit.CHILD)
+    # A count entered for children who aren't in the unit, as for the
+    # Accommodation Supplement. Partners report the same children.
+    entered = np.asarray(
+        entity_values(person, "accommodation_supplement_dependent_children", period),
+        dtype=np.int64,
+    )
+    total = np.maximum(
+        unit.sum(dependent, role=BenefitUnit.CHILD),
+        np.maximum(entered, np.where(with_partner, partner_sum(entered), 0)),
+    )
     marked = unit.sum(dependent & excluded_care_child, role=BenefitUnit.CHILD)
     reported = np.asarray(
         entity_values(person, "accommodation_supplement_excluded_children", period),

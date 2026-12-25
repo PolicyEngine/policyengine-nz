@@ -288,7 +288,7 @@ def test_slp_cross_program_integration():
         120.0, abs=0.01
     )
 
-    # 2. Sole Parent Support also qualifies automatically for Winter Energy Payment ($700)
+    # 2. Sole Parent Support brings the Winter Energy Payment ($700)
     #    and counts in Student Loan s 4 salary or wages (triggering s 78 on $1,000 investment income).
     sim_sps = _sim(
         {
@@ -674,7 +674,7 @@ SOLE = {"is_sole_parent": True}
 EXCLUDED = {"accommodation_supplement_excluded_children": 1}
 
 
-def _household(p, s=None, children=(), reverse=False, year=2027):
+def _household(p, s=None, children=(), reverse=False, year=2027, apart=False):
     adults = {"p": p} if s is None else {"p": p, "s": s}
     if reverse:
         adults = dict(reversed(list(adults.items())))
@@ -699,7 +699,8 @@ def _household(p, s=None, children=(), reverse=False, year=2027):
                 "other": {"adults": ["other"]},
             },
             "households": {
-                "home": {"members": members},
+                "home": {"members": [m for m in members if not apart or m != "p"]},
+                **({"care": {"members": ["p"]}} if apart else {}),
                 "other": {"members": ["other"]},
             },
         }
@@ -762,10 +763,19 @@ def test_linked_rates(p, s, children, weekly, reverse):
         assert sum(sim.calculate("winter_energy_payment", 2027)) == pytest.approx(
             700, abs=0.02
         )
+        # Both rates and the under-16 child amount: 378.47 + 521.52 + 7,921 / 52.
+        assert sim.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+            :2
+        ] == pytest.approx([1052.32] * 2, abs=0.02)
 
 
-def test_care_base_rate():
-    sim = _household(GRANT | CARE, {})
+@pytest.mark.parametrize("apart", [False, True])
+def test_care_payments_and_base_rate(apart):
+    # A supplied benefit unit links partners who live apart, as care makes them.
+    sim = _household(GRANT | CARE, {}, apart=apart)
+    assert sim.calculate("supported_living_payment", 2027) == pytest.approx(
+        [18757.44, 22079.20, 0], abs=0.02
+    )
     assert sim.calculate("accommodation_supplement_weekly_base_rate", 2027)[
         :2
     ] == pytest.approx([785.32] * 2, abs=0.02)
@@ -780,6 +790,13 @@ def test_care_base_rate():
         (SOLE, (True,), 22079.20),
         (SOLE, (), 30261.92),
         (SOLE | EXCLUDED, (), 22079.20),
+        # Children counted for the Accommodation Supplement but not in the unit.
+        ({"accommodation_supplement_dependent_children": 1}, (), 30261.92),
+        (
+            EXCLUDED | {"accommodation_supplement_dependent_children": 1},
+            (),
+            22079.20,
+        ),
         ({"investment_income": 251.99 * 52}, (), 20603.10),
         ({"investment_income": 160.99 * 52}, (), 22063.90),
         ({"employment_income": 450.99 * 52}, (), 14087.50),

@@ -3,6 +3,7 @@
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import (
+    ETERNITY,
     NZD,
     WEEKS_IN_YEAR,
     YEAR,
@@ -13,6 +14,7 @@ from policyengine_nz.model_api import (
     np,
     where,
 )
+from policyengine_nz.working_for_families import entity_values
 
 
 def calculation_amount(values):
@@ -28,16 +30,20 @@ def total_dependent_children(person, period):
     """Count dependent children from explicit inputs or linked under-18 child roles."""
     linked = where(
         person.has_role(BenefitUnit.ADULT),
-        person.benefit_unit.sum(person("age", period) < 18, role=BenefitUnit.CHILD),
+        person.benefit_unit.sum(
+            entity_values(person, "age", period) < 18, role=BenefitUnit.CHILD
+        ),
         0,
     )
-    return max_(person("accommodation_supplement_dependent_children", period), linked)
+    return max_(
+        entity_values(person, "accommodation_supplement_dependent_children", period),
+        linked,
+    )
 
 
 def _partner_sps_sole_parent(person, period):
     """Whether a linked partnered adult receives Sole Parent Support as a sole parent."""
     from policyengine_core.errors import ParameterNotFoundError
-    from policyengine_nz.working_for_families import entity_values
 
     try:
         sps_min_age = person.simulation.tax_benefit_system.parameters(
@@ -68,36 +74,45 @@ def _partner_sps_sole_parent(person, period):
     return partnered_pair & (partner_value(person, sps_sole_parent.astype(int)) > 0)
 
 
-def schedule_4_included_children(person, period):
-    """Count non-excluded dependent children for Schedule 4 rates and caps."""
-    explicit = person("accommodation_supplement_dependent_children", period)
-    linked = where(
-        person.has_role(BenefitUnit.ADULT),
-        person.benefit_unit.sum(person("age", period) < 18, role=BenefitUnit.CHILD),
-        0,
+def schedule_4_child_counts(person, period, partnered_beneficiary=None):
+    """Return included and excluded children for Schedule 4 rates and caps."""
+    total = total_dependent_children(person, period)
+    excluded = entity_values(
+        person, "accommodation_supplement_excluded_children", period
     )
-    excluded = person("accommodation_supplement_excluded_children", period)
-    has_count_or_linked = (explicit > 0) | (linked > 0) | (excluded > 0)
-    included = max_(max_(explicit, linked) - excluded, 0)
     fallback = (
-        person("is_sole_parent", period)
-        | person("jobseeker_has_dependent_child", period)
+        entity_values(person, "is_sole_parent", period)
+        | entity_values(person, "jobseeker_has_dependent_child", period)
         | _partner_sps_sole_parent(person, period)
     ).astype(int)
-    return where(has_count_or_linked, included, fallback)
+    if partnered_beneficiary is not None and partnered_beneficiary.any():
+        # For regulation 17(2)(d), both rates cover the same children. A
+        # clause 7 exclusion reported by either adult counts only once.
+        both = partnered_beneficiary & (
+            partner_value(person, partnered_beneficiary.astype(int)) > 0
+        )
+
+        def couple_count(count):
+            return where(both, max_(count, partner_value(person, count)), count)
+
+        total = couple_count(total)
+        excluded = couple_count(excluded)
+        fallback = couple_count(fallback)
+    included = where((total > 0) | (excluded > 0), max_(total - excluded, 0), fallback)
+    return included, excluded
 
 
-def schedule_4_has_children(person, period):
-    """Return whether the applicant has dependent children under Schedule 4."""
-    return schedule_4_included_children(person, period) > 0
+def schedule_4_included_children(person, period):
+    """Count non-excluded dependent children for Schedule 4 rates and caps."""
+    return schedule_4_child_counts(person, period)[0]
 
 
 def has_asset_dependent_child(person, period):
     """Return whether a child raises the asset limit or deeming threshold."""
     return (
         (total_dependent_children(person, period) > 0)
-        | person("is_sole_parent", period)
-        | person("jobseeker_has_dependent_child", period)
+        | entity_values(person, "is_sole_parent", period)
+        | entity_values(person, "jobseeker_has_dependent_child", period)
         | _partner_sps_sole_parent(person, period)
     )
 
@@ -106,17 +121,27 @@ def regulation_community_spouse(person, period, parameters):
     thresholds = parameters(
         period
     ).gov.msd.accommodation_supplement.income_test.thresholds
-    return thresholds.community_spouse_rules & person(
-        "accommodation_supplement_is_community_spouse", period
+    return thresholds.community_spouse_rules & entity_values(
+        person, "accommodation_supplement_is_community_spouse", period
     )
 
 
 def partner_value(person, values):
-    """Find the other adult's value in a benefit unit with two adults."""
+    """Find the other adult in an explicit unit or a shared household."""
     unit = person.benefit_unit
     adult = person.has_role(BenefitUnit.ADULT)
+
+    def partner_sum(amounts):
+        return unit.sum(amounts, role=BenefitUnit.ADULT) - amounts
+
+    # As for Winter Energy Payment, Core's default unit can span unrelated
+    # households. An explicit unit can link partners who live apart.
+    explicit = entity_values(person, "benefit_unit_is_explicit", ETERNITY)
     linked = adult & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
-    return where(linked, unit.sum(values, role=BenefitUnit.ADULT) - values, 0)
+    if not explicit.all():
+        household = person.household.members_entity_id
+        linked &= explicit | (partner_sum(household) == household)
+    return where(linked, partner_sum(values), 0)
 
 
 def has_explicit_input(person, variable_name: str, period) -> bool:
@@ -134,11 +159,13 @@ def has_explicit_input(person, variable_name: str, period) -> bool:
 
 
 def _calculated_person_weekly_income(person, period):
-    assessed = person("accommodation_supplement_assessed_weekly_income", period)
+    assessed = entity_values(
+        person, "accommodation_supplement_assessed_weekly_income", period
+    )
     annual = (
-        calculation_amount(person("employment_income", period))
-        + calculation_amount(person("self_employment_income", period))
-        + calculation_amount(person("investment_income", period))
+        calculation_amount(entity_values(person, "employment_income", period))
+        + calculation_amount(entity_values(person, "self_employment_income", period))
+        + calculation_amount(entity_values(person, "investment_income", period))
     )
     return where(
         assessed >= 0,
@@ -147,24 +174,25 @@ def _calculated_person_weekly_income(person, period):
     )
 
 
-def _person_weekly_income(person, period):
-    """Preserve float64 precision for derived incomes while respecting direct inputs."""
-    calculated = _calculated_person_weekly_income(person, period)
-    stored = person("accommodation_supplement_weekly_assessable_income", period)
-    use_calculated = (
-        not has_explicit_input(
-            person, "accommodation_supplement_weekly_assessable_income", period
-        )
-    ) & (calculated.astype(stored.dtype) == stored)
+def stored_or_calculated_amount(person, name, period, calculated):
+    """Respect explicit inputs and recover full precision for derived amounts."""
+    stored = entity_values(person, name, period)
+    if has_explicit_input(person, name, period):
+        return calculation_amount(stored)
     return where(
-        use_calculated,
+        calculated.astype(stored.dtype) == stored,
         calculated,
         calculation_amount(stored),
     )
 
 
 def relevant_weekly_income(person, period, includes_partner):
-    own = _person_weekly_income(person, period)
+    own = stored_or_calculated_amount(
+        person,
+        "accommodation_supplement_weekly_assessable_income",
+        period,
+        _calculated_person_weekly_income(person, period),
+    )
     return own + where(includes_partner, partner_value(person, own), 0)
 
 
@@ -181,16 +209,16 @@ def partnered_jobseeker_rates(rates, has_children):
 
 def partner_jobseeker_awards(person, period, parameters):
     """Identify the partner's award for Schedule 4 Part 1 clauses 1(g) and (h)."""
-    age = person("age", period)
+    age = entity_values(person, "age", period)
     super_age = parameters(
         period
     ).gov.msd.superannuation.payment_rates.eligibility.age_threshold
-    jobseeker = person("receiving_jobseeker_support", period) & (age >= 16)
+    jobseeker = entity_values(person, "receiving_jobseeker_support", period) & (
+        age >= 16
+    )
     sps_min_age = parameters(
         period
     ).gov.msd.sole_parent_support.payment_rates.eligibility.minimum_age
-    from policyengine_nz.working_for_families import entity_values
-
     direct_sps = (
         np.asarray(
             entity_values(person, "sole_parent_support", period), dtype=np.float64
@@ -209,15 +237,16 @@ def partner_jobseeker_awards(person, period, parameters):
 
     slp = slp_eligible_grant_mask(person, period, parameters)
     super_or_pension = (
-        person("receiving_nz_super", period) & (age >= super_age)
-    ) | person("receiving_veterans_pension", period)
+        entity_values(person, "receiving_nz_super", period) & (age >= super_age)
+    ) | entity_values(person, "receiving_veterans_pension", period)
     linked_main = partner_value(person, (jobseeker | sps | slp).astype(int)) > 0
     linked_super = partner_value(person, super_or_pension.astype(int)) > 0
     partner_main = linked_main | (
-        person("jobseeker_partner_has_main_benefit", period) & ~linked_super
+        entity_values(person, "jobseeker_partner_has_main_benefit", period)
+        & ~linked_super
     )
-    partner_super = linked_super | person(
-        "jobseeker_partner_has_super_or_veterans_pension", period
+    partner_super = linked_super | entity_values(
+        person, "jobseeker_partner_has_super_or_veterans_pension", period
     )
     return partner_main, partner_super
 
@@ -287,7 +316,9 @@ class accommodation_supplement_relevant_weekly_income(Variable):
     )
 
     def formula_2018_11_26(person, period, parameters):
-        partnered = person("accommodation_supplement_is_partnered", period)
+        partnered = entity_values(
+            person, "accommodation_supplement_is_partnered", period
+        )
         community_spouse = regulation_community_spouse(person, period, parameters)
         return relevant_weekly_income(person, period, partnered & ~community_spouse)
 
@@ -312,11 +343,15 @@ class accommodation_supplement_weekly_income_level(Variable):
     def formula_2022_04_01(person, period, parameters):
         jobseeker = parameters(period).gov.msd.jobseeker
         rates = jobseeker.payment_rates.rates
-        sole_parent = person("is_sole_parent", period)
-        partnered = person("accommodation_supplement_is_partnered", period)
-        has_children = schedule_4_has_children(person, period)
+        sole_parent = entity_values(person, "is_sole_parent", period)
+        partnered = entity_values(
+            person, "accommodation_supplement_is_partnered", period
+        )
+        has_children = schedule_4_included_children(person, period) > 0
         clause_6 = partnered & sole_parent & has_children
-        youngest_14 = person("jobseeker_youngest_child_14_or_over", period)
+        youngest_14 = entity_values(
+            person, "jobseeker_youngest_child_14_or_over", period
+        )
         partner_main, partner_super = partner_jobseeker_awards(
             person, period, parameters
         )
@@ -382,9 +417,11 @@ class accommodation_supplement_weekly_income_reduction(Variable):
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
-        partnered = person("accommodation_supplement_is_partnered", period)
+        partnered = entity_values(
+            person, "accommodation_supplement_is_partnered", period
+        )
         assets = calculation_amount(
-            person("accommodation_supplement_cash_assets", period)
+            entity_values(person, "accommodation_supplement_cash_assets", period)
         )
         has_children = has_asset_dependent_child(person, period)
         asset_threshold = where(
@@ -400,18 +437,17 @@ class accommodation_supplement_weekly_income_reduction(Variable):
             )
         )
         community_spouse = regulation_community_spouse(person, period, parameters)
-        computed_income = relevant_weekly_income(
-            person, period, partnered & ~community_spouse
+        income = stored_or_calculated_amount(
+            person,
+            "accommodation_supplement_relevant_weekly_income",
+            period,
+            relevant_weekly_income(person, period, partnered & ~community_spouse),
         )
-        stored_income = person(
-            "accommodation_supplement_relevant_weekly_income", period
+        level = entity_values(
+            person, "accommodation_supplement_weekly_income_level", period
         )
-        income = where(
-            computed_income.astype(stored_income.dtype) == stored_income,
-            computed_income,
-            calculation_amount(stored_income),
-        )
-        level = person("accommodation_supplement_weekly_income_level", period)
         excess = np.floor(np.round(np.maximum(income + deemed - level, 0), 9))
-        beneficiary = person("accommodation_supplement_is_beneficiary", period)
+        beneficiary = entity_values(
+            person, "accommodation_supplement_is_beneficiary", period
+        )
         return where(beneficiary, 0, excess * thresholds.income_reduction_rate)

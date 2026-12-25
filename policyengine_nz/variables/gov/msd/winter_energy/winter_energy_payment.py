@@ -104,14 +104,16 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
     label = "Qualifying benefit status for Winter Energy Payment"
     documentation = (
         "Whether the person receives a qualifying benefit that is payable "
-        "(section 72(1)). AUTOMATIC checks modelled nz_superannuation > 0, "
-        "jobseeker_support > 0, sole_parent_support > 0 (from 1 April 2022), "
-        "supported_living_payment > 0 (from 1 April 2026; earlier periods "
-        "check the corresponding receiving_* flags), "
-        "receiving_veterans_pension, and "
-        "winter_energy_payment_receiving_other_qualifying_benefit. Before "
-        "1 April 2026, entering any SLP amount sets aside the SLP grant flag "
-        "for everyone in the run. Enter amounts for all recipients or none."
+        "(section 72(1)). From 1 April 2022, AUTOMATIC checks for a positive "
+        "amount of nz_superannuation, jobseeker_support or sole_parent_support, "
+        "and of supported_living_payment. For earlier periods it checks "
+        "receiving_nz_super, receiving_jobseeker_support, "
+        "receiving_sole_parent_support or receiving_supported_living_payment. "
+        "Supported Living Payment rates start on 1 April 2026, so from 1 April "
+        "2022 until then its flag counts too, unless anyone in the run has an "
+        "entered amount: enter amounts for all recipients or for none. "
+        "In all periods it also checks receiving_veterans_pension and "
+        "winter_energy_payment_receiving_other_qualifying_benefit."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
 
