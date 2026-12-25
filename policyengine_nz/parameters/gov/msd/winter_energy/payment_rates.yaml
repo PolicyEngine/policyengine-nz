@@ -45,8 +45,10 @@ winter_period_weeks:
     unit: weeks
     label: Winter period weeks
     reference:
-      - title: Social Security Act 2018, sections 71 and 74(1)(a)
-        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783232.html
+      - title: Social Security Act 2018, section 71
+        href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS4443/
+      - title: Social Security Act 2018, section 74(1)(a)
+        href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS4446/
   values:
     2018-07-01: 13
     2019-05-01: 22
@@ -57,7 +59,7 @@ winter_period_fortnights:
     label: Winter period fortnights
     reference:
       - title: Social Security Act 2018, section 74(1)(b)
-        href: https://www.legislation.govt.nz/act/public/2018/0032/latest/DLM6783236.html
+        href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS4446/
       - *fp_2017
   values:
     2018-07-01: 6

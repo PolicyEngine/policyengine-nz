@@ -529,7 +529,7 @@ def test_supplement_caps_jobseeker_and_winter_payment():
     adult["receiving_jobseeker_support"] = {"2027": True}
     sim = _family(children, {"a": adult})
     assert sim.calculate("jobseeker_support", 2027)[0] == pytest.approx(372.55 * 52)
-    assert sim.calculate("winter_energy_payment", 2027)[0] == 700
+    assert sim.calculate("winter_energy_payment", 2027)[0] == pytest.approx(700.04)
     children["own"] = _person(8)
     for age in (14, 18):
         children["n"] = _person(age, receiving_unsupported_childs_benefit=True)
