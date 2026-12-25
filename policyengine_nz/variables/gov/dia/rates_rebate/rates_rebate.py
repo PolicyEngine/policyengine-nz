@@ -1,10 +1,7 @@
-"""Rates Rebate scheme calculation (Rates Rebate Act 1973, ss 3-5)."""
+"""Rates rebate for homeowners with a low income (Rates Rebate Act 1973)."""
 
 from datetime import date
-from decimal import Decimal, ROUND_FLOOR
 
-from policyengine_core import periods
-from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.periods import Instant, Period
 from policyengine_core.variables import QuantityType
 
@@ -13,289 +10,291 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
-from policyengine_nz.working_for_families import entity_values, iso_dates
+from policyengine_nz.working_for_families import (
+    EIGHTEEN_YEARS,
+    add_cents,
+    add_months,
+    birth_dates,
+    caregivers,
+    entity_values,
+    positive,
+    tax_year,
+    whole_cents,
+)
 
-RRA = "https://www.legislation.govt.nz/act/public/1973/0005/latest/"
-DEPENDENT_CHILD_AGE_LIMIT = 18.0
+RRA = "https://www.legislation.govt.nz/act/public/1973/5/en/latest/"
 
-
-def _has_recorded_explicit_input(person, name: str, period) -> bool:
-    """Check explicit input while recording a store_history dependency for branches."""
-    store_history = getattr(person.simulation, "_store_history", None)
-    if store_history is not None:
-        store_history.record_store(name, period, next_sequence_number())
-    return has_explicit_input(person, name, period)
-
-
-def _rating_year_end(period) -> int:
-    """Return the ending calendar year of the 1 July-30 June rating year."""
-    return period.start.year + 1 if period.start.month >= 7 else period.start.year
-
-
-def _rating_year_periods(period) -> tuple:
-    """Return equivalent annual period keys for the same 1 July-30 June rating year."""
-    end_year = _rating_year_end(period)
-    bare = Period((YEAR, Instant((end_year, 1, 1)), 1))
-    july = Period((YEAR, Instant((end_year - 1, 7, 1)), 1))
-    if period == bare:
-        return (bare, july)
-    if period == july:
-        return (july, bare)
-    return (period,)
-
-
-def _preceding_tax_year(period):
-    """Return the preceding NZ tax year (ending 31 March before 1 July start)."""
-    end_year = _rating_year_end(period)
-    return Period((YEAR, Instant((end_year - 1, 1, 1)), 1))
-
-
-def _has_post_load_set_input(person, name: str, period) -> bool:
-    """Return True if Simulation.set_input updated `name` at `period` after initial load."""
-    holder = person.get_holder(name)
-    storage = getattr(holder, "_memory_storage", None)
-    seq_map = getattr(storage, "_sequence_numbers", None)
-    if not isinstance(seq_map, dict):
-        return False
-    cur_seq = seq_map.get(f"default:{period}")
-    if cur_seq is None:
-        return False
-    root = getattr(person.simulation, "_root_simulation", person.simulation)
-    store_history = getattr(root, "_store_history", None)
-    first_stored = getattr(store_history, "_first_stored", None)
-    if not isinstance(first_stored, dict):
-        return False
-    per_var = first_stored.get(name)
-    if not isinstance(per_var, dict):
-        return False
-    first_seq = per_var.get(period)
-    return first_seq is None or cur_seq > first_seq
+# Each of these inputs holds for the rating year it is given for and no other.
+RATING_YEAR_INPUTS = (
+    "rates_payable_before_rebate",
+    "rates_rebate_household_income_override",
+    "rates_rebate_dependants",
+    "rates_rebate_is_residential_ratepayer",
+    "rates_rebate_supergold_card_status",
+)
+TAXABLE_INCOMES = ("employment_income", "self_employment_income", "investment_income")
+# Each benefit's flag, with the payment and the income tax that MSD pays on it.
+BENEFITS = {
+    "receiving_nz_super": ("nz_superannuation",),
+    "receiving_jobseeker_support": ("jobseeker_support", "jobseeker_support_tax"),
+    "receiving_sole_parent_support": (
+        "sole_parent_support",
+        "sole_parent_support_tax",
+    ),
+    "receiving_supported_living_payment": (
+        "supported_living_payment",
+        "supported_living_payment_tax",
+    ),
+}
+# The Supported Living Payment flag counts from this day. For an earlier year
+# only an entered amount counts.
+SUPPORTED_LIVING_PAYMENT_START = date(2026, 4, 1)
+# Section 2 leaves the Family Tax Credit out of income, and no other credit.
+FAMILY_CREDITS = ("in_work_tax_credit", "minimum_family_tax_credit", "best_start")
 
 
-def _person_explicit_mask(person, name: str, period) -> np.ndarray:
-    """Return per-person mask of whether `name` was explicitly supplied at `period`."""
-    if not _has_recorded_explicit_input(person, name, period):
-        return np.zeros(person.count, dtype=bool)
-    if _has_post_load_set_input(person, name, period):
-        return np.ones(person.count, dtype=bool)
-    flag_var = f"{name}_is_explicit"
-    if (
-        flag_var in person.simulation.tax_benefit_system.variables
-        and _has_recorded_explicit_input(person, flag_var, period)
-    ):
-        return np.asarray(entity_values(person, flag_var, period), dtype=bool)
-    return np.ones(person.count, dtype=bool)
-
-
-def _rating_period_values(person, name: str, period, default, dtype=None):
-    """Merge per-person inputs across equivalent rating-year keys (period & July alias)."""
-    rating_periods = _rating_year_periods(period)
-    known = np.zeros(person.count, dtype=bool)
-    result = (
-        np.full(person.count, default, dtype=dtype)
-        if dtype is not None
-        else np.full(person.count, default)
+def _is_bare_year(period) -> bool:
+    """Whether a period is one year that starts on 1 January."""
+    return (
+        period.unit == YEAR
+        and period.size == 1
+        and (period.start.month, period.start.day) == (1, 1)
     )
-    for candidate in rating_periods:
-        mask = _person_explicit_mask(person, name, candidate)
-        take = mask & ~known
-        if np.any(take):
-            vals = entity_values(person, name, candidate)
-            if dtype is not None:
-                vals = np.asarray(vals, dtype=dtype)
-            result = np.where(take, vals, result)
-            known |= take
-    return result, known
 
 
-def _prior_stored_periods(person, name: str, before_period) -> list:
-    """Return stored periods strictly before `before_period` in descending order."""
-    holder = person.get_holder(name)
-    storage = getattr(holder, "_memory_storage", None)
-    raw_arrays = getattr(storage, "_arrays", None)
-    if not isinstance(raw_arrays, dict):
-        return []
-    found = []
-    for raw_key in raw_arrays:
-        key_str = (
-            raw_key.split(":", 1)[1]
-            if isinstance(raw_key, str) and ":" in raw_key
-            else raw_key
-        )
-        try:
-            cand = periods.period(key_str)
-        except (ValueError, TypeError):
-            continue
-        if cand.start < before_period.start:
-            found.append(cand)
-    return sorted(found, key=lambda p: p.start, reverse=True)
-
-
-def _rating_carried_values(person, name: str, period, default, dtype):
-    """Read per-person values across rating-year aliases with multi-year per-person carry-over."""
-    values, known = _rating_period_values(person, name, period, default, dtype=dtype)
-    if np.all(known):
-        return values
-    # Walk stored periods strictly before the rating year's July start so an
-    # unrelated person's newer input never wipes out an older person's carried value.
-    july_start = Period((YEAR, Instant((_rating_year_end(period) - 1, 7, 1)), 1))
-    for cand in _prior_stored_periods(person, name, july_start):
-        if np.all(known):
-            break
-        mask = _person_explicit_mask(person, name, cand)
-        take = mask & ~known
-        if np.any(take):
-            vals = np.asarray(entity_values(person, name, cand), dtype=dtype)
-            values = np.where(take, vals, values)
-            known |= take
-    if not np.any(known):
-        return np.asarray(entity_values(person, name, period), dtype=dtype)
-    return values
-
-
-def _inferred_supergold(person, period) -> np.ndarray:
-    """Infer SuperGold Card status from age >= 65, NZ Super, or Veteran's Pension."""
-    age = _rating_carried_values(person, "age", period, 0.0, dtype=np.float64)
-    nzs_flag = _rating_carried_values(
-        person, "receiving_nz_super", period, False, dtype=bool
+def _check_periods(person, period):
+    """Raise unless the rebate and its inputs are for years such as 2027."""
+    rule = (
+        "must be for a year that starts on 1 January, such as 2027 for the "
+        "rating year from 1 July 2026 to 30 June 2027"
     )
-    vp_flag = _rating_carried_values(
-        person, "receiving_veterans_pension", period, False, dtype=bool
+    if not _is_bare_year(period):
+        raise ValueError(f"rates_rebate {rule}; got {period}.")
+    for name in RATING_YEAR_INPUTS:
+        holder = person.get_holder(name)
+        for given in holder.get_input_periods(person.simulation.branch_name):
+            if not _is_bare_year(given):
+                raise ValueError(f"{name} {rule}; got {given}.")
+
+
+def _given_for_year(person, name, period):
+    """Return an input's values for this period alone, or its default."""
+    if has_explicit_input(person, name, period):
+        return entity_values(person, name, period)
+    return person.get_holder(name).default_array()
+
+
+def _income_was_entered(person, year) -> bool:
+    """Whether the run has an income input that counts for the tax year.
+
+    Core carries an earlier year's wages or benefit flag forward. It doesn't
+    carry taxable income or a payment, which have formulas of their own.
+    """
+    simulation = person.simulation
+    variables = simulation.tax_benefit_system.variables
+    payments = [name for names in BENEFITS.values() for name in names]
+    own_year = ("taxable_income", "taxable_income_has_partial_override", *payments)
+    if any(has_explicit_input(person, n, year) for n in own_year if n in variables):
+        return True
+    return any(
+        given.start <= year.start
+        for name in (*TAXABLE_INCOMES, *BENEFITS)
+        if name in variables
+        for given in person.get_holder(name).get_input_periods(simulation.branch_name)
     )
-    with np.errstate(invalid="ignore"):
-        return (np.isfinite(age) & (age >= 65.0)) | nzs_flag | vp_flag
 
 
-def _supergold_effective_status(person, period) -> np.ndarray:
-    """Resolve effective SuperGold Card status across equivalent rating-year aliases."""
-    rating_periods = _rating_year_periods(period)
-    known = np.zeros(person.count, dtype=bool)
-    vals = np.zeros(person.count, dtype=bool)
-    for candidate in rating_periods:
-        explicit_direct = _has_recorded_explicit_input(
-            person, "rates_rebate_is_supergold_cardholder", candidate
-        )
-        # Always evaluate the variable so Core records a dependency edge for
-        # warm Simulation.set_input cache invalidation.
-        cur_vals = np.asarray(
-            entity_values(person, "rates_rebate_is_supergold_cardholder", candidate),
-            dtype=bool,
-        )
-        if explicit_direct:
-            take = ~known
-            if np.any(take):
-                vals = np.where(take, cur_vals, vals)
-                known |= take
-        elif _has_recorded_explicit_input(
-            person,
-            "rates_rebate_is_supergold_cardholder_has_partial_override",
-            candidate,
-        ):
-            mask = np.asarray(
-                entity_values(
-                    person,
-                    "rates_rebate_is_supergold_cardholder_has_partial_override",
-                    candidate,
-                ),
-                dtype=bool,
+def _received_cents(population, name, year):
+    """Return an amount in whole cents, with 0 for a loss and NaN if not finite."""
+    values = entity_values(population, name, year)
+    return positive(whole_cents(np.where(np.isfinite(values), values, np.nan)))
+
+
+def _own_income_cents(person, year, needed):
+    """Return each person's own income of the tax year in whole cents.
+
+    needed marks the people whose income a claim uses. The formulas of a
+    benefit or of the Accommodation Supplement run only when one of them may
+    receive it, or when its amount was entered.
+    """
+    variables = person.simulation.tax_benefit_system.variables
+
+    # An entered taxable income stands for wages, business, investments and
+    # benefits, and for nothing else.
+    entered = np.zeros(person.count, dtype=bool)
+    taxable = np.zeros(person.count, dtype=np.int64)
+    if has_explicit_input(person, "taxable_income", year):
+        entered[:] = True
+        taxable = _received_cents(person, "taxable_income", year)
+    elif has_explicit_input(person, "taxable_income_has_partial_override", year):
+        entered = entity_values(person, "taxable_income_has_partial_override", year)
+        taxable = _received_cents(person, "taxable_income_partial_override", year)
+
+    derived = needed & ~entered
+    if np.any(derived):
+        names = list(TAXABLE_INCOMES)
+        for flag, payments in BENEFITS.items():
+            payments = [name for name in payments if name in variables]
+            if not payments:
+                continue
+            flag_counts = flag in variables and (
+                flag != "receiving_supported_living_payment"
+                or year.start.date >= SUPPORTED_LIVING_PAYMENT_START
             )
-            take = mask & ~known
-            if np.any(take):
-                vals = np.where(take, cur_vals, vals)
-                known |= take
-    if np.all(known):
-        return vals
-    return np.where(known, vals, _inferred_supergold(person, period))
+            if any(has_explicit_input(person, name, year) for name in payments) or (
+                flag_counts and np.any(derived & entity_values(person, flag, year))
+            ):
+                names += payments
+        parts = [_received_cents(person, name, year) for name in names]
+        taxable = np.where(entered, taxable, add_cents(*parts))
+
+    costs = entity_values(person, "accommodation_supplement_weekly_costs", year)
+    if has_explicit_input(person, "accommodation_supplement", year) or np.any(
+        needed & np.isfinite(costs) & (costs > 0)
+    ):
+        supplement = _received_cents(person, "accommodation_supplement", year)
+        return add_cents(taxable, supplement)
+    return taxable
 
 
-class age_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether age was explicitly supplied for this person in this period"
+def _credit_families(person, year):
+    """Whether each person cares for a family whose child lives in their household."""
+    family = person.simulation.populations["family"]
+    families = family.members_entity_id
+    households = person.household.members_entity_id
+    child = entity_values(person, "wff_child_end_day", year) > entity_values(
+        person, "wff_child_start_day", year
+    )
+    homes = set(zip(families[child], households[child]))
+    lives_with_child = np.array(
+        [home in homes for home in zip(families, households)], dtype=bool
+    )
+    return caregivers(family, year, Family.PARENT) & lives_with_child
 
 
-class has_partner_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether has_partner was explicitly supplied"
+def _check_ages(person, year, needed, credit_couple):
+    """Raise when a missing age would remove NZ Super or a family's credits."""
+    children = person.has_role(BenefitUnit.CHILD), person.has_role(Family.CHILD)
+    age_matters = (
+        entity_values(person, "receiving_nz_super", year)
+        | person.benefit_unit.any(children[0], role=BenefitUnit.CHILD)
+        | person.family.any(children[1], role=Family.CHILD)
+        | credit_couple
+    )
+    if np.any(needed & (entity_values(person, "age", year) == 0) & age_matters):
+        raise ValueError(
+            f"The rates rebate reads the income of {year}, so enter age for "
+            f"{year} for the whole family, or give "
+            "rates_rebate_household_income_override."
+        )
 
 
-class is_financially_independent_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether is_financially_independent was explicitly supplied"
+def _derived_income_cents(person, period, claims):
+    """Return the income of each claim's couple in the tax year before, in cents."""
+    year = Period((YEAR, Instant((period.start.year - 1, 1, 1)), 1))
+    unit = person.benefit_unit
+    adult = person.has_role(BenefitUnit.ADULT)
+    households = person.household.members_entity_id
+    partnered = entity_values(person, "has_partner", period)
+    explicit_unit = entity_values(person, "benefit_unit_is_explicit", ETERNITY)
+
+    def of_partner(values):
+        return unit.sum(values, role=BenefitUnit.ADULT) - values
+
+    linked = explicit_unit & adult & (unit.sum(adult, role=BenefitUnit.ADULT) == 2)
+    if np.any(claims & partnered & ~linked):
+        raise ValueError(
+            "Partnered Rates Rebate without a linked partner requires an "
+            "explicit rates_rebate_household_income_override."
+        )
+    if not _income_was_entered(person, year):
+        raise ValueError(
+            f"The rates rebate for {period} reads the income of {year}, and none "
+            f"was entered. Enter the income of {year}, or "
+            "rates_rebate_household_income_override (0 if there was none)."
+        )
+
+    # A partner who lives elsewhere doesn't count. One of the two may have
+    # has_partner alone.
+    couple = (
+        linked
+        & (of_partner(households) == households)
+        & (unit.sum(partnered, role=BenefitUnit.ADULT) > 0)
+    )
+    rows = np.arange(person.count)
+    partner = where(couple, of_partner(rows), rows).astype(int)
+    needed = claims | claims[partner]
+
+    has_credits = _credit_families(person, year)
+    _check_ages(person, year, needed, has_credits | has_credits[partner])
+
+    own = _own_income_cents(person, year, needed)
+    parts = [own, where(couple, own[partner], 0)]
+    if np.any(needed & has_credits):
+        family = person.simulation.populations["family"]
+        families = family.members_entity_id
+        credits = add_cents(
+            *(_received_cents(family, name, year) for name in FAMILY_CREDITS)
+        )
+        own_credits = where(has_credits, credits[families], 0)
+        # Two caregivers of one family receive its credits once.
+        shared = has_credits & has_credits[partner] & (families == families[partner])
+        parts += [own_credits, where(couple & ~shared, own_credits[partner], 0)]
+    return add_cents(*parts)
 
 
-class rates_payable_before_rebate_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether rates_payable_before_rebate was explicitly supplied"
+def _resident_children(person, period):
+    """Count the children on 1 July in each person's benefit unit and household."""
+    year_start, _ = tax_year(period)
+    july_1 = np.datetime64(date(period.start.year - 1, 7, 1), "D")
+    birth = birth_dates(
+        entity_values(person, "child_birth_date", period),
+        entity_values(person, "age", period),
+        year_start,
+    )
+    explicit_unit = entity_values(person, "benefit_unit_is_explicit", ETERNITY)
+    child = (
+        explicit_unit
+        & person.has_role(BenefitUnit.CHILD)
+        & ~entity_values(person, "is_financially_independent", period)
+        & ~entity_values(person, "has_partner", period)
+        & (birth <= july_1)
+        & (add_months(birth, EIGHTEEN_YEARS) > july_1)
+    )
+    units = person.benefit_unit.members_entity_id
+    households = person.household.members_entity_id
+    counts = {}
+    for home in zip(units[child], households[child]):
+        counts[home] = counts.get(home, 0) + 1
+    in_home = np.array(
+        [counts.get(home, 0) for home in zip(units, households)], dtype=np.int64
+    )
+    return where(explicit_unit & person.has_role(BenefitUnit.ADULT), in_home, 0)
 
 
-class rates_rebate_dependants_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether rates_rebate_dependants was explicitly supplied"
-
-
-class rates_rebate_household_income_override_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether rates_rebate_household_income_override was explicitly supplied"
-
-
-class rates_rebate_is_residential_ratepayer_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether rates_rebate_is_residential_ratepayer was explicitly supplied"
-
-
-class receiving_nz_super_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether receiving_nz_super was explicitly supplied"
-
-
-class receiving_veterans_pension_is_explicit(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether receiving_veterans_pension was explicitly supplied"
-
-
-class rates_rebate_is_supergold_cardholder_partial_override(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Partial override value for rates_rebate_is_supergold_cardholder"
-
-
-class rates_rebate_is_supergold_cardholder_has_partial_override(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether rates_rebate_is_supergold_cardholder has a partial override"
+def _has_supergold_card(person, period):
+    """Whether each person holds a card, as entered or from a pension."""
+    status = _given_for_year(person, "rates_rebate_supergold_card_status", period)
+    options = status.possible_values
+    pension = entity_values(person, "receiving_nz_super", period) | entity_values(
+        person, "receiving_veterans_pension", period
+    )
+    return where(status == options.AUTOMATIC, pension, status == options.YES)
 
 
 class rates_rebate_is_residential_ratepayer(Variable):
     value_type = bool
     entity = Person
     definition_period = YEAR
-    label = "Residential property ratepayer eligible to apply for Rates Rebate"
+    label = "Ratepayer who applies for the rates rebate on their home"
     documentation = (
-        "Whether the person is an eligible residential property ratepayer "
-        "applying to their territorial authority under sections 3 and 5 of "
-        "the Rates Rebate Act 1973."
+        "Set it for one person for each home: two would get two rebates. It "
+        "stands for the rest of the test: the person is named on the rating "
+        "record, lives there on 1 July, the property is a home and not mainly a "
+        "business, and the application is made within the rating year. It holds "
+        "for the rating year it is given for and no other."
     )
-    reference = RRA + "DLM411145.html"
+    reference = RRA
 
 
 class rates_payable_before_rebate(Variable):
@@ -303,55 +302,47 @@ class rates_payable_before_rebate(Variable):
     entity = Person
     definition_period = YEAR
     quantity_type = QuantityType.STOCK
-    label = "Annual residential property rates payable before rebate (s 3)"
+    label = "Rates for the year before the rates rebate"
     documentation = (
-        "Annual council rates payable by the residential ratepayer for the "
-        "rating year (1 July to 30 June) before any Rates Rebate. "
-        "Period-specific (matches both bare year Y and year:(Y-1)-07)."
+        "The home's rates for the rating year (1 July to 30 June) from all "
+        "councils, with water charges, without penalties and without an "
+        "early-payment discount. It holds for the rating year it is given for "
+        "and no other. The model has no rule for somebody who moved during the "
+        "year (section 3(1A)), a retirement village (section 7A) or a "
+        "company-share flat (section 7)."
     )
-    reference = RRA + "DLM411145.html"
+    reference = RRA
     unit = NZD
 
 
-class rates_rebate_is_supergold_cardholder(Variable):
-    value_type = bool
+class RatesRebateSuperGoldCardStatus(Enum):
+    AUTOMATIC = "Automatic"
+    YES = "Holds a SuperGold Card"
+    NO = "Holds no SuperGold Card"
+
+
+class rates_rebate_supergold_card_status(Variable):
+    value_type = Enum
+    possible_values = RatesRebateSuperGoldCardStatus
+    default_value = RatesRebateSuperGoldCardStatus.AUTOMATIC
     entity = Person
     definition_period = YEAR
-    label = "Holds a SuperGold Card (Rates Rebate s 3(1AA)(a))"
+    label = "Whether the ratepayer holds a SuperGold Card"
     documentation = (
-        "Whether the ratepayer is a SuperGold Card holder eligible for the "
-        "higher SuperGold income abatement threshold ($45,000 from 1 July "
-        "2025; $46,400 from 1 July 2026). When unspecified, inferred from "
-        "age >= 65, receiving_nz_super, or receiving_veterans_pension; "
-        "an explicit False overrides inference."
+        "The higher income threshold is for a ratepayer who holds a SuperGold "
+        "Card when they apply (section 3(1AA)). AUTOMATIC gives a card to "
+        "somebody with receiving_nz_super or receiving_veterans_pension in the "
+        "rating year, since Work and Income sends one with either pension. Age "
+        "alone gives none: other people of 65 have to apply for the card, so set "
+        "YES for somebody who has one. Somebody who gets the card after 1 July "
+        "and then applies has it. A partner's card doesn't count. It holds for "
+        "the rating year it is given for and no other."
     )
-    reference = RRA + "DLM411145.html"
-
-    def formula(person, period, parameters):
-        inferred = _inferred_supergold(person, period)
-        if _has_recorded_explicit_input(
-            person, "rates_rebate_is_supergold_cardholder_has_partial_override", period
-        ):
-            mask = np.asarray(
-                entity_values(
-                    person,
-                    "rates_rebate_is_supergold_cardholder_has_partial_override",
-                    period,
-                ),
-                dtype=bool,
-            )
-            ov = np.asarray(
-                entity_values(
-                    person,
-                    "rates_rebate_is_supergold_cardholder_partial_override",
-                    period,
-                ),
-                dtype=bool,
-            )
-            return np.where(mask, ov, inferred)
-        return inferred
-
-    formula._supports_partial_override_relocation = True
+    reference = (
+        RRA,
+        "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/",
+        "https://www.workandincome.govt.nz/eligibility/seniors/supergold-card.html",
+    )
 
 
 class rates_rebate_dependants(Variable):
@@ -360,14 +351,23 @@ class rates_rebate_dependants(Variable):
     definition_period = YEAR
     quantity_type = QuantityType.STOCK
     default_value = -1
-    label = "Number of dependants for Rates Rebate threshold (s 3(1)(a)(ii))"
+    label = "Number of dependants for the rates rebate"
     documentation = (
-        "Count of dependants adding $500 each to the Rates Rebate income "
-        "abatement threshold under section 3(1)(a)(ii). Sentinel -1 counts "
-        "linked under-18 (on 1 July) unmarried, non-financially-independent "
-        "children ordinarily resident in the same household."
+        "Each dependant raises the income threshold by $500, which is worth $62 "
+        "or $63 below the maximum. -1 counts only the children in the "
+        "ratepayer's benefit unit and household who are born by 1 July and under "
+        "18 on that day, without a partner and not financially independent. A "
+        "child without child_birth_date is taken as born on 1 October of the "
+        "year that age implies. Enter the whole number when a relative with a "
+        "benefit other than NZ Superannuation lives there (add one for each), or "
+        "when a child has payments under section 363 of the Oranga Tamariki Act "
+        "1989 (leave the child out). wff_care_payment_child covers other "
+        "payments too, so the model doesn't use it here. Give all birth dates in "
+        "a run under ETERNITY: Core keeps one set of dates, and a later one "
+        "replaces dates given under a year. The number holds for the rating year "
+        "it is given for and no other."
     )
-    reference = RRA + "DLM411145.html"
+    reference = RRA
 
 
 class rates_rebate_household_income_override(Variable):
@@ -376,343 +376,110 @@ class rates_rebate_household_income_override(Variable):
     definition_period = YEAR
     quantity_type = QuantityType.STOCK
     default_value = -1.0
-    label = "Preceding-tax-year household income override for Rates Rebate (s 4)"
+    label = "Total income for the rates rebate"
     documentation = (
-        "Combined preceding-tax-year income of the ratepayer and any partner "
-        "or joint homeowner ordinarily resident in the property under section "
-        "4 of the Rates Rebate Act 1973. Sentinel -1 sums preceding-tax-year "
-        "non-negative reportable income (without offsetting business losses "
-        "against wages, and including modelled benefits and Accommodation "
-        "Supplement) of the ratepayer and any co-resident linked partner. "
-        "Period-specific (matches both bare year Y and year:(Y-1)-07)."
+        "Income before tax, in the tax year before the rating year, of the "
+        "ratepayer and of a partner or other owner who lives there. For period "
+        "2027 that is the year from April 2025 to March 2026. -1 adds what the "
+        "model holds for the ratepayer and a resident partner in that year: "
+        "wages, business and investment income, each without losses; NZ "
+        "Superannuation, Jobseeker Support and Sole Parent Support before tax; "
+        "the Accommodation Supplement; and the In-Work Tax Credit, the Minimum "
+        "Family Tax Credit and Best Start. An entered taxable_income replaces "
+        "the wages, business, investments and benefits only. If some people in a "
+        "run have an income input for that year or an earlier one, the others "
+        "count as nil. If nobody has, the model raises an error. Enter the ages "
+        "of the whole household for both years, since NZ Superannuation and the "
+        "credits read them. An entered total replaces everything and includes "
+        "the Working for Families payments received, except the Family Tax "
+        "Credit. Enter it for two owners who live there and aren't a couple, "
+        "because the model doesn't know the rating record. With $20,000 each and "
+        "rates of $2,560 they get $752, and without the total the model says "
+        "$830. Enter it too when there is money that the model doesn't hold: "
+        "accident compensation, rent, trust and overseas income, private "
+        "pensions, a Veteran's Pension, other benefits and supplements. "
+        "FamilyBoost isn't counted, since the application form doesn't name it. "
+        "The total holds for the rating year it is given for and no other."
     )
-    reference = RRA + "DLM411157.html"
+    reference = (
+        RRA,
+        "https://www.waitomo.govt.nz/media/xtpcfm35/rates-rebates-application-form-2026-27.pdf",
+    )
     unit = NZD
-
-
-def _exact_floor_div_reduction(
-    income: np.ndarray, threshold: np.ndarray, divisor: float
-) -> np.ndarray:
-    """Compute exact floor(max(0, income - threshold) / divisor) without float drift."""
-    div_dec = Decimal(str(divisor))
-    out = np.empty(len(income), dtype=np.float64)
-    for i in range(len(income)):
-        inc = float(income[i])
-        thr = float(threshold[i])
-        if not np.isfinite(inc) or not np.isfinite(thr):
-            out[i] = np.nan
-            continue
-        excess = Decimal(str(inc)) - Decimal(str(thr))
-        if excess <= 0:
-            out[i] = 0.0
-        else:
-            out[i] = float((excess / div_dec).to_integral_value(rounding=ROUND_FLOOR))
-    return out
-
-
-def _preceding_year_reportable_income(
-    person, prev_tax_year, relevant_mask: np.ndarray
-) -> np.ndarray:
-    """Compute preceding-tax-year Rates Rebate reportable income per person.
-
-    Disallows offsetting business/investment losses against wages (per RRA s 2
-    and the official Rates Rebate application form), includes Accommodation
-    Supplement and taxable benefits only when held by a relevant person (so
-    unrelated households with broken benefit inputs cannot abort valid claims),
-    and respects explicit `taxable_income` overrides.
-    """
-    n = person.count
-    tbs_vars = person.simulation.tax_benefit_system.variables
-
-    # Explicit taxable_income overrides (full or partial) take precedence for
-    # overridden rows while checking finiteness before flooring finite losses.
-    ti_ov_mask = np.zeros(n, dtype=bool)
-    ti_ov_vals = np.zeros(n, dtype=np.float64)
-    if _has_recorded_explicit_input(person, "taxable_income", prev_tax_year):
-        ti_ov_mask[:] = True
-        ti_ov_vals = calculation_amount(
-            entity_values(person, "taxable_income", prev_tax_year)
-        )
-    elif _has_recorded_explicit_input(
-        person, "taxable_income_has_partial_override", prev_tax_year
-    ):
-        ti_ov_mask = np.asarray(
-            entity_values(person, "taxable_income_has_partial_override", prev_tax_year),
-            dtype=bool,
-        )
-        if np.any(ti_ov_mask):
-            ti_ov_vals = calculation_amount(
-                entity_values(person, "taxable_income_partial_override", prev_tax_year)
-            )
-
-    def _nonneg_component(var_name: str) -> np.ndarray:
-        vals = calculation_amount(entity_values(person, var_name, prev_tax_year))
-        with np.errstate(invalid="ignore"):
-            return np.where(np.isfinite(vals), np.fmax(0.0, vals), np.nan)
-
-    total = np.zeros(n, dtype=np.float64)
-    if np.any(relevant_mask & ~ti_ov_mask):
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            total = (
-                _nonneg_component("employment_income")
-                + _nonneg_component("self_employment_income")
-                + _nonneg_component("investment_income")
-            )
-            # Only evaluate modelled benefit / AS formulas if at least one
-            # relevant (non-overridden) person could receive that payment, so
-            # unrelated households' invalid benefit inputs never abort the batch.
-            check_rows = relevant_mask & ~ti_ov_mask
-            for flag_var, pay_vars in (
-                ("receiving_nz_super", ("nz_superannuation",)),
-                (
-                    "receiving_jobseeker_support",
-                    ("jobseeker_support", "jobseeker_support_tax"),
-                ),
-                (
-                    "receiving_sole_parent_support",
-                    ("sole_parent_support", "sole_parent_support_tax"),
-                ),
-                (
-                    "receiving_supported_living_payment",
-                    ("supported_living_payment", "supported_living_payment_tax"),
-                ),
-            ):
-                if pay_vars[0] not in tbs_vars:
-                    continue
-                if flag_var == "receiving_supported_living_payment" and (
-                    prev_tax_year.start.date < date(2026, 4, 1)
-                ):
-                    need_eval = any(
-                        has_explicit_input(person, pv, prev_tax_year) for pv in pay_vars
-                    )
-                else:
-                    flag_vals = (
-                        np.asarray(
-                            entity_values(person, flag_var, prev_tax_year), dtype=bool
-                        )
-                        if flag_var in tbs_vars
-                        else np.zeros(n, dtype=bool)
-                    )
-                    need_eval = bool(np.any(check_rows & flag_vals)) or any(
-                        has_explicit_input(person, pv, prev_tax_year) for pv in pay_vars
-                    )
-                if need_eval:
-                    for pv in pay_vars:
-                        if pv in tbs_vars:
-                            total = total + _nonneg_component(pv)
-
-            if "accommodation_supplement" in tbs_vars:
-                as_costs = (
-                    calculation_amount(
-                        entity_values(
-                            person,
-                            "accommodation_supplement_weekly_costs",
-                            prev_tax_year,
-                        )
-                    )
-                    if "accommodation_supplement_weekly_costs" in tbs_vars
-                    else np.zeros(n, dtype=np.float64)
-                )
-                need_as = bool(
-                    has_explicit_input(
-                        person, "accommodation_supplement", prev_tax_year
-                    )
-                    or np.any(check_rows & np.isfinite(as_costs) & (as_costs > 0.0))
-                )
-                if need_as:
-                    total = total + _nonneg_component("accommodation_supplement")
-
-    with np.errstate(invalid="ignore"):
-        ov_pos = np.where(np.isfinite(ti_ov_vals), np.fmax(0.0, ti_ov_vals), np.nan)
-        return np.where(ti_ov_mask, ov_pos, total)
 
 
 class rates_rebate(Variable):
     value_type = float
     entity = Person
     definition_period = YEAR
-    label = "Rates Rebate"
+    label = "Rates rebate"
     documentation = (
-        "Annual Rates Rebate under section 3 of the Rates Rebate Act 1973 "
-        "(effective from 1 July 2024, covering rating years 2024-25, 2025-26, "
-        "and 2026-27 under either bare year Y or year:(Y-1)-07). Formula: "
-        "min(max_rebate, max(0, max(0, rates - $160) * rebate_proportion - "
-        "floor(max(0, household_income - adjusted_threshold) / 8))). "
-        "Earlier periods return 0."
+        "Two-thirds of the rates above $160, less $1 for each whole $8 of income "
+        "above the threshold, up to the year's maximum (section 3). Period 2027 "
+        "is the rating year from 1 July 2026 to 30 June 2027, and it reads the "
+        "income of period 2026. Ask for years such as 2027: a year that starts "
+        "in another month raises an error. The model starts with 2025 (the "
+        "rating year 2024-25), and earlier years give 0. The separate threshold "
+        "for holders of a SuperGold Card starts with 2026. Years after 2027 keep "
+        "the amounts of 2027 until a new order. Declare families, benefit_units "
+        "and households. An invalid benefit input for the year before can stop "
+        "the whole run when somebody in the run needs that payment worked out, "
+        "also when the input belongs to another household."
     )
-    reference = RRA + "DLM411145.html"
+    reference = RRA
     unit = NZD
 
     def formula_2024_07_01(person, period, parameters):
+        _check_periods(person, period)
         p = parameters(period).gov.dia.rates_rebate.rates_rebate
-        prev_tax_year = _preceding_tax_year(period)
-        july_1 = date(_rating_year_end(period) - 1, 7, 1)
 
-        raw_rates, _ = _rating_period_values(
-            person, "rates_payable_before_rebate", period, 0.0, dtype=np.float64
+        rates = calculation_amount(
+            _given_for_year(person, "rates_payable_before_rebate", period)
         )
-        rates = calculation_amount(raw_rates)
-        with np.errstate(invalid="ignore"):
-            if np.any(rates < 0.0):
-                raise ValueError("rates_payable_before_rebate must be non-negative.")
-
-        raw_inc_arr, _ = _rating_period_values(
-            person,
-            "rates_rebate_household_income_override",
-            period,
-            -1.0,
-            dtype=np.float64,
+        if np.any(rates < 0):
+            raise ValueError("rates_payable_before_rebate must be non-negative.")
+        total_income = _given_for_year(
+            person, "rates_rebate_household_income_override", period
         )
-        raw_inc = calculation_amount(raw_inc_arr)
-        with np.errstate(invalid="ignore"):
-            inc_sent = raw_inc == -1.0
-            if np.any(~inc_sent & (raw_inc < 0.0)):
-                raise ValueError(
-                    "rates_rebate_household_income_override must be non-negative or -1."
-                )
-
-        raw_deps, _ = _rating_period_values(
-            person, "rates_rebate_dependants", period, -1, dtype=np.int64
-        )
-        if np.any(raw_deps < -1):
+        derive = total_income == -1
+        if np.any(~derive & (total_income < 0)):
+            raise ValueError(
+                "rates_rebate_household_income_override must be non-negative or -1."
+            )
+        dependants = _given_for_year(person, "rates_rebate_dependants", period)
+        if np.any(dependants < -1):
             raise ValueError("rates_rebate_dependants must be non-negative or -1.")
 
-        is_ratepayer = _rating_carried_values(
-            person, "rates_rebate_is_residential_ratepayer", period, False, dtype=bool
+        claims = (
+            _given_for_year(person, "rates_rebate_is_residential_ratepayer", period)
+            & np.isfinite(rates)
+            & (rates > p.base_excess_threshold)
         )
-        base_excess = float(p.base_excess_threshold)
-        with np.errstate(invalid="ignore"):
-            active_claim = is_ratepayer & np.isfinite(rates) & (rates > base_excess)
-        if not np.any(active_claim):
-            return np.zeros(person.count, dtype=np.float64)
+        if not np.any(claims):
+            return np.zeros(person.count)
 
-        age = _rating_carried_values(person, "age", period, 0.0, dtype=np.float64)
-
-        # Respect explicit rates_rebate_is_supergold_cardholder=False (including
-        # post-load Simulation.set_input); only infer SuperGold status when unspecified.
-        is_supergold = _supergold_effective_status(person, period)
-
-        explicit_bu = np.asarray(
-            entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
-        )
-        unit = person.benefit_unit
-        adult = person.has_role(BenefitUnit.ADULT)
-        child_role = person.has_role(BenefitUnit.CHILD)
-        fin_indep = _rating_carried_values(
-            person, "is_financially_independent", period, False, dtype=bool
-        )
-        partnered = _rating_carried_values(
-            person, "has_partner", period, False, dtype=bool
-        )
-        bu_ids = unit.members_entity_id
-        hh_ids = person.household.members_entity_id
-
-        # Section 2 dependant test: child under 18 on 1 July (already born on or
-        # before 1 July, not yet 18 on 1 July), unmarried/unpartnered, not
-        # financially independent, and ordinarily resident in the same household.
-        # A birth date holds for every period, and an empty one means not given.
-        given_birth = entity_values(person, "child_birth_date", period)
-        birth_parsed = iso_dates(given_birth, "child_birth_date")
-
-        # O(N) accumulator keyed by (benefit_unit_id, household_id).
-        dep_counts: dict[tuple[int, int], int] = {}
-        child_candidates = np.flatnonzero(
-            explicit_bu & child_role & ~fin_indep & ~partnered
-        )
-        for j in child_candidates:
-            raw_b = birth_parsed[j]
-            if not np.isnat(raw_b):
-                b = raw_b.item()
-                if b > july_1:
-                    continue
-                age_on_july_1 = (july_1.year - b.year) - (
-                    (july_1.month, july_1.day) < (b.month, b.day)
-                )
-                ok = age_on_july_1 < int(DEPENDENT_CHILD_AGE_LIMIT)
-            else:
-                a = float(age[j])
-                ok = np.isfinite(a) and (0.0 <= a < DEPENDENT_CHILD_AGE_LIMIT)
-            if ok:
-                key = (int(bu_ids[j]), int(hh_ids[j]))
-                dep_counts[key] = dep_counts.get(key, 0) + 1
-
-        linked_deps = np.zeros(person.count, dtype=np.int64)
-        if dep_counts:
-            for i in np.flatnonzero(
-                active_claim & (raw_deps == -1) & explicit_bu & adult
-            ):
-                linked_deps[i] = dep_counts.get((int(bu_ids[i]), int(hh_ids[i])), 0)
-        n_deps = np.where(raw_deps == -1, linked_deps, raw_deps)
-
-        base_thr = np.where(
-            is_supergold,
-            float(p.income_abatement_threshold.supergold),
-            float(p.income_abatement_threshold.standard),
-        )
-        adj_thr = base_thr + float(p.dependant_increment) * np.maximum(
-            0, n_deps
-        ).astype(np.float64)
-
-        # Only evaluate preceding-tax-year reportable income when at least one
-        # active ratepayer relies on derived income (inc_sent is True).
-        needs_derived = active_claim & inc_sent
-        if np.any(needs_derived):
-
-            def partner_sum(values):
-                return unit.sum(values, role=BenefitUnit.ADULT) - values
-
-            bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
-            bu_has_linked_partner = explicit_bu & adult & (bu_adult_count == 2)
-            # In an explicit 2-adult benefit unit, partners living in the SAME
-            # household combine income (even if only one set has_partner=True);
-            # a linked partner in a DIFFERENT household is non-resident per s 4
-            # and excluded without raising an unlinked-partner error.
-            same_hh_partner = bu_has_linked_partner & (partner_sum(hh_ids) == hh_ids)
-            with_partner = same_hh_partner & (
-                unit.sum(partnered.astype(int), role=BenefitUnit.ADULT) >= 1
+        income = whole_cents(total_income)
+        if np.any(claims & derive):
+            income = where(
+                derive, _derived_income_cents(person, period, claims & derive), income
             )
-            unlinked_partner = needs_derived & partnered & ~bu_has_linked_partner
-            if np.any(unlinked_partner):
-                raise ValueError(
-                    "Partnered Rates Rebate without a linked partner requires an "
-                    "explicit rates_rebate_household_income_override."
-                )
+        finite = np.isfinite(income.astype(float))
 
-            partner_of_derived = with_partner & (
-                partner_sum(needs_derived.astype(int)) > 0
-            )
-            relevant_for_income = needs_derived | partner_of_derived
-            own_pos = _preceding_year_reportable_income(
-                person, prev_tax_year, relevant_for_income
-            )
-            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                own_finite = np.isfinite(own_pos)
-                own_clean = np.where(own_finite, own_pos, 0.0)
-                partner_inc = np.where(with_partner, partner_sum(own_clean), 0.0)
-                partner_nonfinite = np.where(
-                    with_partner, partner_sum((~own_finite).astype(int)) > 0, False
-                )
-                derived_inc = np.where(
-                    with_partner,
-                    np.where(
-                        own_finite & ~partner_nonfinite,
-                        own_clean + partner_inc,
-                        np.nan,
-                    ),
-                    own_pos,
-                )
-                hh_inc = np.where(inc_sent, derived_inc, raw_inc)
-        else:
-            hh_inc = raw_inc
-
-        reduction = _exact_floor_div_reduction(
-            hh_inc, adj_thr, float(p.income_reduction_divisor)
+        thresholds = p.income_abatement_threshold
+        threshold = where(
+            _has_supergold_card(person, period),
+            whole_cents(float(thresholds.supergold)),
+            whole_cents(float(thresholds.standard)),
+        ) + whole_cents(float(p.dependant_increment)) * where(
+            dependants == -1, _resident_children(person, period), dependants
         )
-        max_rebate = float(p.maximum_rebate)
-        rebate_prop = float(p.rates_rebate_proportion)
-        with np.errstate(invalid="ignore"):
-            excess_rates = np.fmax(0.0, rates - base_excess)
-            before_cap = np.fmax(0.0, (excess_rates * rebate_prop) - reduction)
-            capped = np.minimum(before_cap, max_rebate)
-            valid = active_claim & np.isfinite(reduction)
-            return np.where(valid, capped, 0.0)
+        over = positive(where(finite, income, 0) - threshold)
+        reduction = (over // whole_cents(float(p.income_reduction_divisor))).astype(
+            float
+        )
+
+        before_income_test = (rates - p.base_excess_threshold) * (
+            p.rates_rebate_proportion
+        )
+        rebate = np.clip(before_income_test - reduction, 0, p.maximum_rebate)
+        return where(claims & finite, rebate, 0)

@@ -1,10 +1,10 @@
-description: Rates Rebate scheme thresholds, maximum rebate, base excess threshold, dependant increment, and income reduction divisor (Rates Rebate Act 1973 ss 3-5; Rates Rebate (Specified Amounts) Orders 2024, 2025, and 2026). Rating years run 1 July to 30 June.
+description: Rates rebate thresholds, maximum rebate, base excess threshold, dependant increment, and income reduction divisor (Rates Rebate Act 1973, section 3; Rates Rebate (Specified Amounts) Orders 2024, 2025, and 2026). Rating years run 1 July to 30 June.
 metadata:
   label: Rates Rebate scheme parameters
   reference:
     - &rra_1973
       title: Rates Rebate Act 1973, section 3
-      href: https://www.legislation.govt.nz/act/public/1973/0005/latest/DLM411145.html
+      href: https://www.legislation.govt.nz/act/public/1973/5/en/latest/
     - &order_2024
       title: Rates Rebate (Specified Amounts) Order 2024 (SL 2024/43), clause 4
       href: https://www.legislation.govt.nz/regulation/public/2024/0043/latest/whole.html
@@ -39,7 +39,7 @@ dependant_increment:
   values:
     2024-07-01: 500
 income_reduction_divisor:
-  description: Complete dollars of excess household income per $1 of rebate reduction ($1 reduction per complete $8 excess under section 3(1)(a)(ii)).
+  description: Dollars of income above the threshold for each $1 off the rebate. The Act says "$1 for each $8" (section 3(1)(a)(ii)), and the tables on the national application form count whole eights.
   metadata:
     unit: currency-NZD
     label: Income reduction divisor
@@ -58,7 +58,7 @@ income_abatement_threshold:
       2025-07-01: {value: 32210, metadata: {reference: [*order_2025]}}
       2026-07-01: {value: 33210, metadata: {reference: [*order_2026]}}
   supergold:
-    description: Annual household income abatement threshold for SuperGold Card holders (section 3(1AA)(a), introduced 1 July 2025).
+    description: Annual household income abatement threshold for holders of a SuperGold Card (section 3(1AA)(a)). It starts on 1 July 2025, and the 2024 value is the ordinary threshold.
     metadata:
       unit: currency-NZD
       label: SuperGold income abatement threshold

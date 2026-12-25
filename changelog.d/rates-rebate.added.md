@@ -1,1 +1,1 @@
-Add Rates Rebate scheme (Rates Rebate Act 1973 ss 3-5, including 2025-26 and 2026-27 SuperGold thresholds).
+Add the rates rebate for homeowners with a low income, for the rating years 2024-25 to 2026-27. It covers the income of the year before, dependants and the separate threshold for holders of a SuperGold Card.
