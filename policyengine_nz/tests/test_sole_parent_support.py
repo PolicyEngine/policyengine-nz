@@ -99,7 +99,7 @@ def test_sps_income_test_1_and_childcare_disregard_cl2():
 
 def test_sps_exact_cents_and_msd_annual_cutout():
     # Case 1: $190.01 override - $10.01 childcare = $180.00 -> ($180 - $160)*0.30 = $6.00/wk
-    # Case 2: MSD's published $49,736/yr cut-out ($956.4615.../wk) -> $0.00 payment
+    # The published annual cut-out still leaves 32 cents a week at $956 counted.
     sim = _sim(
         {
             "people": {
@@ -129,7 +129,7 @@ def test_sps_exact_cents_and_msd_annual_cutout():
     payments = sim.calculate("sole_parent_support", 2027)
     assert reductions[0] == pytest.approx(6.0, abs=1e-4)
     assert payments[0] == pytest.approx((521.52 - 6.0) * 52.0, abs=0.01)
-    assert payments[1] == pytest.approx(0.0, abs=1e-6)
+    assert payments[1] == pytest.approx(16.64, abs=1e-6)
 
 
 def test_sps_auto_derives_weekly_income_from_annual_earnings():
@@ -908,4 +908,61 @@ def test_sps_jobseeker_isolation_sole_parent_child_evidence_as_equivalence_and_2
     )
     assert sim_omitted_hh.calculate("jobseeker_support", 2027)[0] == pytest.approx(
         316.97 * 52.0, abs=0.01
+    )
+
+
+@pytest.mark.parametrize(
+    "income, childcare, reduction, annual",
+    [
+        (160.99, 0, 0, 27119.04),
+        (161, 0, 0.30, 27103.44),
+        (250.99, 0, 27, 25715.04),
+        (251, 0, 27.70, 25678.64),
+        (300.50, 10.75, 54.30, 24295.44),
+        (956.99, 0, 521.20, 16.64),
+        (957, 0, 521.90, 0),
+    ],
+)
+def test_sps_whole_dollars_after_childcare(income, childcare, reduction, annual):
+    parent = {
+        "age": {"2027": 30},
+        "receiving_sole_parent_support": {"2027": True},
+        "sole_parent_support_weekly_assessable_income": {"2027": income},
+        "sole_parent_support_childcare_earnings_weekly": {"2027": childcare},
+    }
+    sim = _sim({"people": {"parent": parent}})
+    assert sim.calculate("sole_parent_support_weekly_income_test_reduction", 2027)[
+        0
+    ] == pytest.approx(reduction, abs=0.001)
+    assert sim.calculate("sole_parent_support", 2027)[0] == pytest.approx(
+        annual, abs=0.01
+    )
+
+
+def test_sps_matches_sole_parent_jobseeker():
+    axis = {"count": 10001, "min": 0, "max": 1000, "period": "2027"}
+    sim = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 30},
+                    "is_sole_parent": {"2027": True},
+                    "receiving_sole_parent_support": {"2027": True},
+                    "receiving_jobseeker_support": {"2027": True},
+                }
+            },
+            "benefit_units": {"unit": {"adults": ["parent"]}},
+            "axes": [
+                [
+                    dict(axis, name="sole_parent_support_weekly_assessable_income"),
+                    dict(axis, name="jobseeker_weekly_assessable_income"),
+                ]
+            ],
+        }
+    )
+    np.testing.assert_allclose(
+        sim.calculate("sole_parent_support", 2027),
+        sim.calculate("jobseeker_support", 2027),
+        rtol=0,
+        atol=0.002,
     )

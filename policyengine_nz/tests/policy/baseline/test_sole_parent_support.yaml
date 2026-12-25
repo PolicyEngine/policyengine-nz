@@ -34,3 +34,51 @@
         receiving_sole_parent_support: true
   output:
     sole_parent_support: 0
+
+- name: Annual earnings of $19,551 count as $375 weekly
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    age: 30
+    receiving_sole_parent_support: true
+    employment_income: 19551
+  output:
+    sole_parent_support_weekly_income_test_reduction: 114.50
+    sole_parent_support: 21165.04
+
+- name: Sole Parent Support ends at $957 a week
+  period: 2027
+  input:
+    age: 30
+    receiving_sole_parent_support: true
+    employment_income: 49764
+  output:
+    sole_parent_support: 0
+
+- name: At $956.99 a week paid support prevents supplement abatement and blocks IWTC
+  period: 2027
+  absolute_error_margin: 0.001
+  input:
+    people:
+      parent:
+        age: 30
+        receiving_sole_parent_support: true
+        employment_income: 49763.48
+        accommodation_supplement_area: 2
+        accommodation_supplement_weekly_costs: 300
+        accommodation_supplement_cash_assets: 0
+        in_work_tax_credit_earner: true
+      child:
+        age: 5
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+    benefit_units:
+      unit:
+        adults: [parent]
+        children: [child]
+  output:
+    sole_parent_support: [16.64, 0]
+    accommodation_supplement: [4836, 0]
+    in_work_tax_credit: 0
