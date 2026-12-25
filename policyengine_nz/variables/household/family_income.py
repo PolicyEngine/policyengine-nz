@@ -99,17 +99,23 @@ class family_scheme_income(Variable):
     documentation = (
         "Employment income, plus self-employment and investment income each "
         "floored at zero, plus (from 1 April 2022) NZ Superannuation (section "
-        "CF 1(1)(e)) and Jobseeker Support (section CF 1(1)(c)) together with "
-        "jobseeker_support_tax (Social Security Act 2018 section 351(b)(iv)), "
-        "each rounded to the nearest cent and added in whole cents. Section "
+        "CF 1(1)(e)) and Jobseeker Support, Sole Parent Support, Youth Payment "
+        "and Young Parent Payment (section CF 1(1)(c)), each together with the "
+        "income tax the model assumes MSD pays on it: jobseeker_support_tax, "
+        "sole_parent_support_tax, youth_payment_tax and "
+        "young_parent_payment_tax (Social Security Act 2018 section "
+        "351(b)(iv)). "
+        "Each amount is rounded to the nearest cent and added in whole cents. Section "
         "MB 3(2) ignores an activity that makes a net loss, so a loss cannot "
         "offset other income or a partner's income. The model treats a "
         "person's self-employment as one activity and their investments as "
         "another, unless self_employment_activity_losses or "
         "investment_activity_losses gives the losses of separate activities. "
-        "The benefit rates start on 1 April 2022; for a period starting "
-        "earlier, family_scheme_income leaves out both benefits and raises an "
-        "error when receiving_nz_super or receiving_jobseeker_support marks "
+        "The benefit rates start on 1 April 2022 (those of the Youth Payment "
+        "and Young Parent Payment on 1 April 2026). For a period starting "
+        "before 1 April 2022, family_scheme_income leaves out all five "
+        "benefits and raises an error when receiving_nz_super, "
+        "receiving_jobseeker_support or receiving_sole_parent_support marks "
         "anyone as a recipient. Protected months (sections MD 14 and MG 4) "
         "are not modelled. Other unmodelled main benefits and section MB "
         "adjustments are not yet included."
@@ -159,6 +165,10 @@ class family_scheme_income(Variable):
         jobseeker_tax = amount("jobseeker_support_tax")
         sole_parent = amount("sole_parent_support")
         sole_parent_tax = amount("sole_parent_support_tax")
+        youth = amount("youth_payment")
+        youth_tax = amount("youth_payment_tax")
+        young_parent = amount("young_parent_payment")
+        young_parent_tax = amount("young_parent_payment_tax")
         return stored(
             add_cents(
                 employment,
@@ -169,6 +179,10 @@ class family_scheme_income(Variable):
                 jobseeker_tax,
                 sole_parent,
                 sole_parent_tax,
+                youth,
+                youth_tax,
+                young_parent,
+                young_parent_tax,
             ),
             100,
         )

@@ -90,17 +90,20 @@ def _wff_parent_exclusion(person, period):
 
 
 def _benefit_exclusion(person, period):
-    """Return True for anyone receiving Jobseeker Support, NZ Super, or veteran's pension.
+    """Return True for anyone receiving a modelled main benefit, NZ Super, or veteran's pension.
 
-    Under section LC 13(1)(a)-(b), exclusion turns on receiving a payment:
+    Under section LC 13(1)(a)-(c), exclusion turns on receiving a payment:
     checks positive modelled or supplied payment amounts for Jobseeker Support
-    (including a linked partner's couple share) and NZ Superannuation (so a
+    (including a linked partner's couple share), Sole Parent Support, Youth
+    Payment, Young Parent Payment and NZ Superannuation (so a
     nil-rate Jobseeker grant paying $0 does not exclude), plus the
     ``receiving_veterans_pension`` flag.
     """
     paid = (
         (_flat_float64(person, "jobseeker_support", period) > 0)
         | (_flat_float64(person, "sole_parent_support", period) > 0)
+        | (_flat_float64(person, "youth_payment", period) > 0)
+        | (_flat_float64(person, "young_parent_payment", period) > 0)
         | (_flat_float64(person, "nz_superannuation", period) > 0)
     )
     veterans = _flat_bool(person, "receiving_veterans_pension", period)
@@ -168,7 +171,8 @@ class independent_earner_tax_credit_credit_period_months(Variable):
         "Whole months in the tax year during which the person qualifies for "
         "the independent earner tax credit (section LC 13(6)). Defaults to 12 "
         "when no modelled year-level exclusion holds (positive Jobseeker "
-        "Support including a linked partner's couple share, positive NZ "
+        "Support including a linked partner's couple share, positive Sole "
+        "Parent Support, Youth Payment, Young Parent Payment or NZ "
         "Superannuation, receiving_veterans_pension, or a WFF caregiver in a "
         "family with positive modelled Working for Families credits) and 0 "
         "when an exclusion holds. Set explicitly to override for part-year "
@@ -257,7 +261,8 @@ class independent_earner_tax_credit(Variable):
         "eligible whole days divided by 365, each floored at zero) rather "
         "than Inland Revenue's simplified 2025 IR3 worksheet (which applies "
         "fixed 121/365 and 244/365 weights and prorates the combined result "
-        "by whole months). Excludes positive Jobseeker Support, positive NZ "
+        "by whole months). Excludes positive Jobseeker Support, Sole Parent "
+        "Support, Youth Payment, Young Parent Payment or NZ "
         "Superannuation, receiving_veterans_pension, and WFF caregivers in "
         "families with positive modelled WFF credits (FTC, IWTC, Best Start, "
         "or MFTC; for part-year WFF/MFTC receipt, override "

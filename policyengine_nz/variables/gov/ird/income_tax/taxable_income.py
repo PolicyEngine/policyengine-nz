@@ -136,17 +136,21 @@ class taxable_income(Variable):
         "Net income from the modelled sources, floored at zero (sections BC 4 "
         "and BC 5). The sources are employment, self-employment and "
         "investment income, NZ Superannuation (section CF 1(1)(e)), and "
-        "Jobseeker Support (section CF 1(1)(c)) together with "
-        "jobseeker_support_tax, the income tax that the model assumes MSD "
-        "pays on it, which section 351(b)(iv) of the Social Security Act 2018 "
-        "makes the person's income. The model offsets a loss "
+        "Jobseeker Support, Sole Parent Support, Youth Payment and Young "
+        "Parent Payment (section CF 1(1)(c)), each together with the income "
+        "tax that the model assumes MSD pays on it (jobseeker_support_tax, "
+        "sole_parent_support_tax, youth_payment_tax and "
+        "young_parent_payment_tax), which section 351(b)(iv) of the Social "
+        "Security Act 2018 makes the person's income. The model offsets a loss "
         "in one modelled source against the others, and assumes no other "
         "income, no further deductions and no available tax losses. The "
-        "benefit rates start on 1 April 2022, and for a period that starts "
-        "earlier taxable income leaves out both benefits. It raises an error, "
-        "for every person in the calculation, when receiving_nz_super or "
-        "receiving_jobseeker_support marks anyone as a recipient, and leaves "
-        "out an amount of either benefit given without one of those flags."
+        "benefit rates start on 1 April 2022 (those of the Youth Payment and "
+        "Young Parent Payment on 1 April 2026), and for a period that starts "
+        "before 1 April 2022 taxable income leaves out all five benefits. It "
+        "then raises an error, for every person in the calculation, when "
+        "receiving_nz_super, receiving_jobseeker_support or "
+        "receiving_sole_parent_support marks anyone as a recipient, and leaves "
+        "out an amount of any benefit given without one of those flags."
     )
     reference = (
         ACT + "DLM1512339.html",
@@ -183,6 +187,10 @@ class taxable_income(Variable):
                 "jobseeker_support_tax",
                 "sole_parent_support",
                 "sole_parent_support_tax",
+                "youth_payment",
+                "youth_payment_tax",
+                "young_parent_payment",
+                "young_parent_payment_tax",
             ),
             period,
         )

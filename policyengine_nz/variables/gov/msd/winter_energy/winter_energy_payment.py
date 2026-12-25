@@ -86,8 +86,10 @@ class winter_energy_payment_receiving_other_qualifying_benefit(Variable):
     documentation = (
         "Whether the person receives a payable qualifying main benefit not yet "
         "individually modelled in policyengine-nz (such as Sole Parent Support, "
-        "Supported Living Payment, Youth Payment, Young Parent Payment, or "
-        "Emergency Benefit) under section 71 and section 72(1)."
+        "Supported Living Payment or Emergency Benefit) under section 71 and "
+        "section 72(1). Until 1 April 2026 that includes the Youth Payment and "
+        "Young Parent Payment, unless their amount is entered. From then on "
+        "the model calculates both."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
 
@@ -104,6 +106,7 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
         "(section 72(1)). AUTOMATIC checks modelled nz_superannuation > 0, "
         "jobseeker_support > 0 (from 1 April 2022; earlier periods check the "
         "receiving_nz_super and receiving_jobseeker_support flags), "
+        "youth_payment > 0, young_parent_payment > 0, "
         "receiving_veterans_pension, and "
         "winter_energy_payment_receiving_other_qualifying_benefit."
     )
@@ -510,8 +513,16 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         js = np.asarray(
             entity_values(person, "jobseeker_support", period), dtype=np.float64
         )
+        yp = np.asarray(
+            entity_values(person, "youth_payment", period), dtype=np.float64
+        )
+        ypp = np.asarray(
+            entity_values(person, "young_parent_payment", period), dtype=np.float64
+        )
         with np.errstate(invalid="ignore"):
-            auto = (nzs > 0.0) | (js > 0.0) | veterans | other
+            auto = (
+                (nzs > 0.0) | (js > 0.0) | (yp > 0.0) | (ypp > 0.0) | veterans | other
+            )
     else:
         nzs_flag = np.asarray(
             entity_values(person, "receiving_nz_super", period), dtype=bool

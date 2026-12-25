@@ -138,7 +138,8 @@ def _family_has_barred_payment(family, period):
     """Return True for families with a caregiver barred under s MC 6(b).
 
     Section MC 6(b) bars a main benefit (checked via positive
-    ``jobseeker_support`` or ``mftc_excluded_payment``) or a parent's allowance,
+    ``jobseeker_support``, ``sole_parent_support``, ``youth_payment`` or
+    ``young_parent_payment``, or ``mftc_excluded_payment``) or a parent's allowance,
     children's pension, or veterans' payment (``wff_veterans_payment``) for
     either partner during the relationship period. NZ Superannuation is not a
     main benefit and does not bar MFTC.
@@ -149,8 +150,12 @@ def _family_has_barred_payment(family, period):
     veterans_bar = _flat_bool(members, "wff_veterans_payment", period)
     js_bar = _flat_float64(members, "jobseeker_support", period) > 0
     sps_bar = _flat_float64(members, "sole_parent_support", period) > 0
+    yp_bar = _flat_float64(members, "youth_payment", period) > 0
+    ypp_bar = _flat_float64(members, "young_parent_payment", period) > 0
     return family_any(
-        family, is_caregiver & (explicit_bar | veterans_bar | js_bar | sps_bar)
+        family,
+        is_caregiver
+        & (explicit_bar | veterans_bar | js_bar | sps_bar | yp_bar | ypp_bar),
     )
 
 
@@ -436,10 +441,14 @@ class mftc_excluded_payment(Variable):
     default_value = False
     label = "Receives a s MC 6(b) payment that bars MFTC"
     documentation = (
-        "Whether the person receives a main benefit (other than Jobseeker "
-        "Support, which is checked directly via jobseeker_support), a "
+        "Whether the person receives a main benefit that the model doesn't "
+        "check directly, a "
         "parent's allowance, or a children's pension during the relationship "
-        "period (section MC 6(b)). NZ Superannuation does not bar MFTC."
+        "period (section MC 6(b)). The model checks the amounts of "
+        "jobseeker_support, sole_parent_support, youth_payment and "
+        "young_parent_payment directly. It calculates the last two from 1 "
+        "April 2026, so they no longer need to be entered here from then on. "
+        "NZ Superannuation does not bar MFTC."
     )
     reference = (ACT + "DLM1518484.html",)
 
@@ -662,7 +671,8 @@ class minimum_family_tax_credit(Variable):
         "(the 2022-23 tax year, starting 1 April 2022) onwards, matching "
         "nz_superannuation and jobseeker_support. Assumes one relationship "
         "period covering the tax year and NZ residence (s MC 5). Bars "
-        "families where any caregiver receives Jobseeker Support, another "
+        "families where any caregiver receives Jobseeker Support, Sole Parent "
+        "Support, Youth Payment, Young Parent Payment, another "
         "main benefit (mftc_excluded_payment), or wff_veterans_payment "
         "(s MC 6(b)); NZ Superannuation does not bar MFTC."
     )

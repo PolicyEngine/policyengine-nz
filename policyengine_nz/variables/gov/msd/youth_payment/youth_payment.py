@@ -1,6 +1,6 @@
-"""Youth Payment and Young Parent Payment (Social Security Act 2018, ss 49-62, Sch 4 Pt 6)."""
+"""Youth Payment and Young Parent Payment (Social Security Act 2018, ss 49, 54, 56 and 61, Sch 4 Pt 6)."""
 
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 
 from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.variables import QuantityType
@@ -13,8 +13,60 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 from policyengine_nz.working_for_families import entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
-SCH4_PT6 = SSA + "DLM6784692.html"
+SECTION_49 = SSA + "DLM6783203.html"
+SECTION_54 = SSA + "DLM6783215.html"
+SECTION_56 = SSA + "DLM6783219.html"
+SECTION_61 = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/"
+SCH4_PT6 = SSA + "DLM6784867.html"
 DEPENDENT_CHILD_AGE_LIMIT = 18.0
+
+GRANT_NOTES = (
+    "The grant stands for MSD's decision. The model doesn't test whether the "
+    "person is study ready, residence, the parental support gap, whether the "
+    "person has been in a relationship, or a grant on the ground of hardship. "
+    "A partner rules out both payments if they receive Jobseeker Support, an "
+    "emergency benefit, a Supported Living Payment for their own health, or "
+    "NZ Superannuation or a veteran's pension at some couple rates (sections "
+    "49, 56 and 169). Nobody can have two main benefits (section 18). Don't "
+    "enter such grants together. The model has no rate before 1 April 2026: "
+    "a grant for an earlier period pays $0 and changes no other result. "
+)
+PAYMENT_NOTES = (
+    "The amount is the basic weekly rate after the income test, times "
+    "youth_payment_weeks_payable. The rates start on 1 April 2026 (SL "
+    "2026/36). The extra $10 a week for education, for budgeting and (Young "
+    "Parent Payment only) for parenting education are left out (sections 55 "
+    "and 62): up to $1,040 a year with a Youth Payment and $1,560 with a Young "
+    "Parent Payment.\n\n"
+    "Income test: nothing is payable when weekly income without child support "
+    "is over $334.70, or a couple's over $384.70. Otherwise each whole dollar "
+    "of income over $284.70, child support included, takes off $1 for a single "
+    "person and 50 cents from each recipient in a couple. The $284.70 comes "
+    "off a couple's income once, as in MSD's examples. Clause 12A can also be "
+    "read to take it off child support a second time, which would pay each "
+    "recipient up to $142.35 a week more. Part-dollars over $284.70 are "
+    "dropped, as MSD does. Counting them would take off less than $1 a week "
+    "more. Two adults linked in one benefit unit are a couple when either one "
+    "has has_partner.\n\n"
+    "Limits: the rate goes by the situation on 31 March for the whole year. "
+    "The year's income is spread over 52 weeks unless a weekly income is "
+    "entered. The payment and its tax count as income for the tax credits. A "
+    "payment for part of the year stops the In-Work Tax Credit for the whole "
+    "year unless in_work_tax_credit_first_day or in_work_tax_credit_last_day "
+    "is given, the independent earner tax credit unless "
+    "independent_earner_tax_credit_credit_period_months is given, and the "
+    "Minimum Family Tax Credit in every case. It brings the Winter Energy "
+    "Payment for the whole winter (1 May to 1 October). If it covered none of "
+    "the winter, set winter_energy_payment_qualifying_benefit_status to "
+    "NOT_PAYABLE. Student loan repayments and the Accommodation Supplement "
+    "don't read this payment. For the supplement, set "
+    "accommodation_supplement_beneficiary_status and "
+    "accommodation_supplement_assessed_weekly_base_rate.\n\n"
+    "For a period before 1 April 2026, enter the payment itself. From 1 April "
+    "2022 an entered amount is taxed and counts for other help as a "
+    "calculated one does. An amount entered for one person sets the payment "
+    "of everybody else in the run to $0, so enter it for everybody."
+)
 
 
 def _has_recorded_explicit_input(person, name: str, period) -> bool:
@@ -38,11 +90,19 @@ class receiving_youth_payment(Variable):
     definition_period = YEAR
     label = "Receiving Youth Payment (SSA 2018 s 49)"
     documentation = (
-        "Whether MSD granted the person Youth Payment under section 49 of the "
-        "Social Security Act 2018 (aged 16-17, study ready, without dependent "
-        "children). Period-specific."
+        "Whether MSD granted the person a Youth Payment under section 49 of "
+        "the Social Security Act 2018 (aged 16 or 17, study ready, without "
+        "dependent children). " + GRANT_NOTES + "The payment is $0 for a person "
+        "with a dependent child: one that youth_payment_has_dependent_child "
+        "reports, or a linked child under 18 for whom no care payment is made. "
+        "For a linked child with an Orphan's Benefit or Unsupported Child's "
+        "Benefit, this grant decides. Section 49 read with Schedule 2 counts "
+        "such a child, so MSD wouldn't grant their carer a Youth Payment, while "
+        "MSD's page on dependent children for the Young Parent Payment leaves "
+        "the child out. Leave this input false if MSD didn't grant the payment. "
+        "Period-specific."
     )
-    reference = SSA + "DLM6783198.html"
+    reference = SECTION_49
 
 
 class receiving_young_parent_payment(Variable):
@@ -51,11 +111,38 @@ class receiving_young_parent_payment(Variable):
     definition_period = YEAR
     label = "Receiving Young Parent Payment (SSA 2018 s 56)"
     documentation = (
-        "Whether MSD granted the person Young Parent Payment under section 56 "
-        "of the Social Security Act 2018 (aged 16-19, parent or step-parent "
-        "of a dependent child). Period-specific."
+        "Whether MSD granted the person a Young Parent Payment under section 56 "
+        "of the Social Security Act 2018 (aged 16 to 19, study ready, parent or "
+        "step-parent of a dependent child). " + GRANT_NOTES + "If both grants "
+        "are given, the model pays only this one. Period-specific."
     )
-    reference = SSA + "DLM6783207.html"
+    reference = SECTION_56
+
+
+class youth_payment_weeks_payable(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = -1.0
+    label = "Weeks of the tax year for which the YP or YPP is payable"
+    documentation = (
+        "Weeks of the tax year, from 0 to 52, for which the granted Youth "
+        "Payment or Young Parent Payment is payable, before the income test. "
+        "One day is a seventh of a week. -1 means that no weeks are given. The "
+        "payment is then for 52 weeks, and a person above the highest age (17 "
+        "for the Youth Payment, 19 for the Young Parent Payment) raises an "
+        "error, because the model can't know whether their payment stopped on "
+        "the birthday or went on. Sections 54 and 61 carry a payment on after "
+        "the 18th or 20th birthday. One that began less than 6 months before "
+        "the birthday goes on until 6 months after it began. For a person who "
+        "is continuing in a course, it goes on until the course ends, or until "
+        "the following 31 March for school or a course that ends in December. "
+        "The later date counts. A pupil who turns 18 in June and stays at "
+        "school has 52 weeks. When weeks are given, the highest age isn't "
+        "tested. Period-specific."
+    )
+    reference = (SECTION_54, SECTION_61)
 
 
 class youth_payment_living_with_or_supported_by_parent(Variable):
@@ -69,7 +156,10 @@ class youth_payment_living_with_or_supported_by_parent(Variable):
         "Whether a single 16-17 year old Young Parent Payment recipient is "
         "living with or financially supported by a parent or guardian, "
         "selecting the item 2 rate ($300.86/wk) instead of item 3 ($521.52/wk). "
-        "Period-specific."
+        "The rate goes by the age on 31 March for the whole year, so a "
+        "recipient who turns 18 in the year gets the item 3 rate throughout. "
+        "That is $220.66 too much for each week before the birthday, at most "
+        "$11,474.32. Period-specific."
     )
     reference = SCH4_PT6
 
@@ -80,12 +170,20 @@ class youth_payment_has_dependent_child(Variable):
     definition_period = YEAR
     label = "Has dependent child for Schedule 4 Part 6 rates"
     documentation = (
-        "Explicit flag indicating the young person has a dependent child for "
+        "Whether the young person has a dependent child of their own for "
         "Schedule 4 Part 6 (excluding children covered by Orphan's Benefit or "
         "Unsupported Child's Benefit under clause 6), in addition to any "
-        "qualifying linked child in an explicit benefit unit. Period-specific."
+        "qualifying linked child in an explicit benefit unit. A partner's flag "
+        "changes nothing for this person. A linked child is taken as the "
+        "recipient's own, because the model can't tell whose child it is. If "
+        "the child depends only on the partner, we read clause 4 ($316.97) as "
+        "the Young Parent Payment's rate, because section 56(2) treats the "
+        "child as the young person's only for having the payment. The model "
+        "then pays clause 5 ($334.70), $17.73 a week more. MSD's rate table "
+        "prints $334.70 for every couple. The Youth Payment is $0 beside such "
+        "a linked child. Period-specific."
     )
-    reference = SCH4_PT6
+    reference = (SCH4_PT6, SECTION_56)
 
 
 class youth_payment_weekly_income_excluding_child_support(Variable):
@@ -96,12 +194,14 @@ class youth_payment_weekly_income_excluding_child_support(Variable):
     default_value = -1.0
     label = "Weekly assessable income excluding child support for YP/YPP (Sch 4 Pt 6)"
     documentation = (
-        "Weekly income excluding information-share child support payments "
-        "(combined with a partner's income if partnered) for Schedule 4 Part "
-        "6 clauses 11-12. Sentinel -1 divides annual employment, "
-        "self-employment, and investment income (plus linked partner's income "
-        "when partnered) by 52. Required for an unlinked partnered recipient. "
-        "Period-specific."
+        "Weekly income before tax, excluding information share child support "
+        "payments, for Schedule 4 Part 6 clauses 11 and 12. For a person with a "
+        "partner it is always the couple's total, so if both have a grant, "
+        "enter the same total on both. -1 divides the year's employment, "
+        "self-employment and investment income (plus a linked partner's) by "
+        "52. If the payment is for fewer weeks, enter the weekly income of "
+        "those weeks here. Required for a recipient whose partner isn't "
+        "linked. Period-specific."
     )
     reference = SCH4_PT6
     unit = NZD
@@ -112,11 +212,14 @@ class youth_payment_weekly_child_support_payments(Variable):
     entity = Person
     definition_period = YEAR
     quantity_type = QuantityType.STOCK
-    label = "Weekly information-share child support payments for YP/YPP (cls 11A-12B)"
+    label = "Weekly information share child support payments for YP/YPP (cls 11A-12B)"
     documentation = (
-        "Weekly information-share child support payments (combined with a "
-        "partner's child support if partnered) assessed under Schedule 4 Part "
-        "6 clauses 11A-11B (single) or 12A-12B (partnered). Period-specific."
+        "Weekly information share child support payments, assessed under "
+        "Schedule 4 Part 6 clauses 11A and 11B (single) or 12A and 12B "
+        "(couple). The model adds up the entries of two linked partners, so "
+        "each enters what they receive themselves, and a joint amount goes on "
+        "one of them. A person whose partner isn't linked enters the couple's "
+        "total. Period-specific."
     )
     reference = SCH4_PT6
     unit = NZD
@@ -129,25 +232,26 @@ class young_parent_payment_childcare_disregard_allowed(Variable):
     quantity_type = QuantityType.STOCK
     label = "MSD-allowed weekly childcare earnings disregard for YPP (Sch 4 Pt 6 cl 13)"
     documentation = (
-        "Weekly amount of personal earnings used for childcare disregarded by "
-        "MSD under Schedule 4 Part 6 clause 13 (capped at $20/wk). Applies to "
-        "Young Parent Payment only. Period-specific."
+        "Weekly personal earnings of the young person that go on childcare and "
+        "that MSD leaves out under Schedule 4 Part 6 clause 13, up to $20. "
+        "Applies to the Young Parent Payment only. When the model works out "
+        "the weekly income, it leaves out no more than the person's own "
+        "employment and self-employment income a week: interest and a "
+        "partner's pay don't count. When "
+        "youth_payment_weekly_income_excluding_child_support is entered, the "
+        "model doesn't know the earnings and takes this amount as entered, so "
+        "it must be earnings of the young person. Period-specific."
     )
     reference = SCH4_PT6
     unit = NZD
 
 
-def _exact_own_annual_decimals(person, period) -> list[Decimal | None]:
-    """Compute each person's derived non-child-support annual income in exact Decimal."""
-    sources = [
-        calculation_amount(entity_values(person, "employment_income", period)),
-        calculation_amount(entity_values(person, "self_employment_income", period)),
-        calculation_amount(entity_values(person, "investment_income", period)),
-    ]
-    zero = Decimal("0")
+def _exact_annual_decimals(person, names, period) -> list[Decimal | None]:
+    """Add up each person's named annual incomes above 0 in exact Decimal."""
+    sources = [calculation_amount(entity_values(person, n, period)) for n in names]
     out: list[Decimal | None] = []
     for i in range(person.count):
-        total = zero
+        total = Decimal("0")
         finite = True
         for arr in sources:
             v = float(arr[i])
@@ -161,7 +265,7 @@ def _exact_own_annual_decimals(person, period) -> list[Decimal | None]:
 
 
 def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
-    """Compute annualised (52x weekly) Youth Payment or Young Parent Payment."""
+    """Compute the year's Youth Payment or Young Parent Payment."""
     p = parameters(period).gov.msd.youth_payment.payment_rates
     yp_flag = np.asarray(
         _period_only_values(person, "receiving_youth_payment", period, False),
@@ -174,6 +278,33 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
     flag = ypp_flag if want_ypp else (yp_flag & ~ypp_flag)
     if not np.any(flag):
         return np.zeros(person.count, dtype=np.float64)
+
+    min_age = float(p.eligibility.youth_minimum_age)
+    yp_max_age = float(p.eligibility.youth_maximum_age)
+    max_age = float(p.eligibility.young_parent_maximum_age) if want_ypp else yp_max_age
+    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
+
+    # Sections 54 and 61 can carry a payment on after the 18th or 20th birthday.
+    weeks_in = calculation_amount(
+        _period_only_values(person, "youth_payment_weeks_payable", period, -1.0)
+    )
+    with np.errstate(invalid="ignore"):
+        weeks_given = weeks_in != -1.0
+        weeks_valid = (weeks_in >= 0.0) & (weeks_in <= WEEKS_IN_YEAR)
+        above_max_age = np.isfinite(age) & (age > max_age)
+    if np.any(flag & weeks_given & ~weeks_valid):
+        raise ValueError(
+            "youth_payment_weeks_payable must be from 0 to 52, or -1 when no "
+            "weeks are given."
+        )
+    if np.any(flag & above_max_age & ~weeks_given):
+        payment = "young_parent_payment" if want_ypp else "youth_payment"
+        raise ValueError(
+            f"{payment} for a person older than {max_age:.0f} requires "
+            "youth_payment_weeks_payable: the weeks of the tax year for which "
+            "the payment was payable."
+        )
+    weeks_payable = np.where(weeks_given, weeks_in, float(WEEKS_IN_YEAR))
 
     raw_inc = calculation_amount(
         _period_only_values(
@@ -210,7 +341,6 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
                 "young_parent_payment_childcare_disregard_allowed must be non-negative."
             )
 
-    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
     partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
     living_with_parent = np.asarray(
         _period_only_values(
@@ -238,6 +368,7 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
         & (bu_adult_count == 2)
         & (unit.sum(partnered.astype(int), role=BenefitUnit.ADULT) >= 1)
     )
+    partnered = partnered | with_partner
 
     # Schedule 4 Part 6 clause 6: dependent child excludes children covered by
     # Orphan's Benefit or Unsupported Child's Benefit.
@@ -281,25 +412,12 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
         & (unit.sum(dep_child_any.astype(int), role=BenefitUnit.CHILD) > 0)
     )
     has_child_part6 = explicit_child_flag | linked_child_part6
-    has_child_s49 = explicit_child_flag | linked_child_any
 
-    min_age = float(p.eligibility.youth_minimum_age)
-    yp_max_age = float(p.eligibility.youth_maximum_age)
-    ypp_max_age = float(p.eligibility.young_parent_maximum_age)
     with np.errstate(invalid="ignore"):
-        if want_ypp:
-            # Young Parent Payment (s 56): aged 16-19 with a dependent child
-            # (or explicit grant for parent/step-parent of a dependent child).
-            eligible = flag & np.isfinite(age) & (age >= min_age) & (age <= ypp_max_age)
-        else:
-            # Youth Payment (s 49): aged 16-17 with no dependent children.
-            eligible = (
-                flag
-                & np.isfinite(age)
-                & (age >= min_age)
-                & (age <= yp_max_age)
-                & ~has_child_s49
-            )
+        eligible = flag & np.isfinite(age) & (age >= min_age)
+    if not want_ypp:
+        # Section 49(c): a Youth Payment recipient has no dependent children.
+        eligible &= ~has_child_part6
     if not np.any(eligible):
         return np.zeros(person.count, dtype=np.float64)
 
@@ -311,7 +429,11 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
             "youth_payment_weekly_income_excluding_child_support."
         )
 
-    own_decimals = _exact_own_annual_decimals(person, period)
+    earnings = ("employment_income", "self_employment_income")
+    own_decimals = _exact_annual_decimals(
+        person, (*earnings, "investment_income"), period
+    )
+    own_earnings = _exact_annual_decimals(person, earnings, period)
     r = p.rates
     it = p.income_test
     zero = Decimal("0")
@@ -408,31 +530,28 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
             if not np.isfinite(dv):
                 continue
             disregard = min(max_disregard, max(zero, Decimal(str(dv))))
+            if inc_sent[i]:
+                # Finite here: a non-finite income has already ended this turn.
+                disregard = min(disregard, own_earnings[i] / weeks)
         else:
             disregard = zero
 
         counted_non_cs = max(zero, wk_non_cs - disregard)
 
-        # Subpart 4 income test (cls 11-11B single, cls 12-12B partnered).
-        if partnered[i]:
-            if counted_non_cs > p_cut:
-                continue
-            non_cs_excess = max(zero, counted_non_cs - p_thr)
-            unused_thr = max(zero, p_thr - counted_non_cs)
-            relevant_cs = max(zero, wk_cs - unused_thr)
-            cs_excess = max(zero, relevant_cs - p_thr)
-            reduction = p_rate * (non_cs_excess + cs_excess)
-        else:
-            if counted_non_cs > s_cut:
-                continue
-            non_cs_excess = max(zero, counted_non_cs - s_thr)
-            unused_thr = max(zero, s_thr - counted_non_cs)
-            cs_excess = max(zero, wk_cs - unused_thr)
-            reduction = s_rate * (non_cs_excess + cs_excess)
+        # Subpart 4 income test. The cut-off compares exact amounts. The
+        # threshold comes off once (cls 11 and 11A, 12 and 12A), and only whole
+        # dollars over it count, as in MSD's examples.
+        threshold, cutout, rate = (
+            (p_thr, p_cut, p_rate) if partnered[i] else (s_thr, s_cut, s_rate)
+        )
+        if counted_non_cs > cutout:
+            continue
+        excess = max(zero, counted_non_cs + wk_cs - threshold)
+        reduction = rate * excess.to_integral_value(rounding=ROUND_FLOOR)
 
         weekly_out[i] = float(max(zero, base_rate - reduction))
 
-    return weekly_out * WEEKS_IN_YEAR
+    return weekly_out * weeks_payable
 
 
 class youth_payment(Variable):
@@ -441,12 +560,11 @@ class youth_payment(Variable):
     definition_period = YEAR
     label = "Youth Payment"
     documentation = (
-        "52 times the net weekly Youth Payment payable under section 49 and "
-        "Schedule 4 Part 6 of the Social Security Act 2018 (effective from "
-        "1 April 2026 under SL 2026/36), including Subpart 4 income and "
-        "child-support abatement. Earlier periods return 0."
+        "Youth Payment for the tax year under section 49 and Schedule 4 Part 6 "
+        "of the Social Security Act 2018, net of tax, for a person that "
+        "receiving_youth_payment marks as a recipient.\n\n" + PAYMENT_NOTES
     )
-    reference = (SSA + "DLM6783198.html", SCH4_PT6)
+    reference = (SECTION_49, SECTION_54, SCH4_PT6)
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
@@ -459,13 +577,13 @@ class young_parent_payment(Variable):
     definition_period = YEAR
     label = "Young Parent Payment"
     documentation = (
-        "52 times the net weekly Young Parent Payment payable under section "
-        "56 and Schedule 4 Part 6 of the Social Security Act 2018 (effective "
-        "from 1 April 2026 under SL 2026/36), including Subpart 4 income and "
-        "child-support abatement and the clause 13 $20/wk childcare earnings "
-        "disregard. Earlier periods return 0."
+        "Young Parent Payment for the tax year under section 56 and Schedule 4 "
+        "Part 6 of the Social Security Act 2018, net of tax, for a person that "
+        "receiving_young_parent_payment marks as a recipient. Up to $20 a week "
+        "of the person's own earnings spent on childcare can be left out of "
+        "their income (clause 13).\n\n" + PAYMENT_NOTES
     )
-    reference = (SSA + "DLM6783207.html", SCH4_PT6)
+    reference = (SECTION_56, SECTION_61, SCH4_PT6)
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
