@@ -102,10 +102,11 @@ class accommodation_supplement_dependent_children(Variable):
         "lower. Regulation 15 counts them all for the cash assets limit. "
         "Schedule 4, Part 7, clause 7 excludes children covered by an orphan's "
         "or unsupported child's benefit from cap selection. From period 2027 "
-        "the model counts the children for whom it pays one of those benefits; "
-        "enter accommodation_supplement_excluded_children only to override that "
-        "count, which it does for everyone in the run that year. For earlier "
-        "periods, record those children there."
+        "the model counts the children under 18 for whom it pays one of those "
+        "benefits. An 18-year-old included here must be entered in "
+        "accommodation_supplement_excluded_children. An entered count replaces "
+        "the model's for everyone in the run that year. For earlier periods, "
+        "record those children there."
     )
 
 
