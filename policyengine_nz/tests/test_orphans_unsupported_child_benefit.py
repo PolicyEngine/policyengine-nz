@@ -418,3 +418,64 @@ def test_recipient_cannot_be_own_carer():
     assert _family({}, adults).calculate("orphans_benefit", 2027)[0] == pytest.approx(
         13672.62
     )
+
+
+@pytest.mark.parametrize(
+    "grant", ["receiving_orphans_benefit", "receiving_unsupported_childs_benefit"]
+)
+def test_credit_children_and_income(grant):
+    adults = {"a": _person(40, employment_income=30000, work_hours_per_week=40)}
+    niece = _person(14, wff_care_payment_child=False, **{grant: True})
+    sim = _family({"n": niece}, adults)
+    assert sim.calculate("minimum_family_tax_credit", 2027)[0] == 0
+    assert sim.calculate("family_tax_credit", 2027)[0] == 0
+    assert sim.calculate("in_work_tax_credit", 2027)[0] == 7670
+    children = {"n": niece, "c": _person(8)}
+    sim = _family(children, adults)
+    assert sim.calculate("minimum_family_tax_credit", 2027)[0] == 10762
+    assert sim.calculate("family_tax_credit", 2027)[0] == 7921
+    niece["investment_income"] = {"2027": 1000}
+    sim = _family(children, {"a": _person(40, employment_income=44900)})
+    assert sim.calculate("family_income", 2027)[0] == 44900
+    assert sim.calculate("best_start_family_income", 2027)[0] == 45400
+    assert sim.calculate("family_tax_credit", 2027)[0] == 7921
+
+
+def test_paid_children_do_not_split_family_credit_periods():
+    sim = _family(
+        {
+            "own": _person(8),
+            "first": _person(
+                2,
+                receiving_unsupported_childs_benefit=True,
+                wff_child_last_day="2026-04-01",
+            ),
+            "next": _person(
+                0,
+                receiving_unsupported_childs_benefit=True,
+                child_birth_date="2026-04-02",
+            ),
+        },
+        {"a": _person(40, employment_income=90000, work_hours_per_week=40)},
+    )
+    assert sim.calculate("in_work_tax_credit", 2027)[0] == 3188.50
+    assert sim.calculate("family_tax_credit", 2027)[0] == 0
+    assert sim.calculate("best_start", 2027)[0] == 1731
+
+
+def test_zero_payment_and_manual_exclusion():
+    for manual, expected in [(False, 7921), (True, 0)]:
+        sim = _family(
+            {
+                "n": _person(
+                    14,
+                    receiving_unsupported_childs_benefit=True,
+                    investment_income=30000,
+                    wff_care_payment_child=manual,
+                )
+            }
+        )
+        assert sim.calculate("unsupported_childs_benefit", 2027)[1] == 0
+        assert sim.calculate("family_tax_credit", 2027)[0] == expected
+    sim = _family({"n": _person(2, receiving_orphans_benefit=True)})
+    assert sim.calculate("best_start", 2027)[0] == 4041

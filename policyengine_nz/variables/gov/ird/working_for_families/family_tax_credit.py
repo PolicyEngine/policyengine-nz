@@ -6,6 +6,7 @@ from policyengine_nz.variables.gov.ird.working_for_families.best_start import (
     best_start_children,
 )
 from policyengine_nz.working_for_families import (
+    care_payment_children,
     changes,
     child_counts,
     credit_sums,
@@ -30,27 +31,10 @@ def credit_children(family, period, n_days):
         (day >= entity_values(family, "in_work_tax_credit_start_day", period)[:, None])
         & (day < entity_values(family, "in_work_tax_credit_end_day", period)[:, None])
     )
-    # Children with a care payment (or paid Orphan's / Unsupported Child's Benefit)
-    # count for the In-Work Tax Credit only (ITA 2007 s YA 1).
+    # Care payment children count for In-Work and Best Start (MD 6(2), YA 1).
     children = child_counts(family, period, n_days)
-    ob_ucb_paid = (
-        np.asarray(
-            entity_values(family.members, "orphans_benefit", period), dtype=np.float64
-        )
-        > 0.0
-    ) | (
-        np.asarray(
-            entity_values(family.members, "unsupported_childs_benefit", period),
-            dtype=np.float64,
-        )
-        > 0.0
-    )
     dependent = child_counts(
-        family,
-        period,
-        n_days,
-        exclude=entity_values(family.members, "wff_care_payment_child", period)
-        | ob_ucb_paid,
+        family, period, n_days, exclude=care_payment_children(family.members, period)
     )
     return where(qualifies, dependent, 0), where(qualifies & works, children, 0)
 
@@ -99,7 +83,7 @@ def period_starts(family, period, parameters, ftc_children, iwtc_children, addit
     members = family.members
     start = entity_values(members, "wff_child_start_day", period)
     end = entity_values(members, "wff_child_end_day", period)
-    care_payment = entity_values(members, "wff_care_payment_child", period)
+    care_payment = care_payment_children(members, period)
 
     def starting(first, stop):
         return first_days(
