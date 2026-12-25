@@ -60,6 +60,16 @@ def test_before_april_2027(system):
     assert simulation.calculate("accommodation_supplement", "2027")[0] == 6552
 
 
+# The formula replaces a flag carried over from an earlier year. The input for
+# Supported Living Payment has no formula, so Core carries it over.
+@pytest.mark.parametrize("year", [2027, 2028])
+@pytest.mark.parametrize("reported, annual", [(SPECIFIED, 5096), (SUPPORTED, 6552)])
+def test_only_the_payment_input_carries_over(system, year, reported, annual):
+    simulation = make_simulation(system, {reported: True}, None, str(year))
+    result = simulation.calculate("accommodation_supplement", str(year + 1))
+    assert result[0] == annual
+
+
 def make_simulation(system, applicant, other, year="2028"):
     # With a $400 base the 30% and 40% thresholds give $126 and $98 a week.
     people = {

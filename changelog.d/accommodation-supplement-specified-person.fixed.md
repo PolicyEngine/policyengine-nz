@@ -1,1 +1,1 @@
-From April 2027, qualifying payments automatically lower the Accommodation Supplement homeowner threshold to 30%. Only a community spouse’s own payments count.
+From April 2027, work out who keeps the 30% homeowner threshold in the Accommodation Supplement from the payments that the applicant or their partner receives. For a community spouse, count only their own payments.

@@ -141,10 +141,12 @@ class accommodation_supplement_receives_supported_living_payment(Variable):
         "Person receives Supported Living Payment or an equivalent emergency benefit"
     )
     documentation = (
-        "Report the person’s own receipt under Schedule 4 Part 7 clause 6B(a) to (c). "
+        "Report the person's own receipt under Schedule 4 Part 7 clause 6B(a) to (c). "
         "This covers restricted work capacity or total blindness, caring for another "
         "person, or an emergency benefit equivalent under section 63(4) to either "
-        "payment. The model does not calculate these payments."
+        "payment. The model does not calculate these payments. A partner's receipt "
+        "counts only if the partner is the other adult in the applicant's benefit "
+        "unit, so include a partner who receives one of these payments there."
     )
 
 
@@ -157,16 +159,21 @@ class accommodation_supplement_is_specified_person(Variable):
     label = "Specified person for the Accommodation Supplement homeowner threshold"
     documentation = (
         "From 1 April 2027, Schedule 4 Part 7 clause 6B (2026 Act No 54, "
-        "section 15) counts the applicant’s or partner’s Supported Living Payment, "
-        "equivalent emergency benefit, NZ Super or veteran’s pension. "
+        "section 15) counts the applicant's or partner's Supported Living Payment, "
+        "equivalent emergency benefit, NZ Super or veteran's pension. "
         "Clause 6A treats a community spouse as single, so there is no partner "
         "for clause 6B. Regulations 17(2)(ea) and (i), 18(2A)(b) and section "
         "67(e)(ii) also leave out the partner in long-term residential care. "
-        "Counting that partner’s payment among the other unchanged circumstances "
+        "Counting that partner's payment among the other unchanged circumstances "
         "would keep the 30% threshold instead of 40%, worth $26.08 a week on a "
-        "$372.55 base before caps and rounding. No official guidance was found "
-        "that settles this reading. A supplied value overrides the formula and "
-        "must reflect only a community spouse’s own payments."
+        "$372.55 base before caps and rounding. Official papers on the 2026 "
+        "change lean that way. The Cabinet paper (paragraphs 31 to 34), the "
+        "disclosure statement and Work and Income's page of 14 May 2026 exempt "
+        "recipients and their partners in general words. None of them mentions a "
+        "community spouse. A supplied value replaces the formula for everyone in "
+        "the run, for its own period only. It does not carry over to later years, "
+        "but accommodation_supplement_receives_supported_living_payment does. For "
+        "a community spouse, a supplied value must reflect only their own payments."
     )
 
     def formula_2027_04_01(person, period, parameters):
