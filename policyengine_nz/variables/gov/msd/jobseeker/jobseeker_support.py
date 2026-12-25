@@ -6,7 +6,10 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
 )
-from policyengine_nz.working_for_families import entity_values
+from policyengine_nz.working_for_families import (
+    entity_values,
+    orphans_or_unsupported_child_paid,
+)
 
 # The youngest age in section 25(4). A grant to a person below this age, such as
 # one whose age is unset and reads as 0, pays nothing.
@@ -14,9 +17,13 @@ MINIMUM_AGE = 16
 
 
 def _children_under(person, period, age_limit):
-    """Count the child-role members of each person's benefit unit under an age."""
+    """Count the child-role members of each person's benefit unit under an age,
+    excluding children paid Orphan's Benefit or Unsupported Child's Benefit
+    (Social Security Act 2018 Schedule 4 Part 1 clause 7)."""
+    ob_ucb_paid = orphans_or_unsupported_child_paid(person, period)
     return person.benefit_unit.sum(
-        entity_values(person, "age", period) < age_limit, role=BenefitUnit.CHILD
+        (entity_values(person, "age", period) < age_limit) & ~ob_ucb_paid,
+        role=BenefitUnit.CHILD,
     )
 
 
@@ -105,9 +112,9 @@ class jobseeker_dependent_child_status(Variable):
         "Schedule 2 defines it and Schedule 4 Part 1 clause 7 narrows it, and "
         "whether the youngest is at least 14 (clause 1(e)). AUTOMATIC, the default, "
         "counts the members in the child role of an adult's benefit unit aged under "
-        "18, by age, where an unset age reads as 0. Set another value where the "
-        "definition differs, for example for a child who attracts an orphan's "
-        "benefit or an unsupported child's benefit, or a financially independent 16 "
+        "18, treating unset age as 0. It excludes children for whom the model "
+        "pays Orphan's Benefit or Unsupported Child's Benefit. Override it for "
+        "other exceptions, such as a financially independent 16 "
         "or 17 year old. A value set for one person classifies that person only. "
         "For a couple, a dependent child of either partner counts, so either "
         "partner's value can change what both receive."

@@ -14,6 +14,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 )
 from policyengine_nz.variables.household.family_income import child_passive_cents
 from policyengine_nz.working_for_families import (
+    care_payment_children,
     caregivers,
     changes,
     child_counts,
@@ -173,7 +174,7 @@ def _family_care_day_mask(family, period):
     caregiver_first = entity_values(family, "wff_caregiver_first_day", period)
     qualifies = day >= caregiver_first[:, None]
     members = family.members
-    care_payment = _flat_bool(members, "wff_care_payment_child", period)
+    care_payment = care_payment_children(members, period)
     dependent = child_counts(family, period, n_days, exclude=care_payment)
     start = entity_values(members, "wff_child_start_day", period)
     end = entity_values(members, "wff_child_end_day", period)
