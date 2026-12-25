@@ -87,7 +87,9 @@ CARE_CONDITIONS = (
     "Care must be long-term in a hospital or rest home because of a disability "
     "and must not be means assessed under Part 6 of the Residential Care and "
     "Disability Support Services Act 2018. Enter both partners in one benefit "
-    "unit and household to calculate the outside partner's derived payment."
+    "unit and household to calculate the outside partner's derived payment, and "
+    "leave that partner's supported_living_payment to the model: an amount "
+    "entered for them counts as a benefit of their own."
 )
 
 
@@ -531,10 +533,11 @@ def _slp_schedule_rate_details(person, period, parameters):
     # Schedule 4 Part 3 clause 5 halves the rate and abatement of the partnered
     # beneficiary personally in qualifying long-term residential care; clause 6
     # pays the community partner the single rate.
-    self_in_care = partnered & (
-        in_care_self_flag
-        | (with_partner & (partner_sum(partner_in_care_flag.astype(int)) > 0))
+    # Either partner's inputs can say that a person is in care.
+    own_care = in_care_self_flag | (
+        with_partner & (partner_sum(partner_in_care_flag.astype(int)) > 0)
     )
+    self_in_care = partnered & own_care
     partner_is_in_care = (
         partnered
         & ~self_in_care
@@ -575,7 +578,7 @@ def _slp_schedule_rate_details(person, period, parameters):
     )
     ctx["community_partner"] = (
         with_partner
-        & ~in_care_self_flag
+        & ~own_care
         & ~ctx["eligible_grant"]
         & (partner_sum(care_claimant) > 0)
     )
@@ -628,6 +631,16 @@ def slp_regulation_17_weekly_rate(person, period, parameters):
     return own_rate + partner_share
 
 
+def _whole_dollars_of_the_year(weekly):
+    """Drop the part-dollar once, from the year's income.
+
+    Regulation 205 and Schedule 6 of the Social Security Regulations 2018
+    assess income for this payment over 52 weeks. Rounding first stops an
+    annual amount divided by 52 from losing a dollar.
+    """
+    return np.floor(np.round(weekly * WEEKS_IN_YEAR, 6)) / WEEKS_IN_YEAR
+
+
 def _slp_weekly_personal_earnings(person, period):
     """Return validated non-negative weekly personal earnings for SLP."""
     raw = calculation_amount(
@@ -668,7 +681,9 @@ class supported_living_payment(Variable):
         "gets zero unless a payment is supplied. Without a positive payment "
         "family_scheme_income raises an error. So does taxable_income unless "
         "the person supplies taxable income directly. "
-        "Income tests count whole dollars after any earnings disregard. "
+        "Income is assessed over 52 weeks (regulation 205 and Schedule 6 of "
+        "the Social Security Regulations 2018), so the income tests count "
+        "whole dollars of the year's income after any earnings disregard. "
         "Regulation 191 splits clause 1(g) equally. In care, clause 5 halves "
         "the applicable partnered rate and its deduction. Section 442(3)(a) "
         "prevents sharing these care payments. We read section 38(3) to pay "
@@ -682,7 +697,11 @@ class supported_living_payment(Variable):
         "income that pays $275.84. The printed 1(h) Income Test 1 gives $0. "
         "MSD gives no couple rate for carers and its examples pay the client "
         "the full amount, allowed by regulation 191(3)(a). Splitting it would "
-        "change whose income it is while preserving the couple's total."
+        "change whose income it is while preserving the couple's total. A "
+        "claimant marked is_sole_parent who also has a linked partner keeps "
+        "the single rate, less Income Test 1 on the couple's income. The model "
+        "does not apply the lower rate for long-term hospital patients in "
+        "Schedule 4 Part 12."
     )
     reference = (SSA + "DLM6783174.html", SCH4_PT3)
     unit = NZD
@@ -803,7 +822,7 @@ class supported_living_payment(Variable):
         )
         with np.errstate(invalid="ignore"):
             finite_inc = np.where(np.isfinite(net_test_income), net_test_income, 0.0)
-            finite_inc = np.floor(np.round(finite_inc, 9))
+            finite_inc = _whole_dollars_of_the_year(finite_inc)
             red_1 = np.asarray(p.income_test_1.calc(finite_inc), dtype=np.float64)
             red_2 = np.asarray(p.income_test_2.calc(finite_inc), dtype=np.float64)
             full_reduction = np.where(
@@ -849,7 +868,7 @@ class supported_living_payment(Variable):
             joint = partner_sum(
                 np.where(self_in_care & np.isfinite(total_weekly), total_weekly, 0.0)
             )
-            reduction = p.income_test_1.calc(np.floor(np.round(joint, 9)))
+            reduction = p.income_test_1.calc(_whole_dollars_of_the_year(joint))
             valid = partner_sum((~np.isfinite(total_weekly)).astype(int)) == 0
             partner_share += np.where(
                 community & valid, np.maximum(0.0, single_reg17_rate - reduction), 0.0

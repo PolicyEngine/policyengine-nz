@@ -668,6 +668,7 @@ def test_slp_sol_r1_regressions():
 
 GRANT = {"receiving_supported_living_payment": True}
 CARE = {"supported_living_payment_in_residential_care": True}
+PARTNER_CARE = {"supported_living_payment_partner_in_residential_care": True}
 SUPER = {"age": 67, "receiving_nz_super": True}
 SOLE = {"is_sole_parent": True}
 EXCLUDED = {"accommodation_supplement_excluded_children": 1}
@@ -716,15 +717,30 @@ def _household(p, s=None, children=(), reverse=False, year=2027):
         (CARE, SUPER | {"investment_income": 15600}, (False,), (180.97, 0)),
         (CARE, GRANT, (), (180.36, 424.60)),
         (CARE, GRANT | {"age": 17}, (), (180.36, 424.60)),
+        # Both partners are in care, and all the inputs sit on one of them.
+        (CARE | PARTNER_CARE, {}, (), (360.72, 0)),
+        (CARE | PARTNER_CARE, {}, (False,), (378.47, 0)),
+        # $15,652.75 a year counts as $15,652: $301 a week, not $301.0144.
+        (CARE, {"investment_income": 15652.75}, (), (329.37, 361.90)),
+        # The two incomes come to $162 a week, but add up to 161.99999999999997.
+        (
+            {"investment_income": 129.19},
+            {"investment_income": 8294.81},
+            (),
+            (360.42, 360.42),
+        ),
+        # A claimant marked as a sole parent keeps the single rate, less the
+        # couple's income: 581.96 - 27 - 0.7 x 750.
+        (SOLE, {"employment_income": 1000 * 52}, (), (29.96, 0)),
         (
             CARE
             | {
-                "supported_living_payment_weekly_assessable_income": 300.99,
+                "supported_living_payment_weekly_assessable_income": 301,
                 "supported_living_payment_weekly_personal_earnings": 100,
             },
             SOLE,
             (),
-            (354.47, 519.96),
+            (354.12, 519.26),
         ),
         (EXCLUDED, GRANT, (False,), (360.72, 360.72)),
         ({}, SOLE | {"receiving_jobseeker_support": True}, (False,), (378.47, 0)),
@@ -755,37 +771,39 @@ def test_care_base_rate():
     ] == pytest.approx([785.32] * 2, abs=0.02)
 
 
+# Income counts in whole dollars of the year. $251.99 a week is $13,103.48 a
+# year, so $13,103 counts: 22,079.20 - 0.3 x 4,680 - 0.7 x 103.
 @pytest.mark.parametrize(
-    "inputs,children,weekly",
+    "inputs,children,annual",
     [
-        (EXCLUDED, (True, False), 581.96),
-        (SOLE, (True,), 424.60),
-        (SOLE, (), 581.96),
-        (SOLE | EXCLUDED, (), 424.60),
-        ({"investment_income": 251.99 * 52}, (), 396.90),
-        ({"investment_income": 160.99 * 52}, (), 424.60),
-        ({"employment_income": 450.99 * 52}, (), 271.60),
-        ({"employment_income": 450 * 52}, (), 271.60),
-        ({"investment_income": 520 * 52}, (), 208.60),
+        (EXCLUDED, (True, False), 30261.92),
+        (SOLE, (True,), 22079.20),
+        (SOLE, (), 30261.92),
+        (SOLE | EXCLUDED, (), 22079.20),
+        ({"investment_income": 251.99 * 52}, (), 20603.10),
+        ({"investment_income": 160.99 * 52}, (), 22063.90),
+        ({"employment_income": 450.99 * 52}, (), 14087.50),
+        ({"employment_income": 450 * 52}, (), 14123.20),
+        ({"investment_income": 520 * 52}, (), 10847.20),
     ],
 )
-def test_single_income_and_children(inputs, children, weekly):
+def test_single_income_and_children(inputs, children, annual):
     sim = _household(GRANT | inputs, children=children)
     assert sim.calculate("supported_living_payment", 2027)[0] == pytest.approx(
-        weekly * 52, abs=0.02
+        annual, abs=0.02
     )
 
 
 @pytest.mark.parametrize(
-    "wages,weekly", [(848, 275.84), (848.99, 275.84), (370, 360.72)]
+    "wages,annual", [(848, 14343.68), (848.99, 14307.98), (370, 18757.44)]
 )
-def test_carer_income(wages, weekly):
+def test_carer_income(wages, annual):
     sim = _household(
         GRANT | {"supported_living_payment_category": "CARING"},
         {"employment_income": wages * 52},
     )
     assert sim.calculate("supported_living_payment", 2027)[:2] == pytest.approx(
-        [weekly * 52, 0], abs=0.02
+        [annual, 0], abs=0.02
     )
 
 
