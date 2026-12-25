@@ -10,7 +10,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
-from policyengine_nz.working_for_families import entity_values
+from policyengine_nz.working_for_families import care_payment_children, entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
 SECTION_49 = SSA + "DLM6783203.html"
@@ -94,9 +94,11 @@ class receiving_youth_payment(Variable):
         "the Social Security Act 2018 (aged 16 or 17, study ready, without "
         "dependent children). " + GRANT_NOTES + "The payment is $0 for a person "
         "with a dependent child: one that youth_payment_has_dependent_child "
-        "reports, or a linked child under 18 for whom no care payment is made. "
-        "For a linked child with an Orphan's Benefit or Unsupported Child's "
-        "Benefit, this grant decides. Section 49 read with Schedule 2 counts "
+        "reports, or a linked child under 18 for whom no care payment is made: "
+        "neither wff_care_payment_child nor an amount of orphans_benefit or "
+        "unsupported_childs_benefit, which the model pays only with a carer of "
+        "18 or over in the benefit unit. "
+        "For a linked child with such an amount, this grant decides. Section 49 read with Schedule 2 counts "
         "such a child, so MSD wouldn't grant their carer a Youth Payment, while "
         "MSD's page on dependent children for the Young Parent Payment leaves "
         "the child out. Leave this input false if MSD didn't grant the payment. "
@@ -371,21 +373,13 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
     )
     partnered = partnered | with_partner
 
-    # Schedule 4 Part 6 clause 6: dependent child excludes children covered by
-    # Orphan's Benefit or Unsupported Child's Benefit.
-    tbs_vars = person.simulation.tax_benefit_system.variables
+    # Schedule 4 Part 6 clause 6 leaves out a child for whom an Orphan's Benefit
+    # or Unsupported Child's Benefit is being paid, and Schedule 2 a child with a
+    # section 363 payment.
     fin_indep = np.asarray(
         entity_values(person, "is_financially_independent", period), dtype=bool
     )
-    excl_care = np.asarray(
-        entity_values(person, "wff_care_payment_child", period), dtype=bool
-    ).copy()
-    for excl_var in (
-        "receiving_orphans_benefit",
-        "receiving_unsupported_childs_benefit",
-    ):
-        if excl_var in tbs_vars:
-            excl_care |= np.asarray(entity_values(person, excl_var, period), dtype=bool)
+    excl_care = np.asarray(care_payment_children(person, period), dtype=bool)
     with np.errstate(invalid="ignore"):
         dep_child_part6 = (
             child_role

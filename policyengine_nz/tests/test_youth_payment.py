@@ -495,6 +495,48 @@ def test_which_children_count(system):
     )
 
 
+def test_a_child_with_an_orphans_or_unsupported_childs_benefit(system):
+    # Schedule 4 Part 6 clause 6 goes by whether the benefit is being paid.
+    mother, teen = {"age": 18, YPP: True}, {"age": 17, YP: True}
+    orphan = {"age": 1, "receiving_orphans_benefit": True}
+    unsupported = {"age": 1, "receiving_unsupported_childs_benefit": True}
+    partner = {"age": 20, "has_partner": True}
+    _check(
+        system,
+        {
+            "YPP, orphan": (_family(mother, children=[orphan]), [16_874.00]),
+            "YPP, unsupported": (_family(mother, children=[unsupported]), [16_874.00]),
+            "YPP, orphan and own child": (
+                _family(mother, children=[orphan, CHILD]),
+                [27_119.04],
+            ),
+            "YPP, the child's income ends the benefit": (
+                _family(mother, children=[{**orphan, "investment_income": 30_000}]),
+                [27_119.04],
+            ),
+            "YP, orphan with a partner of 20": (
+                _family(teen, partner, children=[orphan]),
+                [16_482.44, 0.0],
+            ),
+            # The model pays an Orphan's Benefit only to a carer of 18 or over.
+            "YP, orphan without another adult": (
+                _family(teen, children=[orphan]),
+                [0.0],
+            ),
+        },
+    )
+
+
+def test_last_years_orphans_benefit_does_not_change_this_years_rate(system):
+    mother = {"age": {"2027": 17, "2028": 18}, YPP: {"2028": True}}
+    child = {
+        "age": {"2027": 1, "2028": 2},
+        "receiving_orphans_benefit": {"2027": True},
+    }
+    families = {"a": _family(mother, {"age": 40}, children=[child])}
+    assert _paid(system, families, 2028)["a"][0] == pytest.approx(27_119.04, abs=0.02)
+
+
 def _results(system, families, names, period=2027):
     simulation = _simulate(system, families, period)
     return {
