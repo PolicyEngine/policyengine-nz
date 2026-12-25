@@ -663,6 +663,19 @@ def test_a_benefit_counts_with_the_tax_paid_on_it():
     assert _rebates({"people": {"p": person}}) == _approx(264)
 
 
+def test_supported_living_payment_counts_from_its_first_year():
+    # A couple gets 18,757.44 each after tax, 21,412.65 before: 42,825.30.
+    # 2/3 x (2,560 - 160) = 1,600, less (42,825.30 - 33,210) / 8 = 1,201.
+    ages = {"2027": 45, "2028": 46}
+    adult = {
+        "age": ages,
+        "has_partner": {"2027": True, "2028": True},
+        "receiving_supported_living_payment": {"2027": True},
+    }
+    home = _home({"p": _claimant(2_560, 2028, **adult), "s": _person(**adult)})
+    assert _rebates(home, 2028)[0] == pytest.approx(399)
+
+
 def test_missing_ages_of_the_year_before_raise():
     pensioner = _claimant(
         1_360,
