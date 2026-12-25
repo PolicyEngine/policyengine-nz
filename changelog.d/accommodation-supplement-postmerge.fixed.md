@@ -1,0 +1,1 @@
+Correct Accommodation Supplement base rates for Jobseeker Support partners on different rates and prevent default benefit units from linking unrelated households. Honour explicit weekly income at rounding boundaries and apply column-shaped overrides separately to each person.

@@ -85,7 +85,7 @@ class winter_energy_payment_receiving_other_qualifying_benefit(Variable):
     label = "Receiving another qualifying benefit for Winter Energy Payment"
     documentation = (
         "Whether the person receives a payable qualifying main benefit not yet "
-        "individually modelled in policyengine-nz (such as Sole Parent Support, "
+        "individually modelled in policyengine-nz (such as "
         "Supported Living Payment or Emergency Benefit) under section 71 and "
         "section 72(1). Until 1 April 2026 that includes the Youth Payment and "
         "Young Parent Payment, unless their amount is entered. From then on "
@@ -103,11 +103,12 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
     label = "Qualifying benefit status for Winter Energy Payment"
     documentation = (
         "Whether the person receives a qualifying benefit that is payable "
-        "(section 72(1)). AUTOMATIC checks modelled nz_superannuation > 0, "
-        "jobseeker_support > 0 (from 1 April 2022; earlier periods check the "
-        "receiving_nz_super and receiving_jobseeker_support flags), "
-        "youth_payment > 0, young_parent_payment > 0, "
-        "receiving_veterans_pension, and "
+        "(section 72(1)). From 1 April 2022, AUTOMATIC checks for a positive "
+        "amount of nz_superannuation, jobseeker_support, sole_parent_support, "
+        "youth_payment or young_parent_payment. "
+        "For earlier periods it checks receiving_nz_super, "
+        "receiving_jobseeker_support or receiving_sole_parent_support. "
+        "In all periods it also checks receiving_veterans_pension and "
         "winter_energy_payment_receiving_other_qualifying_benefit."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
@@ -513,6 +514,9 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         js = np.asarray(
             entity_values(person, "jobseeker_support", period), dtype=np.float64
         )
+        sps = np.asarray(
+            entity_values(person, "sole_parent_support", period), dtype=np.float64
+        )
         yp = np.asarray(
             entity_values(person, "youth_payment", period), dtype=np.float64
         )
@@ -521,7 +525,13 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         )
         with np.errstate(invalid="ignore"):
             auto = (
-                (nzs > 0.0) | (js > 0.0) | (yp > 0.0) | (ypp > 0.0) | veterans | other
+                (nzs > 0.0)
+                | (js > 0.0)
+                | (sps > 0.0)
+                | (yp > 0.0)
+                | (ypp > 0.0)
+                | veterans
+                | other
             )
     else:
         nzs_flag = np.asarray(
@@ -530,7 +540,10 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         js_flag = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
         )
-        auto = nzs_flag | js_flag | veterans | other
+        sps_flag = np.asarray(
+            entity_values(person, "receiving_sole_parent_support", period), dtype=bool
+        )
+        auto = nzs_flag | js_flag | sps_flag | veterans | other
 
     status = entity_values(
         person, "winter_energy_payment_qualifying_benefit_status", period
