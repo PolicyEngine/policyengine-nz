@@ -951,6 +951,7 @@ class supported_living_payment_blind_subsidy(Variable):
         with np.errstate(invalid="ignore"):
             eligible = (
                 ctx["is_restricted_or_blind"]
+                & (ctx["eligible_grant"] | ctx["direct_slp"])
                 & blind
                 & np.isfinite(slp_weekly)
                 & (slp_weekly > 0.0)

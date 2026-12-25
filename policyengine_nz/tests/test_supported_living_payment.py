@@ -333,6 +333,25 @@ def test_slp_cross_program_integration():
     )
     assert sim_wff.calculate("in_work_tax_credit", 2027)[0] == 0.0
     assert sim_wff.calculate("minimum_family_tax_credit", 2027)[0] == 0.0
+    # Here only the bar stops the credit: without it, $10,278.06.
+    sim_mftc = _sim(
+        {
+            "people": {
+                "parent": {
+                    "age": {"2027": 45},
+                    "is_sole_parent": {"2027": True},
+                    "employment_income": {"2027": 25_000},
+                    "work_hours_per_week": {"2027": 20},
+                    "supported_living_payment": {"2027": 5_000},
+                },
+                "child": {"age": {"2027": 5}},
+            },
+            "families": {"f": {"parents": ["parent"], "children": ["child"]}},
+            "benefit_units": {"bu": {"adults": ["parent"], "children": ["child"]}},
+            "households": {"hh": {"members": ["parent", "child"]}},
+        }
+    )
+    assert sim_mftc.calculate("minimum_family_tax_credit", 2027)[0] == 0.0
 
     # 4. Linked Jobseeker + SLP couple: Jobseeker partner detects SLP partner as main
     #    benefit (takes cl 1(g) individual couple rate instead of full cl 1(j) couple rate).
@@ -910,6 +929,21 @@ def test_blind_complete_income(income, annual):
     assert sim.calculate("supported_living_payment_blind_subsidy", 2027)[
         0
     ] == pytest.approx(annual, abs=0.02)
+
+
+@pytest.mark.parametrize("p", [GRANT, GRANT | CARE])
+def test_blind_partner_without_a_grant(p):
+    # Clause 3 needs a payment for the person's own blindness, and this
+    # partner is paid because of the claimant.
+    sim = _household(
+        p,
+        {
+            "supported_living_payment_totally_blind": True,
+            "employment_income": 200 * 52,
+        },
+    )
+    assert sim.calculate("supported_living_payment", 2027)[1] > 0
+    assert sim.calculate("supported_living_payment_blind_subsidy", 2027)[1] == 0
 
 
 @pytest.mark.parametrize("tax", [0, 2000])
