@@ -479,3 +479,92 @@ def test_zero_payment_and_manual_exclusion():
         assert sim.calculate("family_tax_credit", 2027)[0] == expected
     sim = _family({"n": _person(2, receiving_orphans_benefit=True)})
     assert sim.calculate("best_start", 2027)[0] == 4041
+
+
+def test_supplement_caps_jobseeker_and_winter_payment():
+    adult = _person(
+        40, accommodation_supplement_weekly_costs=900, accommodation_supplement_area=1
+    )
+    children = {"n": _person(14, receiving_unsupported_childs_benefit=True)}
+    sim = _family(children, {"a": adult})
+    assert sim.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+        0
+    ] == pytest.approx(372.55)
+    assert sim.calculate("accommodation_supplement_before_abatement", 2027)[0] == 8580
+    adult["receiving_jobseeker_support"] = {"2027": True}
+    sim = _family(children, {"a": adult})
+    assert sim.calculate("jobseeker_support", 2027)[0] == pytest.approx(372.55 * 52)
+    assert sim.calculate("winter_energy_payment", 2027)[0] == 700
+    children["own"] = _person(8)
+    for age in (14, 18):
+        children["n"] = _person(age, receiving_unsupported_childs_benefit=True)
+        sim = _family(children, {"a": adult})
+        assert sim.calculate("jobseeker_support", 2027)[0] == pytest.approx(521.52 * 52)
+        assert (
+            sim.calculate("accommodation_supplement_before_abatement", 2027)[0] == 12220
+        )
+
+
+def test_supplement_excludes_older_child_for_both_adults():
+    adults = {
+        k: _person(40, has_partner=True, receiving_jobseeker_support=True)
+        for k in ("a", "b")
+    }
+    children = {
+        "own": _person(8),
+        "n": _person(16, receiving_unsupported_childs_benefit=True),
+    }
+    sim = _family(children, adults)
+    assert list(sim.calculate("accommodation_supplement_excluded_children", 2027)) == [
+        1,
+        1,
+        0,
+        1,
+    ]
+    assert sim.calculate("accommodation_supplement_weekly_base_rate", 2027)[
+        0
+    ] == pytest.approx(821.73, abs=0.01)
+
+
+def test_exclusion_override_is_run_wide_and_annual():
+    count = "accommodation_supplement_excluded_children"
+    child = _person(14, receiving_orphans_benefit=True)
+    child["age"]["2028"] = 15
+    child["receiving_orphans_benefit"]["2028"] = True
+    sim = _family(
+        {"n": child}, {"a": {"age": {"2027": 40, "2028": 41}, count: {"2027": 2}}}
+    )
+    assert list(sim.calculate(count, 2027)) == [2, 0]
+    assert list(sim.calculate(count, 2028)) == [1, 1]
+    unassisted = _family({"c": _person(8)}, {"a": _person(40, **{count: 1})})
+    assert list(unassisted.calculate(count, 2028)) == [0, 0]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_grant_stays_in_its_unit(reverse):
+    people = {
+        "a": _person(40, accommodation_supplement_cash_assets=10000),
+        "c": _person(14, receiving_orphans_benefit=True),
+        "b": _person(40),
+        "d": _person(14),
+    }
+    if reverse:
+        people = dict(reversed(people.items()))
+    sim = _sim(
+        {
+            "people": people,
+            "families": {
+                a + "f": {"parents": [a], "children": [c]} for a, c in ("ac", "bd")
+            },
+            "benefit_units": {
+                a + "u": {"adults": [a], "children": [c]} for a, c in ("ac", "bd")
+            },
+            "households": {a + "h": {"members": [a, c]} for a, c in ("ac", "bd")},
+        }
+    )
+    assert list(sim.calculate("family_tax_credit", 2027)) == [0, 7921]
+    excluded = sim.calculate("accommodation_supplement_excluded_children", 2027)
+    assert dict(zip(people, excluded)) == {"a": 1, "c": 1, "b": 0, "d": 0}
+    assert sim.calculate("accommodation_supplement_meets_cash_assets_test", 2027)[
+        list(people).index("a")
+    ]

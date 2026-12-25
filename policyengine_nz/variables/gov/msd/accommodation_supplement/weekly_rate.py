@@ -4,6 +4,7 @@ from policyengine_nz.model_api import (
     NZD,
     WEEKS_IN_YEAR,
     YEAR,
+    BenefitUnit,
     Person,
     Variable,
     max_,
@@ -11,6 +12,10 @@ from policyengine_nz.model_api import (
     np,
     select,
     where,
+)
+from policyengine_nz.working_for_families import (
+    entity_values,
+    orphans_or_unsupported_child_paid,
 )
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
@@ -112,8 +117,22 @@ class accommodation_supplement_excluded_children(Variable):
     documentation = (
         "Included in accommodation_supplement_dependent_children and removed "
         "from it for Schedule 4 rate and cap selection (Schedule 4, Part 1, "
-        "clause 7 and Part 7, clause 7)."
+        "clause 7 and Part 7, clause 7). An entered count overrides the formula "
+        "for everyone in the run that year. From period 2027 an entered count "
+        "applies only to its own year."
     )
+
+    def formula_2026_04_01(person, period, parameters):
+        excluded = (
+            person.has_role(BenefitUnit.CHILD)
+            & (entity_values(person, "age", period) < 18)
+            & orphans_or_unsupported_child_paid(person, period)
+        )
+        return where(
+            person.has_role(BenefitUnit.ADULT),
+            person.benefit_unit.sum(excluded),
+            excluded.astype(int),
+        )
 
 
 class accommodation_supplement_is_homeowner(Variable):
