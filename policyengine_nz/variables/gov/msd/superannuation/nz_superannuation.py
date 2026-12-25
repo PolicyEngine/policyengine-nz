@@ -332,6 +332,47 @@ class nz_superannuation_hospital_net(Variable):
         return where(on_statutory_cl3, net_annual, 0.0)
 
 
+def saved_couple_status(person, period, hospital_status):
+    """Return the care and saved award masks in statutory priority order."""
+    eligible, has_partner, with_partner, partner_sum, hospital_reduced, _ = (
+        hospital_status
+    )
+    # 2. Sections 17-18 partner in long-term residential care.
+    partner_in_care = np.asarray(
+        entity_values(person, "nz_super_partner_in_long_term_residential_care", period),
+        dtype=bool,
+    )
+    in_care = np.asarray(
+        entity_values(person, "nz_super_in_long_term_residential_care", period),
+        dtype=bool,
+    )
+    care_partner = (
+        eligible & ~hospital_reduced & has_partner & partner_in_care & ~in_care
+    )
+
+    # 3. Schedule 1 Part 2 clause 1 saved couple rate (Sch 1AA cl 7).
+    saved_eligible = np.asarray(
+        entity_values(person, "nz_super_saved_couple_rate_eligible", period),
+        dtype=bool,
+    )
+    receiving_vp = np.asarray(
+        entity_values(person, "receiving_veterans_pension", period), dtype=bool
+    )
+    partner_entitled = np.asarray(
+        entity_values(person, "nz_super_partner_entitled_to_super", period),
+        dtype=bool,
+    ) | (with_partner & (partner_sum(eligible | receiving_vp) > 0))
+    saved_active = (
+        eligible
+        & ~hospital_reduced
+        & ~care_partner
+        & has_partner
+        & saved_eligible
+        & ~partner_entitled
+    )
+    return care_partner, saved_active
+
+
 class nz_superannuation(Variable):
     value_type = float
     entity = Person
@@ -368,6 +409,7 @@ class nz_superannuation(Variable):
     unit = NZD
 
     def formula(person, period, parameters):
+        hospital_status = _hospital_reduced_mask(person, period, parameters)
         (
             eligible,
             has_partner,
@@ -375,7 +417,7 @@ class nz_superannuation(Variable):
             partner_sum,
             hospital_reduced,
             over_13_weeks,
-        ) = _hospital_reduced_mask(person, period, parameters)
+        ) = hospital_status
         living_alone = np.asarray(
             entity_values(person, "living_alone", period), dtype=bool
         )
@@ -418,40 +460,8 @@ class nz_superannuation(Variable):
 
         hospital_weekly = where(has_approved, approved_weekly, cl3_gross_weekly)
 
-        # 2. Sections 17-18 partner in long-term residential care.
-        partner_in_care = np.asarray(
-            entity_values(
-                person, "nz_super_partner_in_long_term_residential_care", period
-            ),
-            dtype=bool,
-        )
-        in_care = np.asarray(
-            entity_values(person, "nz_super_in_long_term_residential_care", period),
-            dtype=bool,
-        )
-        care_partner = (
-            eligible & ~hospital_reduced & has_partner & partner_in_care & ~in_care
-        )
-
-        # 3. Schedule 1 Part 2 clause 1 saved couple rate (Sch 1AA cl 7).
-        saved_eligible = np.asarray(
-            entity_values(person, "nz_super_saved_couple_rate_eligible", period),
-            dtype=bool,
-        )
-        receiving_vp = np.asarray(
-            entity_values(person, "receiving_veterans_pension", period), dtype=bool
-        )
-        partner_entitled = np.asarray(
-            entity_values(person, "nz_super_partner_entitled_to_super", period),
-            dtype=bool,
-        ) | (with_partner & (partner_sum(eligible | receiving_vp) > 0))
-        saved_active = (
-            eligible
-            & ~hospital_reduced
-            & ~care_partner
-            & has_partner
-            & saved_eligible
-            & ~partner_entitled
+        care_partner, saved_active = saved_couple_status(
+            person, period, hospital_status
         )
         saved_weekly = np.zeros(person.count, dtype=np.float64)
         if np.any(saved_active):
