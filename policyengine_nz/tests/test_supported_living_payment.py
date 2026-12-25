@@ -939,7 +939,7 @@ def test_blind_partner_without_a_grant(p):
         p,
         {
             "supported_living_payment_totally_blind": True,
-            "employment_income": 200 * 52,
+            "employment_income": 100 * 52,
         },
     )
     assert sim.calculate("supported_living_payment", 2027)[1] > 0
