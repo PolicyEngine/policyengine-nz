@@ -20,6 +20,7 @@ SCH5_PT3 = (
     "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784895/"
 )
 DEPENDENT_CHILD_AGE_LIMIT = 18.0
+FINANCIAL_INDEPENDENCE_MINIMUM_AGE = 16.0
 
 
 def _has_recorded_explicit_input(person, name: str, period) -> bool:
@@ -153,7 +154,9 @@ class disability_allowance_receiving_main_benefit(Variable):
         "Positive Jobseeker Support and Sole Parent Support payments waive "
         "the income test automatically under section 85(2)(c)(i). Use this "
         "flag for Youth Payment, Young Parent Payment, emergency benefits and "
-        "Supported Living Payment until the model calculates it. Period-specific."
+        "Supported Living Payment until the model calculates it. A recipient aged "
+        "16 or over is financially independent under Schedule 2, so they are not "
+        "a dependent child even in the unit's child role. Period-specific."
     )
     reference = SSA + "DLM6783280.html"
 
@@ -186,7 +189,8 @@ class disability_allowance_not_principal_caregiver(Variable):
     label = "Another person is the dependent child's principal caregiver"
     documentation = (
         "Set for a single person with a dependent child whose principal "
-        "caregiver is someone else. Period-specific."
+        "caregiver is someone else. Link a child's own claim to the principal "
+        "caregiver instead. Period-specific."
     )
     reference = SCH5_PT3
 
@@ -253,6 +257,12 @@ def _child_masks(person, period):
     fin_indep = np.asarray(
         entity_values(person, "is_financially_independent", period), dtype=bool
     )
+    # Schedule 2 "financially independent" (d): receiving a main benefit.
+    with np.errstate(invalid="ignore"):
+        fin_indep = fin_indep | (
+            _receives_modelled_main_benefit(person, period)
+            & (age >= FINANCIAL_INDEPENDENCE_MINIMUM_AGE)
+        )
     dep_18 = np.asarray(
         _period_only_values(
             person, "disability_allowance_dependent_18_year_old", period, False
@@ -447,11 +457,12 @@ class disability_allowance_weekly_income_limit(Variable):
         "Social Security Act 2018 (strict `<` test under s 85(2)(c)(ii)). "
         "Assume a single person with dependent children is their principal "
         "caregiver and thus a sole parent. If disability_allowance_not_principal_caregiver "
-        "applies, no item fits. Item 11 ($870) requires no dependent children. "
+        "applies, no item fits. The other reading is item 11, $870. "
         "Zero means no applicable limit, so only a main benefit qualifies. "
         "For a married sole parent living apart, use the specific item 13 or "
         "14 instead of item 12, which is $323.60 or $271.52 higher. Living "
-        "with the linked partner keeps item 12. A linked spouse's income still "
+        "with the linked partner keeps item 12. Without households, everyone "
+        "counts as living together. A linked spouse's income still "
         "counts under s 85(2)(c)(ii). If MSD regards the person as single under "
         "s 8(2), omit has_partner and exclude the spouse's income. Linked "
         "children inherit the parent or guardian's limit. Before 1 April 2026 "
@@ -482,7 +493,10 @@ class disability_allowance(Variable):
         "always includes all adults in the unit. Each child has a separate cap. "
         "We read MSD's dependent partner waiver as covering a linked partner "
         "in the same household without their own NZ Super or veteran's pension. "
-        "A broader reading would cover every linked partner. Enter special "
+        "A broader reading would cover every linked partner. For a partner with "
+        "a veteran's pension, also set "
+        "jobseeker_partner_has_super_or_veterans_pension on the Jobseeker "
+        "recipient. Enter special "
         "cases under regulations 50 and 51 through "
         "disability_allowance_eligible_disability. The model omits partial "
         "years and the section 89 special disability allowance. "
@@ -594,8 +608,8 @@ class disability_allowance(Variable):
         bu_adult_on_main = (
             unit.sum((parent & on_main).astype(int), role=BenefitUnit.ADULT) > 0
         )
-        income_test_exempt = np.where(
-            linked_child, bu_adult_on_main, on_main | partner_on_main
+        income_test_exempt = on_main | np.where(
+            linked_child, bu_adult_on_main, partner_on_main
         )
 
         tested = active & ~income_test_exempt

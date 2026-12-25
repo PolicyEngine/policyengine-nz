@@ -611,6 +611,62 @@ def test_unlinked_exceptions():
     )
 
 
+def test_partnered_17_year_old_needs_no_parent():
+    sim = _sim(
+        {
+            "people": {
+                "young": _claim(17, has_partner=True),
+                "partner": {"age": {"2027": 19}, "has_partner": {"2027": True}},
+            },
+            "benefit_units": {"u": {"adults": ["young", "partner"]}},
+        }
+    )
+    assert sim.calculate("disability_allowance", 2027)[0] == pytest.approx(2600)
+
+
+@pytest.mark.parametrize(
+    "age,benefit,continuing,child_payment,limit,parent_payment",
+    [
+        # Schedule 2: a recipient of 16 or over is financially independent.
+        (17, True, False, 2600, 870, 0),
+        (16, True, False, 2600, 870, 0),
+        (18, True, True, 2600, 870, 0),
+        # Under 16 the recipient stays a dependent child, but s 85(2)(c)(i) holds.
+        (15, True, False, 2600, 971.51, 4308.20),
+        (17, False, False, 0, 971.51, 4308.20),
+    ],
+)
+def test_child_with_own_main_benefit(
+    age, benefit, continuing, child_payment, limit, parent_payment
+):
+    def family(parent):
+        return _sim(
+            {
+                "people": {
+                    "parent": parent,
+                    "child": _claim(
+                        age,
+                        disability_allowance_receiving_main_benefit=benefit,
+                        disability_allowance_dependent_18_year_old=continuing,
+                    ),
+                },
+                "benefit_units": {"u": {"adults": ["parent"], "children": ["child"]}},
+            }
+        )
+
+    sim = family({"age": {"2027": 40}, "employment_income": {"2027": 80000}})
+    assert sim.calculate("disability_allowance", 2027)[1] == pytest.approx(
+        child_payment
+    )
+    sim = family(_claim(40, 100, disability_allowance_weekly_assessable_income=900))
+    assert sim.calculate("disability_allowance_weekly_income_limit", 2027)[
+        0
+    ] == pytest.approx(limit)
+    assert sim.calculate("disability_allowance", 2027)[0] == pytest.approx(
+        parent_payment
+    )
+
+
 @pytest.mark.parametrize("waived", [False, True])
 def test_linked_child_entry(waived):
     sim = _sim(
