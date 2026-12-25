@@ -173,13 +173,13 @@ def _credit_families(person, year):
 
 
 def _check_ages(person, year, needed, credit_couple):
-    """Raise when a missing age would remove NZ Super or a family's credits."""
+    """Raise when a missing age would remove a benefit or a family's credits."""
+    variables = person.simulation.tax_benefit_system.variables
     child = person.has_role(BenefitUnit.CHILD)
-    age_matters = (
-        entity_values(person, "receiving_nz_super", year)
-        | person.benefit_unit.any(child, role=BenefitUnit.CHILD)
-        | credit_couple
-    )
+    age_matters = person.benefit_unit.any(child, role=BenefitUnit.CHILD) | credit_couple
+    for flag in BENEFITS:
+        if flag in variables:
+            age_matters = age_matters | entity_values(person, flag, year)
     if np.any(needed & (entity_values(person, "age", year) == 0) & age_matters):
         raise ValueError(
             f"The rates rebate reads the income of {year}, so enter age for "
@@ -304,8 +304,9 @@ class rates_payable_before_rebate(Variable):
     label = "Rates for the year before the rates rebate"
     documentation = (
         "The home's rates for the rating year (1 July to 30 June) from all "
-        "councils, with water charges, without penalties and without an "
-        "early-payment discount. It holds for the rating year it is given for "
+        "councils, with water charges. Leave out penalties, and take off any "
+        "discount offered for early payment, whether or not it was used (section "
+        "2(1)). It holds for the rating year it is given for "
         "and no other. The model has no rule for somebody who moved during the "
         "year (section 3(1A)), a retirement village (section 7A) or a "
         "company-share flat (section 7)."
@@ -388,7 +389,7 @@ class rates_rebate_household_income_override(Variable):
         "the wages, business, investments and benefits only. If some people in a "
         "run have an income input for that year or an earlier one, the others "
         "count as nil. If nobody has, the model raises an error. Enter the ages "
-        "of the whole household for both years, since NZ Superannuation and the "
+        "of the whole household for both years, since the benefits and the "
         "credits read them. An entered total replaces everything and includes "
         "the Working for Families payments received, except the Family Tax "
         "Credit. Enter it for two owners who live there and aren't a couple, "
@@ -397,7 +398,14 @@ class rates_rebate_household_income_override(Variable):
         "$830. Enter it too when there is money that the model doesn't hold: "
         "accident compensation, rent, trust and overseas income, private "
         "pensions, a Veteran's Pension, other benefits and supplements. "
-        "FamilyBoost isn't counted, since the application form doesn't name it. "
+        "Enter it, too, for somebody whose wages were earned before their Sole "
+        "Parent Support or Supported Living Payment began: section 2(1) leaves "
+        "those wages out, and the model counts them. The model leaves out the "
+        "Orphan's Benefit and the Unsupported Child's Benefit, because section "
+        "2(1) counts money for the ratepayer's use or advantage and the carer "
+        "must use these for the child (Social Security Act 2018, sections 45(2) "
+        "and 48(2)). It also leaves out FamilyBoost and the donation tax credit, "
+        "which neither the Act nor the application form names. "
         "The total holds for the rating year it is given for and no other."
     )
     reference = (

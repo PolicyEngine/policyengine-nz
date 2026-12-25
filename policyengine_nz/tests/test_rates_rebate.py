@@ -136,7 +136,7 @@ def test_rates_rebate_partner_income_and_validation():
             }
         }
     )
-    with pytest.raises(ValueError, match="rates_rebate_household_income_override"):
+    with pytest.raises(ValueError, match="without a linked partner"):
         sim_unlinked.calculate("rates_rebate", 2027)
 
     # Non-finite income (+inf and -inf) returns $0; pre-2024-07 period returns $0.
@@ -682,7 +682,10 @@ def test_missing_ages_of_the_year_before_raise():
     parent = _sole_parent(age=40)
     del parent["families"]
     people = {"people": {"p": pensioner}}
-    for situation in (_sole_parent(age=40), parent, people, couple):
+    # A grant of Jobseeker Support pays nothing at age 0.
+    jobseeker = _claimant(1_360, receiving_jobseeker_support={"2026": True})
+    benefit = {"people": {"j": jobseeker}}
+    for situation in (_sole_parent(age=40), parent, people, couple, benefit):
         with pytest.raises(ValueError, match="enter age for 2026") as error:
             _rebates(situation)
         assert INCOME in str(error.value)
@@ -826,3 +829,18 @@ def test_a_branch_reads_its_new_inputs_for_everybody(calculate_first):
     situation = {"people": {"p": p, "q": q}}
     assert branch(situation, [514, 0], INCOME, [40_000.0, 40_000.0]) == [0, 0]
     assert branch(situation, [514, 0], INCOME, [0.0, 0.0]) == _approx(800, 800)
+
+
+def test_orphans_benefit_is_not_the_carers_income():
+    # From 2026-27 the model pays the benefit. The child of 8 stays a dependant,
+    # and the rating year 2027-28 keeps the threshold of 33,210 + 500.
+    carer = {"employment_income": {"2027": 33_210}, "age": {"2027": 40, "2028": 41}}
+    child = {"age": {"2027": 8, "2028": 9}, "receiving_orphans_benefit": {"2027": True}}
+    home = _home({"p": _claimant(1_360, 2028, **carer)}, {"c": _person(**child)})
+    sim = _sim(home)
+    rebate = sim.calculate("rates_rebate", 2028)[0]
+    assert sim.calculate("orphans_benefit", 2027)[1] == pytest.approx(303.62 * 52)
+    credit = sim.calculate("in_work_tax_credit", 2027)[0]
+    assert sim.calculate("family_tax_credit", 2027)[0] == 0
+    assert credit > 0
+    assert rebate == pytest.approx(800 - (credit - 500) // 8)
