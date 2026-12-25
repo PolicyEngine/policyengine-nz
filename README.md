@@ -10,6 +10,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start, Minimum Family Tax Credit
 - **Benefits**: annualised Jobseeker Support and Sole Parent Support net of tax, for a supplied recipient and supplied weekly assessable income, including a linked partner's share of a Jobseeker Support couple rate; annualised gross NZ Superannuation for a supplied recipient, including the hospital, long-term residential care and saved couple rates; the annualised payable Accommodation Supplement, after the income reduction and rounding, with its cash assets test; and the Winter Energy Payment
 - **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
+- **Disability**: Disability Allowance, for costs that the caller supplies and after its weekly income test, and Child Disability Allowance
 - **Parameters that no formula uses yet**: the GST rate
 
 ## Quick Start
@@ -77,6 +78,8 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 ```
 
 ### Social Security Benefits (Work and Income)
+- **Disability Allowance** (sections 84 to 88): a person's supplied disability costs, after insurance and other help, up to $82.85 a week from 1 April 2026 (period `2027`), for a person whose income is below the Schedule 5 Part 3 limit or who has a main benefit
+- **Child Disability Allowance** (sections 78 to 83): $62.43 a week from 1 April 2026 for each qualifying child that the caller supplies, with no income test
 - **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who falls outside clause 1(c), which covers some people moved to Jobseeker Support on 15 July 2013 under the Social Security Act 1964's transitional provisions (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
 - **Sole Parent Support** (sections 29 to 33, Schedule 4 Part 2): the annualised weekly rate net of tax for a person that `receiving_sole_parent_support` marks as a recipient, after Income Test 1 and the childcare earnings disregard
 - **New Zealand Superannuation**: the annualised gross rate, from age 65, for a person that `receiving_nz_super` marks as a recipient, including the section 19 hospital rates, the sections 17 and 18 long-term residential care rates and the Schedule 1 Part 2 saved couple rates

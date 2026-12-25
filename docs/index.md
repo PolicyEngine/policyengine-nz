@@ -18,6 +18,8 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - Winter Energy Payment.
 - KiwiSaver employee, compulsory employer and government contributions.
 
+The model also calculates Disability Allowance, for supplied disability costs and after its weekly income test, and Child Disability Allowance, for a supplied number of qualifying children. Both start in period 2027.
+
 ### Parameters
 
 - Standard Goods and Services Tax (GST) rate of 15%.
