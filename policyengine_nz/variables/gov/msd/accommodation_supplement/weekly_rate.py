@@ -164,7 +164,9 @@ class accommodation_supplement_receives_supported_living_payment(Variable):
         "Report the person's own receipt under Schedule 4 Part 7 clause 6B(a) to (c). "
         "This covers restricted work capacity or total blindness, caring for another "
         "person, or an emergency benefit equivalent under section 63(4) to either "
-        "payment. The model does not calculate these payments. A partner's receipt "
+        "payment. The threshold also counts a positive supported_living_payment, so "
+        "this input is needed only for a payment that the model does not "
+        "calculate. A partner's receipt "
         "counts only if the partner is the other adult in the applicant's benefit "
         "unit, so include a partner who receives one of these payments there."
     )
@@ -203,11 +205,20 @@ class accommodation_supplement_is_specified_person(Variable):
                 "accommodation_supplement_receives_supported_living_payment",
                 period,
             )
+            | (entity_values(person, "supported_living_payment", period) > 0)
             | (entity_values(person, "nz_superannuation", period) > 0)
             | entity_values(person, "receiving_veterans_pension", period)
         )
-        partner = (partner_value(person, own.astype(int)) > 0) | entity_values(
-            person, "jobseeker_partner_has_super_or_veterans_pension", period
+        partner = (
+            (partner_value(person, own.astype(int)) > 0)
+            | entity_values(
+                person, "jobseeker_partner_has_super_or_veterans_pension", period
+            )
+            | entity_values(
+                person,
+                "supported_living_payment_partner_has_super_or_veterans_pension",
+                period,
+            )
         )
         partnered = entity_values(
             person, "accommodation_supplement_is_partnered", period

@@ -1,9 +1,12 @@
 """Family scheme income for the Working for Families income tests."""
 
+from datetime import date
+
 from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
     benefit_recipients,
+    missing_slp_payment,
 )
 from policyengine_nz.working_for_families import (
     care_payment_children,
@@ -98,18 +101,20 @@ class family_scheme_income(Variable):
     documentation = (
         "Employment income, plus self-employment and investment income each "
         "floored at zero, plus (from 1 April 2022) NZ Superannuation (section "
-        "CF 1(1)(e)) and Jobseeker Support (section CF 1(1)(c)) together with "
-        "jobseeker_support_tax (Social Security Act 2018 section 351(b)(iv)), "
+        "CF 1(1)(e)), Jobseeker Support, Sole Parent Support and Supported "
+        "Living Payment (section CF 1(1)(c)) together with jobseeker_support_tax, "
+        "sole_parent_support_tax and supported_living_payment_tax "
+        "(Social Security Act 2018 section 351(b)(iv)), "
         "each rounded to the nearest cent and added in whole cents. Section "
         "MB 3(2) ignores an activity that makes a net loss, so a loss cannot "
         "offset other income or a partner's income. The model treats a "
         "person's self-employment as one activity and their investments as "
         "another, unless self_employment_activity_losses or "
         "investment_activity_losses gives the losses of separate activities. "
-        "The benefit rates start on 1 April 2022; for a period starting "
-        "earlier, family_scheme_income leaves out both benefits and raises an "
-        "error when receiving_nz_super or receiving_jobseeker_support marks "
-        "anyone as a recipient. Protected months (sections MD 14 and MG 4) "
+        "Before 1 April 2022 the model excludes benefits and raises for "
+        "flagged recipients. From then until 1 April 2026 each flagged "
+        "Supported Living Payment recipient needs a positive entered payment. "
+        "Protected months (sections MD 14 and MG 4) "
         "are not modelled. Other unmodelled main benefits and section MB "
         "adjustments are not yet included."
     )
@@ -144,6 +149,13 @@ class family_scheme_income(Variable):
         )
 
     def formula_2022_04_01(person, period, parameters):
+        if period.start.date < date(2026, 4, 1):
+            if np.any(missing_slp_payment(person, period)):
+                raise ValueError(
+                    "Before 1 April 2026, supply a positive supported_living_payment "
+                    "for each recipient or remove their receiving_supported_living_payment flag."
+                )
+
         def amount(name):
             return whole_cents(entity_values(person, name, period))
 
@@ -158,6 +170,8 @@ class family_scheme_income(Variable):
         jobseeker_tax = amount("jobseeker_support_tax")
         sole_parent = amount("sole_parent_support")
         sole_parent_tax = amount("sole_parent_support_tax")
+        slp = amount("supported_living_payment")
+        slp_tax = amount("supported_living_payment_tax")
         return stored(
             add_cents(
                 employment,
@@ -168,6 +182,8 @@ class family_scheme_income(Variable):
                 jobseeker_tax,
                 sole_parent,
                 sole_parent_tax,
+                slp,
+                slp_tax,
             ),
             100,
         )

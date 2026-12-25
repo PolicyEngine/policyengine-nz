@@ -6,13 +6,14 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 
 ### Calculations
 
-- Personal income tax before credits, using the progressive schedule for the tax year, from the 2021-22 tax year on employment, self-employment and investment income, and from the 2022-23 tax year also on gross NZ Superannuation, and on Jobseeker Support and Sole Parent Support with the income tax that the model assumes MSD pays on each.
+- Personal income tax before credits, using the progressive schedule for the tax year, from the 2021-22 tax year on employment, self-employment and investment income, and from the 2022-23 tax year also on gross NZ Superannuation, and on Jobseeker Support, Sole Parent Support and Supported Living Payment with the income tax that the model assumes MSD pays on each.
 - Independent earner tax credit, donation tax credit and payroll donation credit, and income tax after the independent earner and payroll donation credits.
 - FamilyBoost childcare tax credit on licensed early childhood education fees.
 - New Zealand-based student loan repayments.
 - Estimated ACC Earners' Levy on liable employee earnings, using the tax year's rate and cap.
-- Working for Families tax credits (Family Tax Credit, In-Work Tax Credit, Best Start, and the Minimum Family Tax Credit). Before abatement, the formulas pay the Family Tax Credit and Best Start for each eligible day and the In-Work Tax Credit for each whole week of eligible days. They leave out, among other rules, shared care, the principal caregiver and residence tests, protected months, and changes in caregivers' relationships during the year. They spread a family's annual income evenly through the tax year. From 1 April 2022 the default family scheme income includes NZ Superannuation, Jobseeker Support and Sole Parent Support, with the income tax the model assumes MSD pays on each benefit.
+- Working for Families tax credits (Family Tax Credit, In-Work Tax Credit, Best Start, and the Minimum Family Tax Credit). Before abatement, the formulas pay the Family Tax Credit and Best Start for each eligible day and the In-Work Tax Credit for each whole week of eligible days. They leave out, among other rules, shared care, the principal caregiver and residence tests, protected months, and changes in caregivers' relationships during the year. They spread a family's annual income evenly through the tax year. From 1 April 2022 the default family scheme income includes NZ Superannuation, Jobseeker Support, Sole Parent Support and Supported Living Payment, with the income tax the model assumes MSD pays on each benefit.
 - Jobseeker Support and Sole Parent Support payment amounts, net of tax, for a supplied recipient.
+- Supported Living Payment amounts from 1 April 2026, net of tax, for a supplied recipient, and the extra payment for blind people who work, treated as tax free.
 - Annualised gross New Zealand Superannuation for an assessed recipient, including hospital, long-term residential care and saved couple rates.
 - Payable Accommodation Supplement, after the income reduction and rounding, for an applicant who meets the cash assets test.
 - Winter Energy Payment.

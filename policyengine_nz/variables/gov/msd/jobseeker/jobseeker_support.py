@@ -171,8 +171,9 @@ class jobseeker_partner_has_main_benefit(Variable):
         "Whether the person's partner has a main benefit in their own right "
         "(Schedule 4 Part 1 clause 1(g)). Set it for a partner outside the benefit "
         "unit or on a benefit the model does not compute. A partner linked in the "
-        "same benefit unit who receives Jobseeker Support counts without it, and a "
-        "linked partner who receives NZ Superannuation counts under clause 1(h) "
+        "same benefit unit who receives Jobseeker Support or Supported Living "
+        "Payment counts without it, and a linked partner who receives NZ "
+        "Superannuation counts under clause 1(h) "
         "whatever this input says, since section 18 bars both in their own right. "
         "A linked partner set to receive both counts under clause 1(g). "
         "Where no linked partner's award decides, this input takes precedence over "
@@ -538,9 +539,17 @@ class jobseeker_support(Variable):
             | (with_sps_partner & (partner_sum(sole_parent) > 0))
         )
 
+        from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+            slp_eligible_grant_mask,
+        )
+
+        receiving_slp = slp_eligible_grant_mask(person, period, parameters)
         # A partner's own grant is a fact about the award, whatever the amount.
+        # Keep partner_jobseeker to Jobseeker Support: only a partner without
+        # another benefit can take over a grant that full-time work ends.
         partner_jobseeker = with_partner & (partner_sum(receiving) > 0)
-        linked_benefit = partner_jobseeker | with_sps_partner
+        partner_slp = with_partner & (partner_sum(receiving_slp.astype(int)) > 0)
+        linked_benefit = partner_jobseeker | with_sps_partner | partner_slp
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a
         # main benefit together with NZ Superannuation or a veteran's pension.

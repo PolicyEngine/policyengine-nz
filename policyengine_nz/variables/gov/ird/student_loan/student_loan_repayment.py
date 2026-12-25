@@ -193,15 +193,23 @@ def _validated_payroll_wages(person, period):
 def _validated_s4_salary_or_wages(person, period):
     """Return SLSA s 4 / ITA RD 5 salary or wages (employment + NZ Super + modelled main benefits)."""
     payroll_wages = _validated_payroll_wages(person, period)
-    js_net = _exact_float64_variable(person, "jobseeker_support", period)
-    js_tax = _exact_float64_variable(person, "jobseeker_support_tax", period)
+    benefit_gross = np.zeros(person.count, dtype=np.float64)
+    for net_name, tax_name in (
+        ("jobseeker_support", "jobseeker_support_tax"),
+        ("sole_parent_support", "sole_parent_support_tax"),
+        ("supported_living_payment", "supported_living_payment_tax"),
+    ):
+        b_net = _exact_float64_variable(person, net_name, period)
+        b_tax = _exact_float64_variable(person, tax_name, period)
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            b_gross = np.where(
+                np.isnan(b_net) | np.isnan(b_tax),
+                np.nan,
+                np.fmax(0.0, b_net + b_tax),
+            )
+            benefit_gross = benefit_gross + b_gross
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        js_gross = np.where(
-            np.isnan(js_net) | np.isnan(js_tax),
-            np.nan,
-            np.fmax(0.0, js_net + js_tax),
-        )
-        return payroll_wages + js_gross
+        return payroll_wages + benefit_gross
 
 
 def _to_whole_cents(values: np.ndarray) -> np.ndarray:

@@ -24,9 +24,9 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
     This class holds the model's rules: income tax, the independent earner
     tax credit, FamilyBoost, student loan repayments, the ACC Earners' Levy,
     KiwiSaver contributions, the Working for Families credits, Jobseeker
-    Support, Sole Parent Support, NZ Superannuation, the Accommodation
-    Supplement and the Winter Energy Payment, with the GST rate as a
-    parameter that no formula uses yet.
+    Support, Sole Parent Support, Supported Living Payment, NZ
+    Superannuation, the Accommodation Supplement and the Winter Energy
+    Payment, with the GST rate as a parameter that no formula uses yet.
     """
 
     entities = entities
@@ -132,6 +132,8 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "kiwisaver_member",
                     "kiwisaver_pre_2009_member",
                     "kiwisaver_on_savings_suspension",
+                    "supported_living_payment",
+                    "supported_living_payment_tax",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(
