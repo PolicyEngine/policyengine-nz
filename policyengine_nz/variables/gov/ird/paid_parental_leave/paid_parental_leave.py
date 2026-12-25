@@ -255,7 +255,7 @@ class paid_parental_leave(Variable):
         "The amount is before tax. Only the income test of the Youth Payment "
         "and Young Parent Payment reads it. "
         "Income tax, family scheme income, Working for Families (Best Start "
-        "and hours of work too), student loan repayments and other payments "
+        "and hours of work too), student loan repayments and all other payments "
         "are worked out as if it were not there. In 2026-27, somebody with "
         "$28,600 of wages and $21,087.30 of paid leave has income_tax of "
         "$3,913.00. The law taxes both, $7,603.28, which is $3,690.28 more. "

@@ -105,9 +105,9 @@ class in_work_tax_credit_excluded_payment(Variable):
         "or a student basic grant and independent circumstances grant (section "
         "MD 8(b)). It blocks only the In-Work Tax Credit, for the person and "
         "their partner. The model reads receiving_jobseeker_support and any "
-        "amount of sole_parent_support, youth_payment or young_parent_payment. "
-        "It calculates the last two from 1 April 2026, so they no longer need "
-        "to be entered here from then on."
+        "amount of sole_parent_support, supported_living_payment, youth_payment "
+        "or young_parent_payment. It calculates the last three from 1 April "
+        "2026, so they no longer need to be entered here from then on."
     )
     reference = ACT + "DLM1518530.html"
 
@@ -224,6 +224,13 @@ class in_work_tax_credit_eligible(Variable):
             else sps_paid
             | entity_values(members, "receiving_sole_parent_support", period)
         )
+        slp_paid = entity_values(members, "supported_living_payment", period) > 0
+        slp_excluded = (
+            slp_paid
+            if period.start.date >= date(2026, 4, 1)
+            else slp_paid
+            | entity_values(members, "receiving_supported_living_payment", period)
+        )
         youth_support_paid = (entity_values(members, "youth_payment", period) > 0) | (
             entity_values(members, "young_parent_payment", period) > 0
         )
@@ -243,6 +250,7 @@ class in_work_tax_credit_eligible(Variable):
                     )
                 )
                 | sps_excluded
+                | slp_excluded
                 | youth_support_paid
                 | entity_values(members, "in_work_tax_credit_excluded_payment", period)
             ),

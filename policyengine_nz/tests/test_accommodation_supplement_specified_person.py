@@ -7,6 +7,8 @@ from policyengine_nz import NewZealandTaxBenefitSystem
 
 SPECIFIED = "accommodation_supplement_is_specified_person"
 SUPPORTED = "accommodation_supplement_receives_supported_living_payment"
+GRANT = "receiving_supported_living_payment"
+SLP_OUTSIDE = "supported_living_payment_partner_has_super_or_veterans_pension"
 COMMUNITY = "accommodation_supplement_is_community_spouse"
 OUTSIDE = "jobseeker_partner_has_super_or_veterans_pension"
 SUPER = {"age": 80, "receiving_nz_super": True}
@@ -24,6 +26,9 @@ def system():
         ({}, None, False, 5096),
         ({SUPPORTED: True}, None, True, 6552),
         (VETERAN, None, True, 6552),
+        ({GRANT: True}, None, True, 6552),
+        ({}, {GRANT: True}, True, 6552),
+        ({"has_partner": True, SLP_OUTSIDE: True}, None, True, 6552),
         ({"receiving_jobseeker_support": True}, None, False, 5096),
         ({"receiving_nz_super": True}, None, False, 5096),  # Under 65
         ({"nz_superannuation": 10000}, None, True, 6552),

@@ -1,11 +1,14 @@
 """Winter Energy Payment calculation (Social Security Act 2018, ss 70-75, 220, Sch 4 Pt 8)."""
 
+from datetime import date
+
 from policyengine_core.periods import Instant
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    has_explicit_input,
 )
 from policyengine_nz.working_for_families import entity_values
 
@@ -89,10 +92,10 @@ class winter_energy_payment_receiving_other_qualifying_benefit(Variable):
     documentation = (
         "Whether the person receives a payable qualifying main benefit not yet "
         "individually modelled in policyengine-nz (such as "
-        "Supported Living Payment or Emergency Benefit) under section 71 and "
+        "an emergency benefit) under section 71 and "
         "section 72(1). Until 1 April 2026 that includes the Youth Payment and "
-        "Young Parent Payment, unless their amount is entered. From then on "
-        "the model calculates both."
+        "Young Parent Payment, unless their amount is entered for a period from "
+        "1 April 2022. From 1 April 2026 the model calculates both."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
 
@@ -108,9 +111,13 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
         "Whether the person receives a qualifying benefit that is payable "
         "(section 72(1)). From 1 April 2022, AUTOMATIC checks for a positive "
         "amount of nz_superannuation, jobseeker_support, sole_parent_support, "
-        "youth_payment or young_parent_payment. "
-        "For earlier periods it checks receiving_nz_super, "
-        "receiving_jobseeker_support or receiving_sole_parent_support. "
+        "supported_living_payment, youth_payment or young_parent_payment. For "
+        "earlier periods it checks "
+        "receiving_nz_super, receiving_jobseeker_support, "
+        "receiving_sole_parent_support or receiving_supported_living_payment. "
+        "Supported Living Payment rates start on 1 April 2026, so from 1 April "
+        "2022 until then its flag counts too, unless anyone in the run has an "
+        "entered amount: enter amounts for all recipients or for none. "
         "In all periods it also checks receiving_veterans_pension and "
         "winter_energy_payment_receiving_other_qualifying_benefit."
     )
@@ -534,8 +541,38 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         ypp = np.asarray(
             entity_values(person, "young_parent_payment", period), dtype=np.float64
         )
+        if period.start.date >= date(2026, 4, 1):
+            slp = np.asarray(
+                entity_values(person, "supported_living_payment", period),
+                dtype=np.float64,
+            )
+            with np.errstate(invalid="ignore"):
+                slp_qual = slp > 0.0
+        else:
+            slp_direct = np.asarray(
+                entity_values(person, "supported_living_payment", period),
+                dtype=np.float64,
+            )
+            if has_explicit_input(person, "supported_living_payment", period):
+                with np.errstate(invalid="ignore"):
+                    slp_qual = slp_direct > 0.0
+            else:
+                slp_flag = np.asarray(
+                    entity_values(person, "receiving_supported_living_payment", period),
+                    dtype=bool,
+                )
+                with np.errstate(invalid="ignore"):
+                    slp_qual = (slp_direct > 0.0) | slp_flag
         with np.errstate(invalid="ignore"):
-            auto = (js > 0.0) | (sps > 0.0) | (yp > 0.0) | (ypp > 0.0) | pension | other
+            auto = (
+                (js > 0.0)
+                | (sps > 0.0)
+                | slp_qual
+                | (yp > 0.0)
+                | (ypp > 0.0)
+                | pension
+                | other
+            )
     else:
         js_flag = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
@@ -543,7 +580,11 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         sps_flag = np.asarray(
             entity_values(person, "receiving_sole_parent_support", period), dtype=bool
         )
-        auto = js_flag | sps_flag | pension | other
+        slp_flag = np.asarray(
+            entity_values(person, "receiving_supported_living_payment", period),
+            dtype=bool,
+        )
+        auto = js_flag | sps_flag | slp_flag | pension | other
 
     status = entity_values(
         person, "winter_energy_payment_qualifying_benefit_status", period

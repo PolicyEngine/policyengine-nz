@@ -1,9 +1,12 @@
 """Family scheme income for the Working for Families income tests."""
 
+from datetime import date
+
 from policyengine_nz.model_api import *
 
 from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
     benefit_recipients,
+    missing_slp_payment,
 )
 from policyengine_nz.working_for_families import (
     care_payment_children,
@@ -98,10 +101,11 @@ class family_scheme_income(Variable):
     documentation = (
         "Employment income, plus self-employment and investment income each "
         "floored at zero, plus (from 1 April 2022) NZ Superannuation (section "
-        "CF 1(1)(e)) and Jobseeker Support, Sole Parent Support, Youth Payment "
-        "and Young Parent Payment (section CF 1(1)(c)), each together with the "
-        "income tax the model assumes MSD pays on it: jobseeker_support_tax, "
-        "sole_parent_support_tax, youth_payment_tax and "
+        "CF 1(1)(e)), Jobseeker Support, Sole Parent Support, Supported Living "
+        "Payment, Youth Payment and Young Parent Payment (section CF 1(1)(c)), "
+        "each together with the income tax the model assumes MSD pays on it: "
+        "jobseeker_support_tax, sole_parent_support_tax, "
+        "supported_living_payment_tax, youth_payment_tax and "
         "young_parent_payment_tax (Social Security Act 2018 section "
         "351(b)(iv)). "
         "Each amount is rounded to the nearest cent and added in whole cents. Section "
@@ -110,12 +114,14 @@ class family_scheme_income(Variable):
         "person's self-employment as one activity and their investments as "
         "another, unless self_employment_activity_losses or "
         "investment_activity_losses gives the losses of separate activities. "
-        "The benefit rates start on 1 April 2022 (those of the Youth Payment "
-        "and Young Parent Payment on 1 April 2026). For a period starting "
-        "before 1 April 2022, family_scheme_income leaves out all five "
-        "benefits and raises an error when receiving_nz_super, "
-        "receiving_jobseeker_support or receiving_sole_parent_support marks "
-        "anyone as a recipient. Protected months (sections MD 14 and MG 4) "
+        "Before 1 April 2022 the model excludes benefits and raises for "
+        "people that the inputs of NZ Superannuation, Jobseeker Support, Sole "
+        "Parent Support and Supported Living Payment mark as recipients. From "
+        "then until 1 April 2026 each flagged "
+        "Supported Living Payment recipient needs a positive entered payment. "
+        "A flag for the Youth Payment or Young Parent Payment raises nothing: "
+        "before 1 April 2026 it pays $0 unless an amount is entered. "
+        "Protected months (sections MD 14 and MG 4) "
         "are not modelled. Other unmodelled main benefits and section MB "
         "adjustments are not yet included."
     )
@@ -150,6 +156,13 @@ class family_scheme_income(Variable):
         )
 
     def formula_2022_04_01(person, period, parameters):
+        if period.start.date < date(2026, 4, 1):
+            if np.any(missing_slp_payment(person, period)):
+                raise ValueError(
+                    "Before 1 April 2026, supply a positive supported_living_payment "
+                    "for each recipient or remove their receiving_supported_living_payment flag."
+                )
+
         def amount(name):
             return whole_cents(entity_values(person, name, period))
 
@@ -164,6 +177,8 @@ class family_scheme_income(Variable):
         jobseeker_tax = amount("jobseeker_support_tax")
         sole_parent = amount("sole_parent_support")
         sole_parent_tax = amount("sole_parent_support_tax")
+        slp = amount("supported_living_payment")
+        slp_tax = amount("supported_living_payment_tax")
         youth = amount("youth_payment")
         youth_tax = amount("youth_payment_tax")
         young_parent = amount("young_parent_payment")
@@ -178,6 +193,8 @@ class family_scheme_income(Variable):
                 jobseeker_tax,
                 sole_parent,
                 sole_parent_tax,
+                slp,
+                slp_tax,
                 youth,
                 youth_tax,
                 young_parent,
