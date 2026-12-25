@@ -301,7 +301,10 @@ with_jobseeker = household(
             marks=pytest.mark.xfail(
                 strict=True,
                 raises=AssertionError,
-                reason="Model $0. base_rate.py:221 uses gross Super ($161.84 threshold vs $139).",
+                reason=(
+                    "Model $0. The base rate counts NZ Super before tax, so the "
+                    "threshold is $161.84. MSD's $139 matches the rate after tax."
+                ),
             ),
         ),
         pytest.param(working_partner, 1, 250, 0, id="27-partner"),
@@ -314,7 +317,11 @@ with_jobseeker = household(
             marks=pytest.mark.xfail(
                 strict=True,
                 raises=AssertionError,
-                reason="Model $0. base_rate.py:279 doubles gross couple_each ($246.07 threshold vs $203).",
+                reason=(
+                    "Model $0. The base rate counts twice the ordinary couple rate "
+                    "before tax, so the threshold is $246.07. MSD's $203 matches "
+                    "the saved couple rate after tax."
+                ),
             ),
         ),
         pytest.param(
@@ -326,7 +333,11 @@ with_jobseeker = household(
             marks=pytest.mark.xfail(
                 strict=True,
                 raises=AssertionError,
-                reason="Model $139. base_rate.py:279-280 adds gross Super to Jobseeker ($202.28 threshold vs $186).",
+                reason=(
+                    "Model $139. The base rate adds NZ Super before tax to Jobseeker "
+                    "Support after tax, so the threshold is $202.28. MSD's $186 "
+                    "matches both rates after tax."
+                ),
             ),
         ),
     ],
@@ -397,17 +408,7 @@ both_super = household(
         pytest.param(single, "weekly", 20.46, id="33-single"),
         pytest.param(couple, "weekly", 31.82, id="34-couple"),
         pytest.param(parent, "weekly", 31.82, id="34-parent"),
-        pytest.param(
-            sps,
-            "weekly",
-            31.82,
-            id="34-sps",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="Model $0. winter_energy_payment.py:508-514 omits Sole Parent Support in _qualifying_benefit_payable.",
-            ),
-        ),
+        pytest.param(sps, "weekly", 31.82, id="34-sps"),
         pytest.param(
             alone,
             "fortnightly",
@@ -416,7 +417,11 @@ both_super = household(
             marks=pytest.mark.xfail(
                 strict=True,
                 raises=AssertionError,
-                reason="Model $40.91. winter_energy_payment.py:787 rounds up $450 divided by 11, while MSD doubles $20.46.",
+                reason=(
+                    "Model $40.91, as section 74(2)(b) and (3) of the Social Security "
+                    "Act 2018 requires ($450 / 11, rounded up to the cent). MSD "
+                    "prints twice $20.46. Do not change the model for this row."
+                ),
             ),
         ),
         pytest.param(both_super, "fortnightly", 63.64, id="36-couple"),
