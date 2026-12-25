@@ -257,10 +257,12 @@ def _child_masks(person, period):
     fin_indep = np.asarray(
         entity_values(person, "is_financially_independent", period), dtype=bool
     )
-    # Schedule 2 "financially independent" (d): receiving a main benefit.
+    # Schedule 2 "financially independent": receiving a main benefit, or in the
+    # full-time work that ended a Jobseeker Support grant.
+    ended = entity_values(person, "jobseeker_support_ended_by_full_time_work", period)
     with np.errstate(invalid="ignore"):
         fin_indep = fin_indep | (
-            _receives_modelled_main_benefit(person, period)
+            (_receives_modelled_main_benefit(person, period) | ended)
             & (age >= FINANCIAL_INDEPENDENCE_MINIMUM_AGE)
         )
     dep_18 = np.asarray(

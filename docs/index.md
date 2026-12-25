@@ -7,7 +7,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 ### Calculations
 
 - Personal income tax before credits, using the progressive schedule for the tax year, from the 2021-22 tax year on employment, self-employment and investment income, and from the 2022-23 tax year also on gross NZ Superannuation, and on Jobseeker Support and Sole Parent Support with the income tax that the model assumes MSD pays on each.
-- Independent earner tax credit, and income tax after that credit.
+- Independent earner tax credit, donation tax credit and payroll donation credit, and income tax after the independent earner and payroll donation credits.
 - FamilyBoost childcare tax credit on licensed early childhood education fees.
 - New Zealand-based student loan repayments.
 - Estimated ACC Earners' Levy on liable employee earnings, using the tax year's rate and cap.
@@ -16,9 +16,10 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - Annualised gross New Zealand Superannuation for an assessed recipient, including hospital, long-term residential care and saved couple rates.
 - Payable Accommodation Supplement, after the income reduction and rounding, for an applicant who meets the cash assets test.
 - Winter Energy Payment.
+- Disability Allowance, for supplied disability costs and after its weekly income test, and Child Disability Allowance, for a supplied number of qualifying children, both from the 2026-27 tax year.
 - KiwiSaver employee, compulsory employer and government contributions.
 
-The model also calculates Disability Allowance, for supplied disability costs and after its weekly income test, and Child Disability Allowance, for a supplied number of qualifying children. Both start in period 2027.
+The model also covers two benefits for people who care for another person's child, the Orphan's Benefit and the Unsupported Child's Benefit: the basic rates after the child's income, for a supplied grant, from the 2026-27 tax year.
 
 ### Parameters
 

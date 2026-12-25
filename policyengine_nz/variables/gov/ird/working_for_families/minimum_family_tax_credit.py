@@ -14,6 +14,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 )
 from policyengine_nz.variables.household.family_income import child_passive_cents
 from policyengine_nz.working_for_families import (
+    care_payment_children,
     caregivers,
     changes,
     child_counts,
@@ -141,7 +142,9 @@ def _family_has_barred_payment(family, period):
     ``jobseeker_support`` or ``mftc_excluded_payment``) or a parent's allowance,
     children's pension, or veterans' payment (``wff_veterans_payment``) for
     either partner during the relationship period. NZ Superannuation is not a
-    main benefit and does not bar MFTC.
+    main benefit and does not bar MFTC. When full-time work ends a Jobseeker
+    Support grant, its amount no longer bars MFTC, so a main benefit that
+    ``jobseeker_partner_has_main_benefit`` records for the partner does.
     """
     members = family.members
     is_caregiver = caregivers(family, period, Family.PARENT)
@@ -149,8 +152,12 @@ def _family_has_barred_payment(family, period):
     veterans_bar = _flat_bool(members, "wff_veterans_payment", period)
     js_bar = _flat_float64(members, "jobseeker_support", period) > 0
     sps_bar = _flat_float64(members, "sole_parent_support", period) > 0
+    partner_bar = _flat_bool(
+        members, "jobseeker_support_ended_by_full_time_work", period
+    ) & _flat_bool(members, "jobseeker_partner_has_main_benefit", period)
     return family_any(
-        family, is_caregiver & (explicit_bar | veterans_bar | js_bar | sps_bar)
+        family,
+        is_caregiver & (explicit_bar | veterans_bar | js_bar | sps_bar | partner_bar),
     )
 
 
@@ -167,7 +174,7 @@ def _family_care_day_mask(family, period):
     caregiver_first = entity_values(family, "wff_caregiver_first_day", period)
     qualifies = day >= caregiver_first[:, None]
     members = family.members
-    care_payment = _flat_bool(members, "wff_care_payment_child", period)
+    care_payment = care_payment_children(members, period)
     dependent = child_counts(family, period, n_days, exclude=care_payment)
     start = entity_values(members, "wff_child_start_day", period)
     end = entity_values(members, "wff_child_end_day", period)

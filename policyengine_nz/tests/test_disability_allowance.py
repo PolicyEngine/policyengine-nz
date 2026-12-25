@@ -667,6 +667,45 @@ def test_child_with_own_main_benefit(
     )
 
 
+@pytest.mark.parametrize(
+    "hours,income,expected",
+    [(29, 60000, 2600), (30, 60000, 0), (30, 40000, 2600)],
+)
+def test_full_time_work_ends_jobseeker_waiver(hours, income, expected):
+    sim = _sim(
+        {
+            "people": {
+                "a": _claim(
+                    40,
+                    employment_income=income,
+                    receiving_jobseeker_support=True,
+                    jobseeker_weekly_work_hours=hours,
+                )
+            }
+        }
+    )
+    assert sim.calculate("disability_allowance", 2027)[0] == expected
+
+
+@pytest.mark.parametrize(
+    "age,hours,limit", [(17, 29, 870), (17, 30, 870), (15, 30, 971.51)]
+)
+def test_child_whose_jobseeker_grant_full_time_work_ended(age, hours, limit):
+    # Full-time work also makes a person of 16 or over financially independent.
+    child = _claim(
+        age, 0, receiving_jobseeker_support=True, jobseeker_weekly_work_hours=hours
+    )
+    sim = _sim(
+        {
+            "people": {"parent": {"age": {"2027": 40}}, "child": child},
+            "benefit_units": {"u": {"adults": ["parent"], "children": ["child"]}},
+        }
+    )
+    assert sim.calculate("disability_allowance_weekly_income_limit", 2027)[
+        0
+    ] == pytest.approx(limit)
+
+
 @pytest.mark.parametrize("waived", [False, True])
 def test_linked_child_entry(waived):
     sim = _sim(

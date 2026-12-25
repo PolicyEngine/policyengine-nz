@@ -4,6 +4,7 @@ from policyengine_nz.model_api import (
     NZD,
     WEEKS_IN_YEAR,
     YEAR,
+    BenefitUnit,
     Person,
     Variable,
     min_,
@@ -11,6 +12,7 @@ from policyengine_nz.model_api import (
     select,
     where,
 )
+from policyengine_nz.working_for_families import orphans_or_unsupported_child_paid
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_asset_dependent_child,
@@ -99,8 +101,12 @@ class accommodation_supplement_dependent_children(Variable):
         "unit's child role are also counted automatically when this input is "
         "lower. Regulation 15 counts them all for the cash assets limit. "
         "Schedule 4, Part 7, clause 7 excludes children covered by an orphan's "
-        "or unsupported child's benefit from cap selection; record those in "
-        "accommodation_supplement_excluded_children."
+        "or unsupported child's benefit from cap selection. From period 2027 "
+        "the model counts the children under 18 for whom it pays one of those "
+        "benefits. An 18-year-old included here must be entered in "
+        "accommodation_supplement_excluded_children. An entered count replaces "
+        "the model's for everyone in the run that year. For earlier periods, "
+        "record those children there."
     )
 
 
@@ -113,8 +119,22 @@ class accommodation_supplement_excluded_children(Variable):
     documentation = (
         "Included in accommodation_supplement_dependent_children and removed "
         "from it for Schedule 4 rate and cap selection (Schedule 4, Part 1, "
-        "clause 7 and Part 7, clause 7)."
+        "clause 7 and Part 7, clause 7). An entered count overrides the formula "
+        "for everyone in the run that year. From period 2027 an entered count "
+        "applies only to its own year."
     )
+
+    def formula_2026_04_01(person, period, parameters):
+        excluded = (
+            person.has_role(BenefitUnit.CHILD)
+            & (entity_values(person, "age", period) < 18)
+            & orphans_or_unsupported_child_paid(person, period)
+        )
+        return where(
+            person.has_role(BenefitUnit.ADULT),
+            person.benefit_unit.sum(excluded),
+            excluded.astype(int),
+        )
 
 
 class accommodation_supplement_is_homeowner(Variable):
