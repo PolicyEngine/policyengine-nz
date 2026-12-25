@@ -16,6 +16,7 @@ from policyengine_nz.working_for_families import orphans_or_unsupported_child_pa
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_asset_dependent_child,
+    partner_value,
     schedule_4_included_children,
     stored_or_calculated_amount,
 )
@@ -150,28 +151,71 @@ class accommodation_supplement_is_homeowner(Variable):
     )
 
 
-class accommodation_supplement_is_specified_person(Variable):
+class accommodation_supplement_receives_supported_living_payment(Variable):
     value_type = bool
     entity = Person
     definition_period = YEAR
     quantity_type = QuantityType.STOCK
     default_value = False
     label = (
-        "Applicant, or their spouse or partner, receives supported living "
-        "payment, an equivalent emergency benefit, New Zealand superannuation "
-        "or veteran's pension"
+        "Person receives Supported Living Payment or an equivalent emergency benefit"
     )
     documentation = (
-        "Specified person under Schedule 4, Part 7, clause 6B, inserted by the "
-        "Social Security (Jobseeker Support and Accommodation Supplement) "
-        "Amendment Act 2026, section 15: the applicant, or their spouse or "
-        "partner, receives supported living payment (on the ground of "
-        "restricted work capacity or total blindness, or of caring for another "
-        "person), an emergency benefit whose section 63(4) equivalent is one of "
-        "those supported living payments, New Zealand superannuation, or "
-        "veteran's pension. It sets the homeowner entry threshold from 1 April "
-        "2027."
+        "Report the person's own receipt under Schedule 4 Part 7 clause 6B(a) to (c). "
+        "This covers restricted work capacity or total blindness, caring for another "
+        "person, or an emergency benefit equivalent under section 63(4) to either "
+        "payment. The model does not calculate these payments. A partner's receipt "
+        "counts only if the partner is the other adult in the applicant's benefit "
+        "unit, so include a partner who receives one of these payments there."
     )
+
+
+class accommodation_supplement_is_specified_person(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = False
+    label = "Specified person for the Accommodation Supplement homeowner threshold"
+    documentation = (
+        "From 1 April 2027, Schedule 4 Part 7 clause 6B (2026 Act No 54, "
+        "section 15) counts the applicant's or partner's Supported Living Payment, "
+        "equivalent emergency benefit, NZ Super or veteran's pension. "
+        "Clause 6A treats a community spouse as single, so there is no partner "
+        "for clause 6B. Regulations 17(2)(ea) and (i), 18(2A)(b) and section "
+        "67(e)(ii) also leave out the partner in long-term residential care. "
+        "Counting that partner's payment among the other unchanged circumstances "
+        "would keep the 30% threshold instead of 40%, worth $26.08 a week on a "
+        "$372.55 base before caps and rounding. Official papers on the 2026 "
+        "change lean that way. The Cabinet paper (paragraphs 31 to 34), the "
+        "disclosure statement and Work and Income's page of 14 May 2026 exempt "
+        "recipients and their partners in general words. None of them mentions a "
+        "community spouse. A supplied value replaces the formula for everyone in "
+        "the run, for its own period only. It does not carry over to later years, "
+        "but accommodation_supplement_receives_supported_living_payment does. For "
+        "a community spouse, a supplied value must reflect only their own payments."
+    )
+
+    def formula_2027_04_01(person, period, parameters):
+        own = (
+            entity_values(
+                person,
+                "accommodation_supplement_receives_supported_living_payment",
+                period,
+            )
+            | (entity_values(person, "nz_superannuation", period) > 0)
+            | entity_values(person, "receiving_veterans_pension", period)
+        )
+        partner = (partner_value(person, own.astype(int)) > 0) | entity_values(
+            person, "jobseeker_partner_has_super_or_veterans_pension", period
+        )
+        partnered = entity_values(
+            person, "accommodation_supplement_is_partnered", period
+        )
+        community = entity_values(
+            person, "accommodation_supplement_is_community_spouse", period
+        )
+        return own | (partnered & ~community & partner)
 
 
 class accommodation_supplement_weekly_costs(Variable):

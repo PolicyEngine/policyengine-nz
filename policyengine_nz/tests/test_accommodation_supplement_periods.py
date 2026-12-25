@@ -331,6 +331,7 @@ def test_every_variable_is_annual_and_only_annual_amounts_are_flows(system):
         ASSETS_TEST,
         "accommodation_supplement_weekly_before_abatement",
         "accommodation_supplement_beneficiary_status",
+        "accommodation_supplement_receives_supported_living_payment",
         "accommodation_supplement_is_beneficiary",
         "accommodation_supplement_assessed_weekly_base_rate",
         "accommodation_supplement_assessed_weekly_income",
