@@ -35,7 +35,7 @@ eligibility:
       2026-04-01: 19
 rates:
   single_no_children:
-    description: Schedule 4 Part 6 item 1 — single young person without dependent children.
+    description: Schedule 4 Part 6 item 1 - single young person without dependent children.
     metadata:
       unit: currency-NZD
       period: week
@@ -44,7 +44,7 @@ rates:
     values:
       2026-04-01: 324.50
   single_supported_with_child:
-    description: Schedule 4 Part 6 item 2 — single 16-17 year old living with or financially supported by a parent or guardian, with a dependent child.
+    description: Schedule 4 Part 6 item 2 - single 16-17 year old living with or financially supported by a parent or guardian, with a dependent child.
     metadata:
       unit: currency-NZD
       period: week
@@ -53,7 +53,7 @@ rates:
     values:
       2026-04-01: 300.86
   single_other_with_child:
-    description: Schedule 4 Part 6 item 3 — any other single young person with a dependent child.
+    description: Schedule 4 Part 6 item 3 - any other single young person with a dependent child.
     metadata:
       unit: currency-NZD
       period: week
@@ -62,7 +62,7 @@ rates:
     values:
       2026-04-01: 521.52
   partnered_no_children:
-    description: Schedule 4 Part 6 item 4 — young person in a relationship without dependent children.
+    description: Schedule 4 Part 6 item 4 - young person in a relationship without dependent children.
     metadata:
       unit: currency-NZD
       period: week
@@ -71,7 +71,7 @@ rates:
     values:
       2026-04-01: 316.97
   partnered_with_child:
-    description: Schedule 4 Part 6 items 5(a) and 5(b) — young person in a relationship with a dependent child.
+    description: Schedule 4 Part 6 items 5(a) and 5(b) - young person in a relationship with a dependent child.
     metadata:
       unit: currency-NZD
       period: week
