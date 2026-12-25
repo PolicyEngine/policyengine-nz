@@ -88,7 +88,7 @@ class winter_energy_payment_receiving_other_qualifying_benefit(Variable):
     label = "Receiving another qualifying benefit for Winter Energy Payment"
     documentation = (
         "Whether the person receives a payable qualifying main benefit not yet "
-        "individually modelled in policyengine-nz (such as Sole Parent Support, "
+        "individually modelled in policyengine-nz (such as "
         "Supported Living Payment, Youth Payment, Young Parent Payment, or "
         "Emergency Benefit) under section 71 and section 72(1)."
     )
@@ -104,10 +104,11 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
     label = "Qualifying benefit status for Winter Energy Payment"
     documentation = (
         "Whether the person receives a qualifying benefit that is payable "
-        "(section 72(1)). AUTOMATIC checks modelled nz_superannuation > 0, "
-        "jobseeker_support > 0 (from 1 April 2022; earlier periods check the "
-        "receiving_nz_super and receiving_jobseeker_support flags), "
-        "receiving_veterans_pension, and "
+        "(section 72(1)). From 1 April 2022, AUTOMATIC checks for a positive "
+        "amount of nz_superannuation, jobseeker_support or sole_parent_support. "
+        "For earlier periods it checks receiving_nz_super, "
+        "receiving_jobseeker_support or receiving_sole_parent_support. "
+        "In all periods it also checks receiving_veterans_pension and "
         "winter_energy_payment_receiving_other_qualifying_benefit."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
@@ -521,13 +522,19 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         js = np.asarray(
             entity_values(person, "jobseeker_support", period), dtype=np.float64
         )
+        sps = np.asarray(
+            entity_values(person, "sole_parent_support", period), dtype=np.float64
+        )
         with np.errstate(invalid="ignore"):
-            auto = (js > 0.0) | pension | other
+            auto = (js > 0.0) | (sps > 0.0) | pension | other
     else:
         js_flag = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
         )
-        auto = js_flag | pension | other
+        sps_flag = np.asarray(
+            entity_values(person, "receiving_sole_parent_support", period), dtype=bool
+        )
+        auto = js_flag | sps_flag | pension | other
 
     status = entity_values(
         person, "winter_energy_payment_qualifying_benefit_status", period
