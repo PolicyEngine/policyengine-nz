@@ -331,6 +331,7 @@ def test_every_variable_is_annual_and_only_annual_amounts_are_flows(system):
         ASSETS_TEST,
         "accommodation_supplement_weekly_before_abatement",
         "accommodation_supplement_beneficiary_status",
+        "accommodation_supplement_receives_supported_living_payment",
         "accommodation_supplement_is_beneficiary",
         "accommodation_supplement_assessed_weekly_base_rate",
         "accommodation_supplement_assessed_weekly_income",
@@ -927,6 +928,148 @@ def test_partnered_sole_parent_and_mixed_beneficiary_couples(system):
             ).tolist() == pytest.approx([8060.0, 5200.0])
         finally:
             system.cache_blacklist = prior_blacklist
+
+
+def test_clause_6_partner_rate_in_both_row_orders(system):
+    from policyengine_core.simulations import Simulation
+
+    common = {
+        "age": {"2027": 30},
+        "has_partner": {"2027": True},
+        "receiving_jobseeker_support": {"2027": True},
+        "accommodation_supplement_area": {"2027": 1},
+        "accommodation_supplement_weekly_costs": {"2027": 300},
+        "accommodation_supplement_cash_assets": {"2027": 0},
+    }
+    adults = {
+        "parent": {
+            **common,
+            "is_sole_parent": {"2027": True},
+            "jobseeker_youngest_child_14_or_over": {"2027": True},
+        },
+        "partner": {**common, "jobseeker_partner_has_main_benefit": {"2027": True}},
+    }
+    for order in (["parent", "partner"], ["partner", "parent"]):
+        people = {name: adults[name] for name in order}
+        people["child"] = {"age": {"2027": 14}}
+        sim = Simulation(
+            tax_benefit_system=system,
+            situation={
+                "people": people,
+                "benefit_units": {
+                    "unit": {"adults": ["parent", "partner"], "children": ["child"]}
+                },
+                "households": {"home": {"members": list(people)}},
+            },
+        )
+        rates = sim.calculate("jobseeker_support", "2027")[:2] / 52
+        expected = {"parent": 521.52, "partner": 334.70}
+        assert rates == pytest.approx([expected[name] for name in order])
+        # Regulation 17(2)(d) adds both maximum rates and one weekly FTC.
+        bases = sim.calculate("accommodation_supplement_weekly_base_rate", "2027")
+        assert bases[0] == bases[1] == pytest.approx(521.52 + 334.70 + 7921 / 52)
+        assert sim.calculate("accommodation_supplement", "2027")[:2].tolist() == [
+            1768,
+            1768,
+        ]
+
+
+def test_default_benefit_unit_does_not_link_different_households(system):
+    from policyengine_core.simulations import Simulation
+
+    people = {
+        "applicant": {
+            "age": {"2027": 35},
+            "has_partner": {"2027": True},
+            "receiving_jobseeker_support": {"2027": True},
+            "accommodation_supplement_area": {"2027": 1},
+            "accommodation_supplement_weekly_costs": {"2027": 300},
+            "accommodation_supplement_cash_assets": {"2027": 2000},
+        },
+        "other": {
+            "age": {"2027": 30},
+            "has_partner": {"2027": True},
+            "is_sole_parent": {"2027": True},
+            "receiving_sole_parent_support": {"2027": True},
+            "sole_parent_support_weekly_assessable_income": {"2027": 0},
+        },
+    }
+    apart = {name: {"members": [name]} for name in people}
+    together = {"home": {"members": list(people)}}
+    separate = {name: {"adults": [name]} for name in people}
+    linked = {"couple": {"adults": list(people)}}
+
+    def applicant(households, units=None):
+        situation = {"people": people, "households": households}
+        if units is not None:
+            situation["benefit_units"] = units
+        sim = Simulation(tax_benefit_system=system, situation=situation)
+        return (
+            sim.calculate("accommodation_supplement_weekly_base_rate", "2027")[0],
+            sim.calculate("accommodation_supplement", "2027")[0],
+        )
+
+    couple = pytest.approx((1008.55, 1768), abs=0.005)
+    individual = pytest.approx((633.94, 5200), abs=0.005)
+    assert applicant(apart, linked) == couple
+    assert applicant(together, linked) == couple
+    assert applicant(together) == couple
+    assert applicant(apart, separate) == individual
+    assert applicant(together, separate) == individual
+    assert applicant(apart) == individual
+
+
+def test_explicit_relevant_weekly_income_wins_float32_tie(system):
+    inputs = {
+        "age": 30,
+        "employment_income": 0.999999,
+        "self_employment_income": 36087,
+        "accommodation_supplement_area": 2,
+        "accommodation_supplement_cash_assets": 2000,
+        "accommodation_supplement_weekly_costs": 198.90,
+    }
+    relevant = "accommodation_supplement_relevant_weekly_income"
+    for overrides, reduction, amount in (({}, 0, 3900), ({relevant: 694}, 0.25, 3848)):
+        sim = _simulation(system, {"2027": overrides}, inputs)
+        assert sim.calculate(relevant, "2027")[0] == 694
+        assert (
+            sim.calculate("accommodation_supplement_weekly_income_level", "2027")[0]
+            == 693
+        )
+        assert (
+            sim.calculate("accommodation_supplement_weekly_income_reduction", "2027")[0]
+            == reduction
+        )
+        assert sim.calculate("accommodation_supplement", "2027")[0] == amount
+
+
+def test_column_overrides_keep_each_persons_own_supplement(system):
+    inputs = {
+        "age": [30, 30],
+        "accommodation_supplement_area": [1, 2],
+        "accommodation_supplement_assessed_weekly_base_rate": [399.99997, 372.55],
+        "accommodation_supplement_weekly_costs": [300, 198.90],
+        "accommodation_supplement_cash_assets": [2000, -1],
+        "accommodation_supplement_weekly_before_abatement": [[140], [20]],
+    }
+    for overrides, expected in (
+        ({}, [7280, 0]),
+        # Both pass the assets test. Only the second has a $1 weekly reduction.
+        (
+            {
+                "accommodation_supplement_cash_assets": [2000, 2000],
+                "accommodation_supplement_is_partnered": [[False], [False]],
+                "accommodation_supplement_is_beneficiary": [[True], [False]],
+                "accommodation_supplement_weekly_assessable_income": [[0], [697]],
+            },
+            [7280, 988],
+        ),
+    ):
+        sim = SimulationBuilder().build_default_simulation(system, count=2)
+        for variable, values in (inputs | overrides).items():
+            sim.set_input(variable, "2027", np.array(values))
+        assert sim.calculate("accommodation_supplement", "2027").tolist() == expected
+        assert sim.calculate(AMOUNT, "2027").tolist() == [7280, 1040]
 
 
 # The documentation states the rules a caller needs to set the inputs.

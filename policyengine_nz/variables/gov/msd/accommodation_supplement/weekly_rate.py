@@ -6,7 +6,6 @@ from policyengine_nz.model_api import (
     YEAR,
     Person,
     Variable,
-    max_,
     min_,
     np,
     select,
@@ -15,9 +14,11 @@ from policyengine_nz.model_api import (
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_asset_dependent_child,
-    has_explicit_input,
+    partner_value,
     schedule_4_included_children,
+    stored_or_calculated_amount,
 )
+from policyengine_nz.working_for_families import entity_values
 
 # Period N is the tax year ending 31 March N, and the formulas read parameters
 # on 1 January N. Each input states the applicant's circumstances on that date.
@@ -47,7 +48,7 @@ class accommodation_supplement_is_partnered(Variable):
     label = "Accommodation Supplement applicant is in a relationship"
 
     def formula(person, period, parameters):
-        return person("has_partner", period)
+        return entity_values(person, "has_partner", period)
 
 
 class accommodation_supplement_is_community_spouse(Variable):
@@ -130,28 +131,71 @@ class accommodation_supplement_is_homeowner(Variable):
     )
 
 
-class accommodation_supplement_is_specified_person(Variable):
+class accommodation_supplement_receives_supported_living_payment(Variable):
     value_type = bool
     entity = Person
     definition_period = YEAR
     quantity_type = QuantityType.STOCK
     default_value = False
     label = (
-        "Applicant, or their spouse or partner, receives supported living "
-        "payment, an equivalent emergency benefit, New Zealand superannuation "
-        "or veteran's pension"
+        "Person receives Supported Living Payment or an equivalent emergency benefit"
     )
     documentation = (
-        "Specified person under Schedule 4, Part 7, clause 6B, inserted by the "
-        "Social Security (Jobseeker Support and Accommodation Supplement) "
-        "Amendment Act 2026, section 15: the applicant, or their spouse or "
-        "partner, receives supported living payment (on the ground of "
-        "restricted work capacity or total blindness, or of caring for another "
-        "person), an emergency benefit whose section 63(4) equivalent is one of "
-        "those supported living payments, New Zealand superannuation, or "
-        "veteran's pension. It sets the homeowner entry threshold from 1 April "
-        "2027."
+        "Report the person's own receipt under Schedule 4 Part 7 clause 6B(a) to (c). "
+        "This covers restricted work capacity or total blindness, caring for another "
+        "person, or an emergency benefit equivalent under section 63(4) to either "
+        "payment. The model does not calculate these payments. A partner's receipt "
+        "counts only if the partner is the other adult in the applicant's benefit "
+        "unit, so include a partner who receives one of these payments there."
     )
+
+
+class accommodation_supplement_is_specified_person(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    quantity_type = QuantityType.STOCK
+    default_value = False
+    label = "Specified person for the Accommodation Supplement homeowner threshold"
+    documentation = (
+        "From 1 April 2027, Schedule 4 Part 7 clause 6B (2026 Act No 54, "
+        "section 15) counts the applicant's or partner's Supported Living Payment, "
+        "equivalent emergency benefit, NZ Super or veteran's pension. "
+        "Clause 6A treats a community spouse as single, so there is no partner "
+        "for clause 6B. Regulations 17(2)(ea) and (i), 18(2A)(b) and section "
+        "67(e)(ii) also leave out the partner in long-term residential care. "
+        "Counting that partner's payment among the other unchanged circumstances "
+        "would keep the 30% threshold instead of 40%, worth $26.08 a week on a "
+        "$372.55 base before caps and rounding. Official papers on the 2026 "
+        "change lean that way. The Cabinet paper (paragraphs 31 to 34), the "
+        "disclosure statement and Work and Income's page of 14 May 2026 exempt "
+        "recipients and their partners in general words. None of them mentions a "
+        "community spouse. A supplied value replaces the formula for everyone in "
+        "the run, for its own period only. It does not carry over to later years, "
+        "but accommodation_supplement_receives_supported_living_payment does. For "
+        "a community spouse, a supplied value must reflect only their own payments."
+    )
+
+    def formula_2027_04_01(person, period, parameters):
+        own = (
+            entity_values(
+                person,
+                "accommodation_supplement_receives_supported_living_payment",
+                period,
+            )
+            | (entity_values(person, "nz_superannuation", period) > 0)
+            | entity_values(person, "receiving_veterans_pension", period)
+        )
+        partner = (partner_value(person, own.astype(int)) > 0) | entity_values(
+            person, "jobseeker_partner_has_super_or_veterans_pension", period
+        )
+        partnered = entity_values(
+            person, "accommodation_supplement_is_partnered", period
+        )
+        community = entity_values(
+            person, "accommodation_supplement_is_community_spouse", period
+        )
+        return own | (partnered & ~community & partner)
 
 
 class accommodation_supplement_weekly_costs(Variable):
@@ -181,13 +225,13 @@ def _weekly_amount_before_abatement(
     person, period, parameters, single_rate, homeowner_share
 ):
     p = parameters(period).gov.msd.accommodation_supplement
-    area = person("accommodation_supplement_area", period)
+    area = entity_values(person, "accommodation_supplement_area", period)
     valid_area = (area >= 1) & (area <= 4)
     area_key = np.array(["", "area_1", "area_2", "area_3", "area_4"])[
         where(valid_area, area, 1)
     ]
 
-    partnered = person("accommodation_supplement_is_partnered", period)
+    partnered = entity_values(person, "accommodation_supplement_is_partnered", period)
     partnered_for_rate = partnered & np.logical_not(single_rate)
     included_children = schedule_4_included_children(person, period)
     larger_family = (included_children >= 2) | (
@@ -209,16 +253,18 @@ def _weekly_amount_before_abatement(
     cap = p.payment_rates.rates[area_key][rate_category]
 
     thresholds = p.income_test.thresholds
-    homeowner = person("accommodation_supplement_is_homeowner", period)
+    homeowner = entity_values(person, "accommodation_supplement_is_homeowner", period)
     share = where(
         homeowner,
         homeowner_share,
         thresholds.rent_or_board_base_rate_share,
     )
     base_rate = calculation_amount(
-        person("accommodation_supplement_weekly_base_rate", period)
+        entity_values(person, "accommodation_supplement_weekly_base_rate", period)
     )
-    costs = calculation_amount(person("accommodation_supplement_weekly_costs", period))
+    costs = calculation_amount(
+        entity_values(person, "accommodation_supplement_weekly_costs", period)
+    )
     # fmax takes 0 where the costs are NaN.
     gross = thresholds.subsidy_rate * np.fmax(0, costs - share * base_rate)
     return where(valid_area & (base_rate >= 0), min_(gross, cap), 0)
@@ -253,7 +299,9 @@ class accommodation_supplement_before_abatement(Variable):
     ]
 
     def formula_2018_11_26(person, period, parameters):
-        weekly = person("accommodation_supplement_weekly_before_abatement", period)
+        weekly = entity_values(
+            person, "accommodation_supplement_weekly_before_abatement", period
+        )
         return weekly * WEEKS_IN_YEAR
 
 
@@ -274,8 +322,12 @@ def _weekly_before_abatement_2022(person, period, parameters):
     thresholds = parameters(
         period
     ).gov.msd.accommodation_supplement.income_test.thresholds
-    community_spouse = person("accommodation_supplement_is_community_spouse", period)
-    outside = person("accommodation_supplement_outside_2022_amendment", period)
+    community_spouse = entity_values(
+        person, "accommodation_supplement_is_community_spouse", period
+    )
+    outside = entity_values(
+        person, "accommodation_supplement_outside_2022_amendment", period
+    )
     return _weekly_amount_before_abatement(
         person,
         period,
@@ -289,7 +341,9 @@ def _weekly_before_abatement_2027(person, period, parameters):
     thresholds = parameters(
         period
     ).gov.msd.accommodation_supplement.income_test.thresholds
-    specified = person("accommodation_supplement_is_specified_person", period)
+    specified = entity_values(
+        person, "accommodation_supplement_is_specified_person", period
+    )
     homeowner_share = where(
         specified,
         thresholds.specified_person_homeowner_base_rate_share,
@@ -299,29 +353,30 @@ def _weekly_before_abatement_2027(person, period, parameters):
         person,
         period,
         parameters,
-        single_rate=person("accommodation_supplement_is_community_spouse", period),
+        single_rate=entity_values(
+            person, "accommodation_supplement_is_community_spouse", period
+        ),
         homeowner_share=homeowner_share,
     )
 
 
 def _payable_supplement(person, period, computed_weekly):
-    stored_weekly = person("accommodation_supplement_weekly_before_abatement", period)
-    use_calculated = (
-        not has_explicit_input(
-            person, "accommodation_supplement_weekly_before_abatement", period
-        )
-    ) & (computed_weekly.astype(stored_weekly.dtype) == stored_weekly)
-    weekly = where(
-        use_calculated,
+    weekly = stored_or_calculated_amount(
+        person,
+        "accommodation_supplement_weekly_before_abatement",
+        period,
         computed_weekly,
-        calculation_amount(stored_weekly),
     )
-    meets_assets_test = person(
-        "accommodation_supplement_meets_cash_assets_test", period
+    meets_assets_test = entity_values(
+        person, "accommodation_supplement_meets_cash_assets_test", period
     )
-    reduction = person("accommodation_supplement_weekly_income_reduction", period)
+    reduction = entity_values(
+        person, "accommodation_supplement_weekly_income_reduction", period
+    )
     rounded = np.ceil(np.round(np.fmax(weekly - reduction, 0), 11))
-    excluded = person("accommodation_supplement_is_excluded_by_pension_income", period)
+    excluded = entity_values(
+        person, "accommodation_supplement_is_excluded_by_pension_income", period
+    )
     return where(meets_assets_test & ~excluded, rounded * WEEKS_IN_YEAR, 0)
 
 
@@ -380,14 +435,16 @@ class accommodation_supplement_meets_cash_assets_test(Variable):
         thresholds = parameters(
             period
         ).gov.msd.accommodation_supplement.income_test.thresholds
-        partnered = person("accommodation_supplement_is_partnered", period)
+        partnered = entity_values(
+            person, "accommodation_supplement_is_partnered", period
+        )
         has_children = has_asset_dependent_child(person, period)
         limit = where(
             partnered | has_children,
             thresholds.cash_assets_limit_couple,
             thresholds.cash_assets_limit_single,
         )
-        assets = person("accommodation_supplement_cash_assets", period)
+        assets = entity_values(person, "accommodation_supplement_cash_assets", period)
         return (assets >= 0) & (assets <= limit)
 
 
