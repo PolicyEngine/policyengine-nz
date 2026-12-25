@@ -111,7 +111,7 @@ def test_donation_tax_credit_core_rules_and_2027_cap():
 
 def test_payroll_donation_credit_and_combined_totals():
     # ITA 2007 ss LD 4-LD 8: 33 1/3% of payroll donations, no $5 minimum,
-    # non-refundable cap at PAYE/income_tax (or explicit payroll_donation_tax_for_pay_period).
+    # non-refundable cap at tax on pay or the supplied annual limit.
     sim = _sim(
         {
             "people": {
@@ -121,26 +121,26 @@ def test_payroll_donation_credit_and_combined_totals():
                     "employment_income": {"2027": 50_000},
                     "payroll_donations": {"2027": 3.0},
                 },
-                # Capped by annual income_tax: $10,000 income -> $1,050 tax;
+                # Capped by tax on pay: $10,000 income -> $1,050 tax;
                 # $6,000 payroll donation -> raw $2,000 capped at $1,050.
-                "capped_by_income_tax": {
+                "capped_by_pay_tax": {
                     "age": {"2027": 30},
                     "employment_income": {"2027": 10_000},
                     "payroll_donations": {"2027": 6_000},
                 },
-                # Explicit pay-period tax cap ($250 < $1,000 raw credit)
+                # Explicit annual credit limit ($250 < $1,000 raw credit)
                 "explicit_tax_cap": {
                     "age": {"2027": 30},
                     "employment_income": {"2027": 80_000},
                     "payroll_donations": {"2027": 3_000},
-                    "payroll_donation_tax_for_pay_period": {"2027": 250},
+                    "payroll_donation_credit_limit": {"2027": 250},
                 },
-                # Explicit $0 pay-period tax cap -> $0 credit
+                # Explicit $0 annual credit limit -> $0 credit
                 "explicit_zero_cap": {
                     "age": {"2027": 30},
                     "employment_income": {"2027": 80_000},
                     "payroll_donations": {"2027": 3_000},
-                    "payroll_donation_tax_for_pay_period": {"2027": 0},
+                    "payroll_donation_credit_limit": {"2027": 0},
                 },
                 # Combined charitable + payroll donations (separate gifts)
                 "both_programs": {
@@ -205,7 +205,7 @@ def test_donation_tax_credit_period_isolation_branch_and_reform():
     assert sim2.calculate("total_donation_tax_credits", 2027)[0] == pytest.approx(200.0)
     branch = sim2.get_branch("updated")
     branch.set_input("charitable_donations", 2027, np.array([900.0]))
-    branch.set_input("payroll_donation_tax_for_pay_period", 2027, np.array([40.0]))
+    branch.set_input("payroll_donation_credit_limit", 2027, np.array([40.0]))
     assert branch.calculate("donation_tax_credit", 2027)[0] == pytest.approx(300.0)
     assert branch.calculate("payroll_donation_credit", 2027)[0] == pytest.approx(40.0)
     assert branch.calculate("total_donation_tax_credits", 2027)[0] == pytest.approx(
@@ -264,8 +264,8 @@ def test_donation_tax_credit_validation_and_mixed_batch_isolation():
         ("charitable_donations", float("-inf")),
         ("payroll_donations", -1.0),
         ("payroll_donations", float("inf")),
-        ("payroll_donation_tax_for_pay_period", -2.0),
-        ("payroll_donation_tax_for_pay_period", float("inf")),
+        ("payroll_donation_credit_limit", -2.0),
+        ("payroll_donation_credit_limit", float("inf")),
     ]:
         sim = _sim(
             {
@@ -283,7 +283,7 @@ def test_donation_tax_credit_validation_and_mixed_batch_isolation():
             if var == "charitable_donations"
             else "payroll_donation_credit"
         )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=var):
             sim.calculate(target, 2027)
 
     # Mixed batch isolation: an unrelated person with +inf taxable_income
@@ -296,7 +296,7 @@ def test_donation_tax_credit_validation_and_mixed_batch_isolation():
                     "taxable_income": {"2027": 50_000},
                     "charitable_donations": {"2027": 300},
                     "payroll_donations": {"2027": 300},
-                    "payroll_donation_tax_for_pay_period": {"2027": 500},
+                    "payroll_donation_credit_limit": {"2027": 500},
                 },
                 "unrelated_pos_inf": {
                     "age": {"2027": 35},
@@ -317,4 +317,141 @@ def test_donation_tax_credit_validation_and_mixed_batch_isolation():
     )
     assert sim_mixed.calculate("payroll_donation_credit", 2027) == pytest.approx(
         [100.0, 0.0, 0.0], abs=0.01
+    )
+
+
+def _donors(period, **people):
+    return _sim(
+        {
+            "people": {
+                name: {
+                    key: {period: value} for key, value in {"age": 35, **data}.items()
+                }
+                for name, data in people.items()
+            }
+        }
+    )
+
+
+@pytest.mark.parametrize("period", [2027, "year:2026-04", 2028, "year:2027-04"])
+def test_payroll_limit_uses_pay_alone(period):
+    sim = _donors(
+        period,
+        investor=dict(
+            employment_income=10_000, investment_income=100_000, payroll_donations=6_000
+        ),
+    )
+    assert sim.calculate("payroll_donation_credit", period)[0] == pytest.approx(1_050)
+    if isinstance(period, str):
+        with pytest.raises(ValueError, match="Independent earner tax credit"):
+            sim.calculate("income_tax_after_credits", period)
+    else:
+        assert sim.calculate("income_tax_after_credits", period)[0] == pytest.approx(
+            25_127.50
+        )
+
+
+def test_payroll_credit_excludes_other_income_and_losses():
+    sim = _donors(
+        2027,
+        loss=dict(
+            employment_income=10_000,
+            self_employment_income=-9_000,
+            payroll_donations=6_000,
+        ),
+        investor=dict(investment_income=100_000, payroll_donations=6_000),
+        retiree=dict(
+            age=70,
+            receiving_nz_super=True,
+            employment_income=10_000,
+            payroll_donations=6_000,
+        ),
+    )
+    assert sim.calculate("payroll_donation_credit", 2027) == pytest.approx(
+        [1_050, 0, 1_050]
+    )
+    assert sim.calculate("income_tax_after_credits", 2027)[:2] == pytest.approx(
+        [0, 22_877.50]
+    )
+
+
+@pytest.mark.parametrize(
+    "pay, payroll, gifts, credit, tax",
+    [
+        (30_000, 12_000, 0, 4_000, 0),
+        (30_000, 900, 0, 300, 3_338),
+        (60_000, 0, 300, 0, 9_700.50),
+    ],
+)
+def test_tax_after_nonrefundable_credits(pay, payroll, gifts, credit, tax):
+    sim = _donors(
+        2027,
+        donor=dict(
+            employment_income=pay, payroll_donations=payroll, charitable_donations=gifts
+        ),
+    )
+    assert sim.calculate("independent_earner_tax_credit", 2027)[0] == 520
+    assert sim.calculate("donation_tax_credit", 2027)[0] == gifts / 3
+    assert sim.calculate("payroll_donation_credit", 2027)[0] == credit
+    assert sim.calculate("income_tax_after_credits", 2027)[0] == tax
+
+
+def test_payroll_limit_sums_pay_period_credits():
+    sim = _donors(
+        2027,
+        donor=dict(
+            employment_income=10_000,
+            payroll_donations=300,
+            payroll_donation_credit_limit=50,
+        ),
+    )
+    assert sim.calculate("payroll_donation_credit", 2027)[0] == 50
+    assert sim.calculate("income_tax_after_credits", 2027)[0] == 1_000
+
+
+def test_payroll_pay_validation_only_for_estimates():
+    sim = _donors(
+        2027,
+        investor=dict(
+            employment_income=10_000, investment_income=100_000, payroll_donations=6_000
+        ),
+        unrelated=dict(employment_income=np.inf),
+        capped=dict(
+            employment_income=np.inf,
+            payroll_donations=300,
+            payroll_donation_credit_limit=50,
+        ),
+    )
+    assert sim.calculate("payroll_donation_credit", 2027) == pytest.approx(
+        [1_050, 0, 50]
+    )
+    for pay in (np.inf, -np.inf):
+        sim = _donors(2027, donor=dict(employment_income=pay, payroll_donations=300))
+        with pytest.raises(ValueError, match="employment_income"):
+            sim.calculate("payroll_donation_credit", 2027)
+
+
+def test_payroll_schedule_receives_nonnegative_pay(monkeypatch):
+    # The ordinary scale itself clips negative bases, so check its input directly.
+    from policyengine_core.taxscales.marginal_rate_tax_scale import MarginalRateTaxScale
+
+    calc = MarginalRateTaxScale.calc
+
+    def checked_calc(scale, base):
+        assert base.tolist() == [0]
+        return calc(scale, base)
+
+    sim = _donors(2027, donor=dict(employment_income=-100, payroll_donations=300))
+    monkeypatch.setattr(MarginalRateTaxScale, "calc", checked_calc)
+    assert sim.calculate("payroll_donation_credit", 2027)[0] == 0
+
+
+def test_shared_receipt_entered_per_partner():
+    sim = _donors(
+        2027,
+        ethan=dict(taxable_income=1_000, charitable_donations=1_000),
+        carly=dict(taxable_income=87_600, charitable_donations=500),
+    )
+    assert sim.calculate("donation_tax_credit", 2027) == pytest.approx(
+        [333.33, 166.67], abs=0.01
     )

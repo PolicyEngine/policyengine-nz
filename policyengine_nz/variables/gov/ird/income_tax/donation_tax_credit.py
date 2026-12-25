@@ -146,17 +146,20 @@ class donation_tax_credit_is_absentee(Variable):
     reference = (LD2_URL,)
 
 
-class payroll_donation_tax_for_pay_period(Variable):
+class payroll_donation_credit_limit(Variable):
     value_type = float
     entity = Person
     definition_period = YEAR
     default_value = PAYROLL_TAX_SENTINEL
-    label = "PAYE tax cap for payroll donation credit"
+    label = "Annual payroll donation credit limit"
     documentation = (
-        "Optional explicit tax-for-pay-period cap for the payroll donation "
-        "credit under section LD 4(4) of the Income Tax Act 2007. Sentinel -1 "
-        "defers to annual income_tax floored at zero. Read for the queried "
-        "period only."
+        "For each pay period take the smaller of one third of payroll gifts "
+        "and the tax on that period's pay (LD 4(4)). Enter the year's sum "
+        "for the exact credit. The default -1 estimates the limit from the "
+        "annual scale on employment_income alone. This works for even pay "
+        "and gifts under the ordinary scale. Supply the sum for uneven pay "
+        "or gifts, gifts in only some periods, a second job's tax code or "
+        "code ME. The limit applies only to the queried year."
     )
     reference = (LD4_URL,)
     unit = NZD
@@ -287,11 +290,11 @@ class payroll_donation_credit(Variable):
     definition_period = YEAR
     label = "Payroll donation tax credit"
     documentation = (
-        "Annual non-refundable PAYE tax credit for qualifying payroll donations "
-        "under sections LD 4 to LD 8 of the Income Tax Act 2007, calculated at "
-        "33 1/3% of payroll_donations and capped at the tax payable on pay "
-        "(payroll_donation_tax_for_pay_period if explicitly supplied, otherwise "
-        "income_tax floored at zero)."
+        "Employer's non-refundable credit (LD 4(5)) of one third of payroll "
+        "gifts, limited to tax on pay each pay period (LD 4(4)). The annual "
+        "estimate uses the ordinary scale on non-negative employment_income "
+        "alone unless payroll_donation_credit_limit is supplied. The employer's "
+        "credit can exceed the year's tax remaining after other credits."
     )
     reference = (LD4_URL,)
     unit = NZD
@@ -304,18 +307,18 @@ class payroll_donation_credit(Variable):
         raw_cap = np.asarray(
             _period_only_values(
                 person,
-                "payroll_donation_tax_for_pay_period",
+                "payroll_donation_credit_limit",
                 period,
                 PAYROLL_TAX_SENTINEL,
             )
         )
-        cap_override = np.asarray(calculation_amount(raw_cap), dtype=np.float64)
-        if np.any(~np.isfinite(cap_override)):
-            raise ValueError("payroll_donation_tax_for_pay_period must be finite.")
-        is_sentinel = cap_override == PAYROLL_TAX_SENTINEL
-        if np.any((~is_sentinel) & (cap_override < 0.0)):
+        limits = np.asarray(calculation_amount(raw_cap), dtype=np.float64)
+        if np.any(~np.isfinite(limits)):
+            raise ValueError("payroll_donation_credit_limit must be finite.")
+        is_sentinel = limits == PAYROLL_TAX_SENTINEL
+        if np.any((~is_sentinel) & (limits < 0.0)):
             raise ValueError(
-                "payroll_donation_tax_for_pay_period must be non-negative (or sentinel -1.0)."
+                "payroll_donation_credit_limit must be non-negative (or sentinel -1.0)."
             )
 
         positive_mask = donations > 0.0
@@ -323,11 +326,16 @@ class payroll_donation_credit(Variable):
         if not np.any(positive_mask):
             return out
 
-        need_income_tax = positive_mask & is_sentinel
-        income_tax = None
-        if np.any(need_income_tax):
-            raw_tax = np.asarray(entity_values(person, "income_tax", period))
-            income_tax = np.asarray(calculation_amount(raw_tax), dtype=np.float64)
+        estimate = positive_mask & is_sentinel
+        if np.any(estimate):
+            raw_pay = np.asarray(entity_values(person, "employment_income", period))
+            pay = calculation_amount(raw_pay[estimate])
+            if not np.all(np.isfinite(pay)):
+                raise ValueError(
+                    "employment_income must be finite for payroll estimates."
+                )
+            schedule = parameters(period).gov.ird.income_tax.schedule
+            limits[estimate] = schedule.calc(np.maximum(pay, 0.0))
 
         with localcontext() as ctx:
             ctx.prec = 50
@@ -335,17 +343,7 @@ class payroll_donation_credit(Variable):
             for i in range(person.count):
                 if not positive_mask[i]:
                     continue
-                if is_sentinel[i]:
-                    t = float(income_tax[i])
-                    if np.isnan(t) or np.isposinf(t):
-                        raise ValueError(
-                            "income_tax must be finite (or <= 0) for payroll_donation_credit claimants."
-                        )
-                    tax_cap = (
-                        Decimal(0) if (np.isneginf(t) or t <= 0.0) else Decimal(str(t))
-                    )
-                else:
-                    tax_cap = Decimal(str(float(cap_override[i])))
+                tax_cap = Decimal(str(float(limits[i])))
                 raw_credit = Decimal(str(float(donations[i]))) * rate_dec
                 out[i] = float(min(raw_credit, tax_cap))
 
