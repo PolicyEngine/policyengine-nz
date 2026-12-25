@@ -1,5 +1,6 @@
 """Youth Payment and Young Parent Payment (Social Security Act 2018, ss 49, 54, 56 and 61, Sch 4 Pt 6)."""
 
+from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 
 from policyengine_core.data_storage.store_history import next_sequence_number
@@ -19,6 +20,7 @@ SECTION_56 = SSA + "DLM6783219.html"
 SECTION_61 = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/"
 SCH4_PT6 = SSA + "DLM6784867.html"
 DEPENDENT_CHILD_AGE_LIMIT = 18.0
+FIRST_RATES = date(2026, 4, 1)
 
 GRANT_NOTES = (
     "The grant stands for MSD's decision. The model doesn't test whether the "
@@ -58,13 +60,17 @@ PAYMENT_NOTES = (
     "Minimum Family Tax Credit in every case. It brings the Winter Energy "
     "Payment for the whole winter (1 May to 1 October). If it covered none of "
     "the winter, set winter_energy_payment_qualifying_benefit_status to "
-    "NOT_PAYABLE. Student loan repayments and the Accommodation Supplement "
-    "don't read this payment. For the supplement, set "
-    "accommodation_supplement_beneficiary_status and "
-    "accommodation_supplement_assessed_weekly_base_rate.\n\n"
+    "NOT_PAYABLE. The Accommodation Supplement goes by 1 January and treats "
+    "the person as a beneficiary then. If the payment wasn't payable then, set "
+    "accommodation_supplement_beneficiary_status to NON_BENEFICIARY. A "
+    "partner's Jobseeker Support or Supported Living Payment counts this grant "
+    "as a main benefit for the whole year, whatever its amount, unless its "
+    "weeks are 0.\n\n"
     "For a period before 1 April 2026, enter the payment itself. From 1 April "
     "2022 an entered amount is taxed and counts for other help as a "
-    "calculated one does. An amount entered for one person sets the payment "
+    "calculated one does, but the Accommodation Supplement then also needs "
+    "accommodation_supplement_assessed_weekly_base_rate. An amount entered for "
+    "one person sets the payment "
     "of everybody else in the run to $0, so enter it for everybody."
 )
 
@@ -248,6 +254,176 @@ class young_parent_payment_childcare_disregard_allowed(Variable):
     unit = NZD
 
 
+def _entered_payment(person, period, name: str) -> np.ndarray:
+    """Return True for people with an entered positive amount of the payment."""
+    if not _has_recorded_explicit_input(person, name, period):
+        return np.zeros(person.count, dtype=bool)
+    amounts = calculation_amount(entity_values(person, name, period))
+    with np.errstate(invalid="ignore"):
+        return np.isfinite(amounts) & (amounts > 0.0)
+
+
+def _grants(person, period) -> tuple[np.ndarray, np.ndarray]:
+    """Return who has a Youth Payment and who has a Young Parent Payment grant.
+
+    With both grants, only the Young Parent Payment counts.
+    """
+    yp, ypp = (
+        np.asarray(_period_only_values(person, name, period, False), dtype=bool)
+        for name in ("receiving_youth_payment", "receiving_young_parent_payment")
+    )
+    return yp & ~ypp, ypp
+
+
+def _family_context(person, period) -> dict:
+    """Return the age, the linked partner and the dependent children.
+
+    This reads no other main benefit, because Jobseeker Support and Supported
+    Living Payment read the grants.
+    """
+    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
+    partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+    explicit_child_flag = np.asarray(
+        _period_only_values(person, "youth_payment_has_dependent_child", period, False),
+        dtype=bool,
+    )
+    explicit_bu = np.asarray(
+        entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
+    )
+    unit = person.benefit_unit
+    adult = person.has_role(BenefitUnit.ADULT)
+    child_role = person.has_role(BenefitUnit.CHILD)
+    bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
+
+    with_partner = (
+        explicit_bu
+        & adult
+        & (bu_adult_count == 2)
+        & (unit.sum(partnered.astype(int), role=BenefitUnit.ADULT) >= 1)
+    )
+    # Schedule 4 Part 6 clause 6 leaves out a child for whom an Orphan's Benefit
+    # or Unsupported Child's Benefit is being paid, and Schedule 2 a child with a
+    # section 363 payment.
+    fin_indep = np.asarray(
+        entity_values(person, "is_financially_independent", period), dtype=bool
+    )
+    excl_care = np.asarray(care_payment_children(person, period), dtype=bool)
+    with np.errstate(invalid="ignore"):
+        dep_child_any = (
+            child_role
+            & np.isfinite(age)
+            & (age >= 0.0)
+            & (age < DEPENDENT_CHILD_AGE_LIMIT)
+            & ~fin_indep
+        )
+
+    def linked(children):
+        count = unit.sum(children.astype(int), role=BenefitUnit.CHILD)
+        return explicit_bu & adult & (count > 0)
+
+    linked_child_part6 = linked(dep_child_any & ~excl_care)
+    return {
+        "age": age,
+        "adult": adult,
+        "partnered": partnered | with_partner,
+        "with_partner": with_partner,
+        "has_child": explicit_child_flag | linked_child_part6,
+        "only_excluded_child": linked(dep_child_any)
+        & ~linked_child_part6
+        & ~explicit_child_flag,
+    }
+
+
+def _eligible(ctx, flag, p, want_ypp: bool) -> np.ndarray:
+    """Return whose grant the model pays: 16 or over, and no child for a Youth Payment."""
+    min_age = float(p.eligibility.youth_minimum_age)
+    with np.errstate(invalid="ignore"):
+        eligible = flag & np.isfinite(ctx["age"]) & (ctx["age"] >= min_age)
+    if not want_ypp:
+        # Section 49(c): a Youth Payment recipient has no dependent children.
+        eligible &= ~ctx["has_child"]
+    return eligible
+
+
+def _maximum_weekly_rate(person, period, p, ctx, partnered, want_ypp) -> np.ndarray:
+    """Return the Schedule 4 Part 6 weekly rate (clauses 1 to 5) before income."""
+    r = p.rates
+    # A Young Parent Payment grant without a linked child still stands for a
+    # child, unless clause 6 leaves out the only linked one.
+    with_child = ctx["has_child"] | (want_ypp & ~ctx["only_excluded_child"])
+    living_with_parent = np.asarray(
+        _period_only_values(
+            person, "youth_payment_living_with_or_supported_by_parent", period, False
+        ),
+        dtype=bool,
+    )
+    with np.errstate(invalid="ignore"):
+        supported = (
+            living_with_parent
+            & (ctx["age"] >= float(p.eligibility.youth_minimum_age))
+            & (ctx["age"] <= float(p.eligibility.youth_maximum_age))
+        )
+    return np.where(
+        partnered,
+        np.where(
+            with_child, float(r.partnered_with_child), float(r.partnered_no_children)
+        ),
+        np.where(
+            with_child,
+            np.where(
+                supported,
+                float(r.single_supported_with_child),
+                float(r.single_other_with_child),
+            ),
+            float(r.single_no_children),
+        ),
+    )
+
+
+def youth_payment_grant_mask(person, period, parameters) -> np.ndarray:
+    """Return who holds a Youth Payment or Young Parent Payment as a main benefit.
+
+    A grant counts for the whole year, whatever the income test leaves of it,
+    unless it is for 0 weeks. An entered amount above $0 counts too. A grant
+    before 1 April 2026 doesn't count, because the model has no rate for it.
+    """
+    held = _entered_payment(person, period, "youth_payment") | _entered_payment(
+        person, period, "young_parent_payment"
+    )
+    if period.start.date < FIRST_RATES:
+        return held
+    yp, ypp = _grants(person, period)
+    if not np.any(yp | ypp):
+        return held
+    p = parameters(period).gov.msd.youth_payment.payment_rates
+    ctx = _family_context(person, period)
+    weeks = _period_only_values(person, "youth_payment_weeks_payable", period, -1.0)
+    granted = _eligible(ctx, yp, p, False) | _eligible(ctx, ypp, p, True)
+    return held | (granted & (weeks != 0.0))
+
+
+def youth_payment_regulation_17_weekly_rate(person, period, parameters, partnered):
+    """Return the weekly rate before income for the Accommodation Supplement.
+
+    ``partnered`` is the supplement's own answer, which treats a community
+    spouse as single. People without either payment get 0. For a single person
+    without children, regulation 17(2)(a) asks for the rate at age 25. Nobody
+    of that age can have a Youth Payment, so it is the Jobseeker Support rate.
+    """
+    msd = parameters(period).gov.msd
+    p = msd.youth_payment.payment_rates
+    ctx = _family_context(person, period)
+    rate = np.zeros(person.count, dtype=np.float64)
+    for name, want_ypp in (("youth_payment", False), ("young_parent_payment", True)):
+        with np.errstate(invalid="ignore"):
+            paid = np.asarray(entity_values(person, name, period)) > 0.0
+        own = _maximum_weekly_rate(person, period, p, ctx, partnered, want_ypp)
+        childless = ~partnered & (own == float(p.rates.single_no_children))
+        at_25 = float(msd.jobseeker.payment_rates.rates.single_25_plus)
+        rate = np.where(paid, np.where(childless, at_25, own), rate)
+    return rate
+
+
 def _exact_annual_decimals(person, names, period) -> list[Decimal | None]:
     """Add up each person's named annual incomes above 0 in exact Decimal."""
     sources = [calculation_amount(entity_values(person, n, period)) for n in names]
@@ -269,22 +445,17 @@ def _exact_annual_decimals(person, names, period) -> list[Decimal | None]:
 def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
     """Compute the year's Youth Payment or Young Parent Payment."""
     p = parameters(period).gov.msd.youth_payment.payment_rates
-    yp_flag = np.asarray(
-        _period_only_values(person, "receiving_youth_payment", period, False),
-        dtype=bool,
-    )
-    ypp_flag = np.asarray(
-        _period_only_values(person, "receiving_young_parent_payment", period, False),
-        dtype=bool,
-    )
-    flag = ypp_flag if want_ypp else (yp_flag & ~ypp_flag)
+    flag = _grants(person, period)[int(want_ypp)]
     if not np.any(flag):
         return np.zeros(person.count, dtype=np.float64)
 
-    min_age = float(p.eligibility.youth_minimum_age)
-    yp_max_age = float(p.eligibility.youth_maximum_age)
-    max_age = float(p.eligibility.young_parent_maximum_age) if want_ypp else yp_max_age
-    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
+    max_age = float(
+        p.eligibility.young_parent_maximum_age
+        if want_ypp
+        else p.eligibility.youth_maximum_age
+    )
+    ctx = _family_context(person, period)
+    age = ctx["age"]
 
     # Sections 54 and 61 can carry a payment on after the 18th or 20th birthday.
     weeks_in = calculation_amount(
@@ -344,75 +515,11 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
                 "young_parent_payment_childcare_disregard_allowed must be non-negative."
             )
 
-    partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
-    living_with_parent = np.asarray(
-        _period_only_values(
-            person, "youth_payment_living_with_or_supported_by_parent", period, False
-        ),
-        dtype=bool,
-    )
-    explicit_child_flag = np.asarray(
-        _period_only_values(person, "youth_payment_has_dependent_child", period, False),
-        dtype=bool,
-    )
-
-    explicit_bu = np.asarray(
-        entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
-    )
-    unit = person.benefit_unit
-    adult = person.has_role(BenefitUnit.ADULT)
-    child_role = person.has_role(BenefitUnit.CHILD)
-    bu_ids = unit.members_entity_id
-    bu_adult_count = unit.sum(adult.astype(int), role=BenefitUnit.ADULT)
-
-    with_partner = (
-        explicit_bu
-        & adult
-        & (bu_adult_count == 2)
-        & (unit.sum(partnered.astype(int), role=BenefitUnit.ADULT) >= 1)
-    )
-    partnered = partnered | with_partner
-
-    # Schedule 4 Part 6 clause 6 leaves out a child for whom an Orphan's Benefit
-    # or Unsupported Child's Benefit is being paid, and Schedule 2 a child with a
-    # section 363 payment.
-    fin_indep = np.asarray(
-        entity_values(person, "is_financially_independent", period), dtype=bool
-    )
-    excl_care = np.asarray(care_payment_children(person, period), dtype=bool)
-    with np.errstate(invalid="ignore"):
-        dep_child_part6 = (
-            child_role
-            & np.isfinite(age)
-            & (age >= 0.0)
-            & (age < DEPENDENT_CHILD_AGE_LIMIT)
-            & ~fin_indep
-            & ~excl_care
-        )
-        dep_child_any = (
-            child_role
-            & np.isfinite(age)
-            & (age >= 0.0)
-            & (age < DEPENDENT_CHILD_AGE_LIMIT)
-            & ~fin_indep
-        )
-    linked_child_part6 = (
-        explicit_bu
-        & adult
-        & (unit.sum(dep_child_part6.astype(int), role=BenefitUnit.CHILD) > 0)
-    )
-    linked_child_any = (
-        explicit_bu
-        & adult
-        & (unit.sum(dep_child_any.astype(int), role=BenefitUnit.CHILD) > 0)
-    )
-    has_child_part6 = explicit_child_flag | linked_child_part6
-
-    with np.errstate(invalid="ignore"):
-        eligible = flag & np.isfinite(age) & (age >= min_age)
-    if not want_ypp:
-        # Section 49(c): a Youth Payment recipient has no dependent children.
-        eligible &= ~has_child_part6
+    partnered = ctx["partnered"]
+    with_partner = ctx["with_partner"]
+    adult = ctx["adult"]
+    bu_ids = person.benefit_unit.members_entity_id
+    eligible = _eligible(ctx, flag, p, want_ypp)
     if not np.any(eligible):
         return np.zeros(person.count, dtype=np.float64)
 
@@ -435,7 +542,7 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
         sources += ("paid_parental_leave",)
     own_decimals = _exact_annual_decimals(person, sources, period)
     own_earnings = _exact_annual_decimals(person, earnings, period)
-    r = p.rates
+    rates = _maximum_weekly_rate(person, period, p, ctx, partnered, want_ypp)
     it = p.income_test
     zero = Decimal("0")
     weeks = Decimal(str(int(WEEKS_IN_YEAR)))
@@ -454,32 +561,7 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
 
     weekly_out = np.zeros(person.count, dtype=np.float64)
     for i in np.flatnonzero(eligible):
-        # Applicable Schedule 4 Part 6 weekly rate (items 1-5).
-        # For YPP with explicit grant but no linked child, treat as having a
-        # Part 6 child unless the only linked child was excluded by cl 6.
-        only_excluded_child = (
-            linked_child_any[i]
-            and not linked_child_part6[i]
-            and not explicit_child_flag[i]
-        )
-        rated_with_child = has_child_part6[i] or (want_ypp and not only_excluded_child)
-        if partnered[i]:
-            base_rate = Decimal(
-                str(
-                    float(
-                        r.partnered_with_child
-                        if rated_with_child
-                        else r.partnered_no_children
-                    )
-                )
-            )
-        elif rated_with_child:
-            if min_age <= float(age[i]) <= yp_max_age and living_with_parent[i]:
-                base_rate = Decimal(str(float(r.single_supported_with_child)))
-            else:
-                base_rate = Decimal(str(float(r.single_other_with_child)))
-        else:
-            base_rate = Decimal(str(float(r.single_no_children)))
+        base_rate = Decimal(str(float(rates[i])))
 
         # Non-child-support weekly income (exact Decimal).
         if inc_sent[i]:

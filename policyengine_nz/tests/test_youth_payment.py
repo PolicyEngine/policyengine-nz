@@ -2,9 +2,13 @@
 
 import numpy as np
 import pytest
+from policyengine_core.periods import period as core_period
 from policyengine_core.simulations import Simulation
 
 from policyengine_nz.system import NewZealandTaxBenefitSystem
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    partner_jobseeker_awards,
+)
 
 
 def _sim(situation: dict) -> Simulation:
@@ -764,7 +768,7 @@ def test_other_families_and_the_order_of_members_change_nothing(system):
         "family_tax_credit",
     )
     her = {**MOTHER, "has_partner": True}
-    him = {"age": 21, "employment_income": 9_000, CHILD_SUPPORT: 40}
+    him = {"age": 21, "employment_income": 4_000, CHILD_SUPPORT: 40}
     bystander = _family({"age": 30, "employment_income": 30_000}, children=[CHILD])
     families = {
         "a": _family(her, him, children=[CHILD]),
@@ -773,8 +777,210 @@ def test_other_families_and_the_order_of_members_change_nothing(system):
     }
     simulation = _simulate(system, families)
     alone = _simulate(system, {"c": bystander})
+    # 18,000 / 52 + 40 = 386.15 a week: 101 whole dollars over, so 334.70 - 50.50.
+    paid = _by_family(simulation, families, "young_parent_payment")
+    assert paid["a"] == pytest.approx([14_778.40, 0.0], abs=0.02)
     for name in names:
         values = _by_family(simulation, families, name)
         a, b = values["a"], values["b"]
         assert a == (b[::-1] if isinstance(b, list) else b), name
         assert values["c"] == _by_family(alone, {"c": bystander}, name)["c"], name
+
+
+def test_the_payments_are_salary_or_wages_for_a_student_loan(system):
+    # Income Tax Act 2007 section RD 5(6)(b) counts a main benefit. With tax,
+    # $16,874.00 is $19,129.70 and $27,119.04 is $31,547.93.
+    worker = {"self_employment_income": 10_000, "has_student_loan": True}
+    for person, expected in (
+        # Below the threshold: 12% x (19,129.70 + 10,000 - 24,128).
+        ({"age": 17, YP: True}, 600.20),
+        # Above it: 12% of the 10,000.
+        ({"age": 19, YPP: True}, 1_200.00),
+        ({"age": 19}, 0.0),
+    ):
+        family = _family({**person, **worker})
+        _assert_results(system, family, {"student_loan_repayment": [expected]})
+
+
+CARER = {
+    "age": 30,
+    "has_partner": True,
+    "receiving_supported_living_payment": True,
+    "supported_living_payment_category": "CARING",
+}
+YOUNG_PARTNER = {"age": 17, "has_partner": True}
+
+
+def _assert_couples(system, cases, name, period=2027):
+    """Check each couple in both orders of the two adults."""
+    families, expected = {}, {}
+    for case, (couple, children, amounts) in cases.items():
+        for order in (1, -1):
+            key = f"{case} {order}"
+            families[key] = _family(*couple[::order], children=children)
+            expected[key] = amounts[::order]
+    got = _by_family(_simulate(system, families, period), families, name, period)
+    for key, amounts in expected.items():
+        assert got[key] == pytest.approx(amounts, abs=0.02), key
+
+
+def test_a_carers_partner_with_a_payment_has_a_main_benefit(system):
+    # Schedule 4 Part 3 clause 1(d) with Income Test 2, instead of clause 1(h).
+    # $13,000 a year is $250 a week, which takes off 15% of 90 = 13.50.
+    working = {**CARER, "employment_income": 13_000}
+    _assert_couples(
+        system,
+        {
+            "378.47 and not 392.94": (
+                (CARER, {"age": 19, "has_partner": True, YPP: True}),
+                [CHILD],
+                [19_680.44, 0.0],
+            ),
+            "360.72 - 13.50": (
+                (working, {**YOUNG_PARTNER, YP: True}),
+                [],
+                [18_055.44, 0.0],
+            ),
+            "no grant": ((working, YOUNG_PARTNER), [], [18_757.44, 0.0]),
+            "a grant for 0 weeks": (
+                (working, {**YOUNG_PARTNER, YP: True, WEEKS: 0}),
+                [],
+                [18_757.44, 0.0],
+            ),
+            # Section 49(c): no Youth Payment with a child, so clause 1(h).
+            "a grant that the child rules out": (
+                (working, {**YOUNG_PARTNER, YP: True}),
+                [CHILD],
+                [20_432.88, 0.0],
+            ),
+        },
+        "supported_living_payment",
+    )
+
+
+@pytest.mark.parametrize("amount", AMOUNTS)
+def test_an_entered_payment_is_a_partners_main_benefit(system, amount):
+    couple = ({**CARER, "employment_income": 13_000}, {**YOUNG_PARTNER, amount: 5_000})
+    _assert_couples(
+        system, {"a": (couple, [], [18_055.44, 0.0])}, "supported_living_payment"
+    )
+
+
+JOBSEEKER = {"age": 25, "has_partner": True, "receiving_jobseeker_support": True}
+
+
+def test_jobseeker_support_beside_a_partners_payment(system):
+    young = {**YOUNG_PARTNER, YP: True}
+    full_time = {
+        **JOBSEEKER,
+        "work_hours_per_week": 30,
+        "self_employment_income": 10_000,
+    }
+    cases = {
+        # The partner has a main benefit, so can't take over the grant that
+        # full-time work ends (section 18).
+        "full-time work": ((full_time, young), [], [0.0, 0.0]),
+        # Schedule 4 Part 1 clause 1(g), wholly to the recipient.
+        "both grants": ((JOBSEEKER, young), [], [16_482.44, 0.0]),
+        # Without the payment: clause 1(j), $633.94, half each.
+        "one grant": ((JOBSEEKER, YOUNG_PARTNER), [], [16_482.44, 16_482.44]),
+    }
+    _assert_couples(system, cases, "jobseeker_support")
+
+
+def test_an_earlier_grant_leaves_a_partners_jobseeker_support(system):
+    names = ["jobseeker_support"]
+    granted, neither = (
+        _results(system, {"a": _family(JOBSEEKER, young)}, names, 2025)
+        for young in ({**YOUNG_PARTNER, YP: True}, YOUNG_PARTNER)
+    )
+    assert granted == neither
+    assert granted["jobseeker_support"][1] > 0
+
+
+def _renting(person, rent=200):
+    return {
+        **person,
+        "accommodation_supplement_area": 1,
+        "accommodation_supplement_weekly_costs": rent,
+        "accommodation_supplement_cash_assets": 0,
+    }
+
+
+def test_the_accommodation_supplements_base_rate(system):
+    # Regulation 17. The supplement is 70% of the rent over 25% of the base
+    # rate, rounded up to a dollar, times 52. The Family Tax Credit adds
+    # 7,921 / 52 = 152.33 to the base rate of a parent.
+    young, couple = {**YOUNG_PARTNER, YP: True}, {"age": 18, "has_partner": True}
+    young_mother = {"age": 19, YPP: True}
+    at_home = "youth_payment_living_with_or_supported_by_parent"
+    cases = {
+        # Her: 316.97 and nothing for him, so 84.53. Him: 633.94, so 29.06.
+        "one payment": (
+            _family(_renting(young), _renting(couple)),
+            [4_420, 1_560],
+        ),
+        # 2 x 316.97 = 633.94.
+        "two payments": (_family(_renting(young), _renting(young)), [1_560, 1_560]),
+        # 372.55, the Jobseeker Support rate at age 25: 46.80.
+        "single": (_family(_renting({"age": 17, YP: True}, 160)), [2_444]),
+        # The same, because a community spouse counts as single.
+        "a partner in care": (
+            _family(
+                _renting(
+                    {
+                        **young,
+                        INCOME: 0,
+                        "accommodation_supplement_is_community_spouse": True,
+                    },
+                    160,
+                )
+            ),
+            [2_444],
+        ),
+        # 300.86 + 152.33: 60.69.
+        "a parent at home": (
+            _family(
+                _renting({"age": 17, YPP: True, at_home: True}), children=[{"age": 2}]
+            ),
+            [3_172],
+        ),
+        # 521.52 + 152.33: 22.08.
+        "a parent": (_family(_renting(young_mother), children=[{"age": 2}]), [1_196]),
+        # 378.47 + 334.70 + 152.33 for each: 58.54.
+        "a carer and a young parent": (
+            _family(
+                _renting(CARER, 300),
+                _renting({**young_mother, "has_partner": True}, 300),
+                children=[{"age": 2}],
+            ),
+            [3_068, 3_068],
+        ),
+    }
+    families = {name: family for name, (family, _) in cases.items()}
+    got = _by_family(_simulate(system, families), families, "accommodation_supplement")
+    assert got == {name: pytest.approx(amounts) for name, (_, amounts) in cases.items()}
+    entered = _family(_renting({**YOUNG_PARTNER, "youth_payment": 5_000}), couple)
+    _assert_results(system, entered, {"accommodation_supplement": [4_420, 0]})
+
+
+def test_an_earlier_entered_payment_needs_an_assessed_base_rate(system):
+    person = _renting({"age": 17, "youth_payment": 10_000}, 160)
+    assessed = {**person, "accommodation_supplement_assessed_weekly_base_rate": 300}
+    # 70% x (160 - 75) = 59.50, so $60 a week.
+    for inputs, expected in ((person, 0), (assessed, 3_120)):
+        family = _family(inputs)
+        _assert_results(system, family, {"accommodation_supplement": [expected]}, 2025)
+
+
+def test_a_partners_grant_selects_clause_1g_for_the_supplement(system):
+    # Clause 1(j) is twice clause 1(g), and so is its reduction, so today's
+    # rates give the same supplement either way.
+    families = {
+        "a": _family({**YOUNG_PARTNER, YP: True}, {"age": 18, "has_partner": True})
+    }
+    simulation = _simulate(system, families)
+    partner_main, _ = partner_jobseeker_awards(
+        simulation.populations["person"], core_period("2027"), system.parameters
+    )
+    assert list(partner_main) == [False, True]

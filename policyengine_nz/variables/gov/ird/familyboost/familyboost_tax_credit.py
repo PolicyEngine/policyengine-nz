@@ -40,6 +40,10 @@ _DERIVED_INCOME_COMPONENTS = (
     "sole_parent_support_tax",
     "supported_living_payment",
     "supported_living_payment_tax",
+    "youth_payment",
+    "youth_payment_tax",
+    "young_parent_payment",
+    "young_parent_payment_tax",
 )
 
 

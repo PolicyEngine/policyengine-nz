@@ -9,6 +9,9 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
     partner_value,
 )
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    youth_payment_grant_mask,
+)
 from policyengine_nz.working_for_families import care_payment_children, entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
@@ -205,7 +208,8 @@ class supported_living_payment_partner_has_main_benefit(Variable):
     documentation = (
         "Whether an unlinked partner receives a main benefit in their own "
         "right (Schedule 4 Part 3 clause 1(d), Income Test 2). Linked "
-        "partners' modelled Jobseeker, SLP, or NZ Super awards are detected "
+        "partners' modelled Jobseeker Support, Sole Parent Support, SLP, Youth "
+        "Payment, Young Parent Payment or NZ Super awards are detected "
         "automatically."
     )
     reference = SCH4_PT3
@@ -440,10 +444,17 @@ def _slp_partner_and_child_context(person, period, parameters):
         )
     )
 
+    # A carer's partner can have a Youth Payment or Young Parent Payment: section
+    # 169 doesn't make a person paid under section 40 a specified beneficiary.
+    youth_receiving = youth_payment_grant_mask(person, period, parameters)
     linked_partner_main = with_partner & (
         partner_sum(
             (
-                ctx["eligible_grant"] | ctx["direct_slp"] | js_receiving | sps_receiving
+                ctx["eligible_grant"]
+                | ctx["direct_slp"]
+                | js_receiving
+                | sps_receiving
+                | youth_receiving
             ).astype(int)
         )
         > 0

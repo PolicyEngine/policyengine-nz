@@ -234,12 +234,16 @@ def partner_jobseeker_awards(person, period, parameters):
     from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
         slp_eligible_grant_mask,
     )
+    from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+        youth_payment_grant_mask,
+    )
 
+    youth = youth_payment_grant_mask(person, period, parameters)
     slp = slp_eligible_grant_mask(person, period, parameters)
     super_or_pension = (
         entity_values(person, "receiving_nz_super", period) & (age >= super_age)
     ) | entity_values(person, "receiving_veterans_pension", period)
-    linked_main = partner_value(person, (jobseeker | sps | slp).astype(int)) > 0
+    linked_main = partner_value(person, (jobseeker | sps | slp | youth).astype(int)) > 0
     linked_super = partner_value(person, super_or_pension.astype(int)) > 0
     partner_main = linked_main | (
         entity_values(person, "jobseeker_partner_has_main_benefit", period)
@@ -287,8 +291,8 @@ class accommodation_supplement_weekly_assessable_income(Variable):
         "variable directly for an entire run) when income varies within the "
         "year or includes other income or disregards such as board and "
         "accommodation income under clause 8. Leave out statutory payments "
-        "under clause 8(1)(a), including Jobseeker Support, NZ Super and "
-        "veteran's pension. Report the applicant and any partner as the two "
+        "under clause 8(1)(a), including Jobseeker Support, Youth Payment, NZ "
+        "Super and veteran's pension. Report the applicant and any partner as the two "
         "adults of a benefit unit. Core stores each numeric input in 32 bits, "
         "preserving whole cents between -$131,072 and $131,072; larger annual "
         "inputs can lose a cent or more before recovery, so supply "
