@@ -483,16 +483,15 @@ def test_birth_date_given_for_one_person_only_loads_and_counts_the_child():
     rebates = []
     # Born on 1 July 2008, the child is already 18 on 1 July 2026. A day later, still 17.
     for born in ("2008-07-01", "2008-07-02"):
-        sim = Simulation(
-            tax_benefit_system=CountryTaxBenefitSystem(),
-            situation={
+        sim = _sim(
+            {
                 "people": {
                     "parent": parent,
                     "child": {"child_birth_date": {"ETERNITY": born}},
                 },
                 "benefit_units": {"b": {"adults": ["parent"], "children": ["child"]}},
                 "households": {"h": {"members": ["parent", "child"]}},
-            },
+            }
         )
         rebates.append(sim.calculate("rates_rebate", 2027)[0])
     # (1,360 - 160) x 2/3 = 800. Income is $500 over $33,210, which takes off 62.
