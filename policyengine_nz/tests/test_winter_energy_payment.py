@@ -44,14 +44,14 @@ def test_wep_statutory_rate_dates_and_covid_doubling(
     [
         ("2019", 265.91, 413.64),
         ("year:2018-04", 265.91, 413.64),
-        ("2020", 450.0, 700.0),
-        ("year:2019-04", 450.0, 700.0),
-        ("2021", 900.0, 1400.0),
-        ("year:2020-04", 900.0, 1400.0),
-        ("2022", 450.0, 700.0),
-        ("year:2021-04", 450.0, 700.0),
-        ("2027", 450.0, 700.0),
-        ("year:2026-04", 450.0, 700.0),
+        ("2020", 450.01, 700.04),
+        ("year:2019-04", 450.01, 700.04),
+        ("2021", 900.02, 1400.08),
+        ("year:2020-04", 900.02, 1400.08),
+        ("2022", 450.01, 700.04),
+        ("year:2021-04", 450.01, 700.04),
+        ("2027", 450.01, 700.04),
+        ("year:2026-04", 450.01, 700.04),
     ],
 )
 def test_wep_bare_and_april_anchored_tax_years_match(
@@ -99,7 +99,7 @@ def test_wep_single_jobseeker_without_children_rates_and_instalments():
     assert bool(sim.calculate("entitled_to_winter_energy_payment", 2027)[0]) is True
     assert bool(sim.calculate("winter_energy_payment_payable", 2027)[0]) is True
     assert sim.calculate("winter_energy_payment_rate", 2027)[0] == pytest.approx(450.0)
-    assert sim.calculate("winter_energy_payment", 2027)[0] == pytest.approx(450.0)
+    assert sim.calculate("winter_energy_payment", 2027)[0] == pytest.approx(450.12)
     assert sim.calculate("winter_energy_payment_weekly_instalment", 2027)[
         0
     ] == pytest.approx(20.46)
@@ -165,8 +165,8 @@ def test_wep_sole_parent_and_financially_independent_child_exclusion():
         }
     )
     wep = sim.calculate("winter_energy_payment", 2027)
-    assert wep[0] == pytest.approx(700.0)
-    assert wep[2] == pytest.approx(450.0)
+    assert wep[0] == pytest.approx(700.04)
+    assert wep[2] == pytest.approx(450.12)
     assert sim.calculate("winter_energy_payment_weekly_instalment", 2027)[
         0
     ] == pytest.approx(31.82)
@@ -195,11 +195,11 @@ def test_wep_partnered_couple_paid_once_even_with_asymmetric_has_partner():
         }
     )
     wep = sim.calculate("winter_energy_payment", 2027)
-    assert list(wep) == pytest.approx([700.0, 0.0])
+    assert list(wep) == pytest.approx([700.04, 0.0])
 
 
 def test_wep_partner_determined_entitled_and_care_reconciliation():
-    # Partner A marked partner_determined_entitled -> Partner B gets $700.
+    # Partner A marked partner_determined_entitled -> Partner B gets $700.04.
     # If Partner B is disqualified by residential care, Partner A is NOT suppressed.
     sim = _sim(
         {
@@ -242,7 +242,7 @@ def test_wep_partner_determined_entitled_and_care_reconciliation():
         }
     )
     assert list(sim.calculate("winter_energy_payment", 2027)) == pytest.approx(
-        [0.0, 700.0, 700.0, 0.0]
+        [0.0, 700.04, 700.04, 0.0]
     )
 
 
@@ -285,7 +285,7 @@ def test_wep_couple_opt_out_requires_both_partners_s73_2():
         }
     )
     wep = sim.calculate("winter_energy_payment", 2027)
-    assert float(wep[0] + wep[1]) == pytest.approx(700.0)
+    assert float(wep[0] + wep[1]) == pytest.approx(700.04)
     assert float(wep[2] + wep[3]) == pytest.approx(0.0)
 
 
@@ -309,7 +309,7 @@ def test_wep_two_unpartnered_roommates_both_receive_single_rate():
         }
     )
     wep = sim.calculate("winter_energy_payment", 2027)
-    assert list(wep) == pytest.approx([450.0, 450.0])
+    assert list(wep) == pytest.approx([450.12, 450.12])
 
 
 def test_wep_residential_care_disqualifications_s72_2_c_ca_d():
@@ -356,15 +356,15 @@ def test_wep_residential_care_disqualifications_s72_2_c_ca_d():
     disq = sim.calculate("winter_energy_payment_residential_care_disqualified", 2027)
     wep = sim.calculate("winter_energy_payment", 2027)
     assert list(disq) == [True, True, False, True]
-    assert list(wep) == pytest.approx([0.0, 0.0, 450.0, 0.0])
+    assert list(wep) == pytest.approx([0.0, 0.0, 450.12, 0.0])
 
 
 def test_wep_absence_prorating_and_couple_payee_switch_s220():
-    # 28 days absent: full $700.
-    # 29 days absent: 1 excess day out of 154 -> 700 * 153 / 154 = $695.45.
+    # 28 days absent: full $700.04.
+    # 29 days absent: 1 excess day out of 154 -> 700.04 * 153 / 154 = $695.49.
     # 182 days absent (all 154 winter days non-payable): $0.
     # 10 days absent with s72 broken: $0.
-    # Couple where Partner 1 is absent 182 days -> Partner 2 receives $700.
+    # Couple where Partner 1 is absent 182 days -> Partner 2 receives $700.04.
     sim = _sim(
         {
             "people": {
@@ -421,9 +421,9 @@ def test_wep_absence_prorating_and_couple_payee_switch_s220():
         }
     )
     wep = sim.calculate("winter_energy_payment", 2027)
-    # day_10_s72_broken loses the 10 absent days only (144/154 * $450 = $420.78).
+    # day_10_s72_broken loses the 10 absent days only (144/154 * $450.01 = $420.79).
     assert list(wep) == pytest.approx(
-        [700.0, 695.45, 0.0, 450.0 * 144.0 / 154.0, 0.0, 700.0], abs=0.01
+        [700.04, 695.49, 0.0, 420.79, 0.0, 700.04], abs=0.01
     )
 
 
@@ -503,7 +503,7 @@ def test_wep_tax_exemption():
             }
         }
     )
-    assert sim_27.calculate("winter_energy_payment", 2027)[0] == pytest.approx(450.0)
+    assert sim_27.calculate("winter_energy_payment", 2027)[0] == pytest.approx(450.01)
     assert sim_27.calculate("taxable_income", 2027)[0] == pytest.approx(20_000.0)
     assert sim_27.calculate("family_scheme_income", 2027)[0] == pytest.approx(20_000.0)
 
@@ -532,7 +532,7 @@ def test_wep_stale_payee_designation_with_zero_payable_days_switches_payee():
         }
     )
     wep = sim.calculate("winter_energy_payment", 2027)
-    assert list(wep) == pytest.approx([0.0, 700.0])
+    assert list(wep) == pytest.approx([0.0, 700.04])
 
 
 def test_wep_joint_opt_out_required_even_when_partner_disqualified():
@@ -559,7 +559,7 @@ def test_wep_joint_opt_out_required_even_when_partner_disqualified():
         }
     )
     assert list(sim_one.calculate("winter_energy_payment", 2027)) == pytest.approx(
-        [700.0, 0.0]
+        [700.04, 0.0]
     )
 
     sim_both = _sim(
@@ -591,7 +591,7 @@ def test_wep_joint_opt_out_required_even_when_partner_disqualified():
 def test_wep_two_unrelated_children_do_not_trigger_dependent_child_rate():
     # child_other_hh is in adult's BU but a different household;
     # child_other_bu is in adult's household but a different BU.
-    # Neither child belongs to both groups, so adult receives $450 (not $700).
+    # Neither child belongs to both groups, so adult receives $450.12 (not $700.04).
     sim = _sim(
         {
             "people": {
@@ -613,7 +613,7 @@ def test_wep_two_unrelated_children_do_not_trigger_dependent_child_rate():
             },
         }
     )
-    assert sim.calculate("winter_energy_payment", 2027)[0] == pytest.approx(450.0)
+    assert sim.calculate("winter_energy_payment", 2027)[0] == pytest.approx(450.12)
 
 
 def test_wep_2018_transitional_fortnightly_instalments_use_six_divisor():
@@ -648,11 +648,11 @@ def test_wep_2018_transitional_fortnightly_instalments_use_six_divisor():
 
 def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once():
     # 1. Partial 56-day absence by designated payee while eligible partner stays
-    #    in NZ preserves the couple's $700 total by transferring to the partner at home.
+    #    in NZ preserves the couple's $700.04 total by transferring to the partner at home.
     # 2. Partners in a shared benefit unit living in separate households receive
-    #    one $700 couple payment (not $1,400).
+    #    one $700.04 couple payment (not $1,400.08).
     # 3. Mixed trips: 20 qualifying absent days + 10 disqualifying absent days
-    #    -> 144/154 * $450 = $420.78.
+    #    -> 144/154 * $450.01 = $420.79.
     sim = _sim(
         {
             "people": {
@@ -699,12 +699,10 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
         }
     )
     wep = sim.calculate("winter_energy_payment", 2027)
-    assert list(wep) == pytest.approx(
-        [0.0, 700.0, 700.0, 0.0, 450.0 * 144.0 / 154.0], abs=0.01
-    )
+    assert list(wep) == pytest.approx([0.0, 700.04, 700.04, 0.0, 420.79], abs=0.01)
 
     # 4. Omitted benefit_units with two unrelated partnered NZ Super recipients
-    #    in separate households must NOT link across households ($700 each).
+    #    in separate households must NOT link across households ($700.04 each).
     sim_omitted_bu = _sim(
         {
             "people": {
@@ -729,10 +727,10 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
     )
     assert list(
         sim_omitted_bu.calculate("winter_energy_payment", 2027)
-    ) == pytest.approx([700.0, 700.0])
+    ) == pytest.approx([700.04, 700.04])
 
     # 5. Explicit shared benefit unit literally named "benefit_unit" with
-    #    partners living in separate households still links as one couple ($700).
+    #    partners living in separate households still links as one couple ($700.04).
     sim_explicit_default_name = _sim(
         {
             "people": {
@@ -756,10 +754,10 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
     )
     assert list(
         sim_explicit_default_name.calculate("winter_energy_payment", 2027)
-    ) == pytest.approx([700.0, 0.0])
+    ) == pytest.approx([700.04, 0.0])
 
     # 6. Omitted benefit_units with an axis keeps unrelated recipients in
-    #    separate households unlinked across every axis point ($700 each).
+    #    separate households unlinked across every axis point ($700.04 each).
     sim_omitted_bu_axis = _sim(
         {
             "people": {
@@ -787,10 +785,10 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
     )
     assert list(
         sim_omitted_bu_axis.calculate("winter_energy_payment", 2027)
-    ) == pytest.approx([700.0, 700.0, 700.0, 700.0])
+    ) == pytest.approx([700.04, 700.04, 700.04, 700.04])
 
     # 7. SimulationBuilder.build_from_dict (used by YAML runner, situation_input=None)
-    #    with omitted benefit_units & age axis keeps unrelated recipients unlinked ($700 each).
+    #    with omitted benefit_units & age axis keeps unrelated recipients unlinked ($700.04 each).
     from policyengine_core.simulations.simulation_builder import SimulationBuilder
 
     tbs = NewZealandTaxBenefitSystem()
@@ -822,10 +820,10 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
     )
     assert list(
         sim_builder_omitted.calculate("winter_energy_payment", 2027)
-    ) == pytest.approx([700.0, 700.0, 700.0, 700.0])
+    ) == pytest.approx([700.04, 700.04, 700.04, 700.04])
 
     # 8. Singular `benefit_unit` shorthand is recognized as an explicit shared
-    #    unit, linking partners living apart for one $700 payment.
+    #    unit, linking partners living apart for one $700.04 payment.
     sim_singular = _sim(
         {
             "people": {
@@ -848,5 +846,81 @@ def test_wep_partial_absence_preserves_couple_total_and_apart_partners_paid_once
         }
     )
     assert list(sim_singular.calculate("winter_energy_payment", 2027)) == pytest.approx(
-        [700.0, 0.0]
+        [700.04, 0.0]
+    )
+
+
+@pytest.mark.parametrize(
+    "period, inputs, expected",
+    [
+        ("2027", {"receiving_jobseeker_support": True}, 450.12),
+        ("2027", {"receiving_nz_super": True}, 450.01),
+        ("2027", {"receiving_veterans_pension": True}, 450.01),
+        (
+            "2027",
+            {"winter_energy_payment_qualifying_benefit_status": "PAYABLE"},
+            450.12,
+        ),
+        (
+            "2027",
+            {
+                "receiving_nz_super": True,
+                "nz_superannuation": 0,
+                "winter_energy_payment_qualifying_benefit_status": "PAYABLE",
+            },
+            450.12,
+        ),
+        ("2027", {"nz_superannuation": 1}, 450.01),
+        (
+            "2027",
+            {"receiving_jobseeker_support": True, "is_sole_parent": True},
+            700.04,
+        ),
+        (
+            "2027",
+            {
+                "receiving_veterans_pension": True,
+                "is_sole_parent": True,
+                "winter_energy_payment_absent_days": 29,
+            },
+            695.49,
+        ),
+        (
+            "2027",
+            {
+                "receiving_nz_super": True,
+                "winter_energy_payment_disqualifying_absent_days": 10,
+            },
+            420.79,
+        ),
+        ("2020", {"receiving_nz_super": True}, 450.01),
+        ("2021", {"receiving_jobseeker_support": True}, 900.02),
+        ("2021", {"receiving_nz_super": True}, 900.02),
+        (
+            "2021",
+            {"receiving_jobseeker_support": True, "is_sole_parent": True},
+            1400.08,
+        ),
+        ("2021", {"receiving_veterans_pension": True, "is_sole_parent": True}, 1400.08),
+    ],
+)
+def test_wep_instalment_totals(period, inputs, expected):
+    adult = {key: {period: value} for key, value in inputs.items()}
+    adult["age"] = {period: 67 if "receiving_nz_super" in inputs else 30}
+    sim = _sim({"people": {"adult": adult}})
+    assert sim.calculate("winter_energy_payment", period)[0] == pytest.approx(
+        expected, abs=0.001
+    )
+
+
+@pytest.mark.parametrize("days, expected", [(29, 447.20), (35, 429.66), (182, 0)])
+def test_wep_jobseeker_absences(days, expected):
+    adult = {
+        "age": {"2027": 30},
+        "receiving_jobseeker_support": {"2027": True},
+        "winter_energy_payment_absent_days": {"2027": days},
+    }
+    sim = _sim({"people": {"adult": adult}})
+    assert sim.calculate("winter_energy_payment", 2027)[0] == pytest.approx(
+        expected, abs=0.001
     )
