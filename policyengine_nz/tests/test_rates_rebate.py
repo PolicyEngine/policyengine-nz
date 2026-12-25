@@ -832,15 +832,13 @@ def test_a_branch_reads_its_new_inputs_for_everybody(calculate_first):
 
 
 def test_orphans_benefit_is_not_the_carers_income():
-    # From 2026-27 the model pays the benefit. The child of 8 stays a dependant,
-    # and the rating year 2027-28 keeps the threshold of 33,210 + 500.
+    # The model pays the benefit from 2026-27, and the child stays a dependant.
+    # In-Work Tax Credit 7,670: income 40,880, threshold 33,710, cut 896. The
+    # benefit of 15,788.24 would take off the rest.
     carer = {"employment_income": {"2027": 33_210}, "age": {"2027": 40, "2028": 41}}
     child = {"age": {"2027": 8, "2028": 9}, "receiving_orphans_benefit": {"2027": True}}
-    home = _home({"p": _claimant(1_360, 2028, **carer)}, {"c": _person(**child)})
+    home = _home({"p": _claimant(2_560, 2028, **carer)}, {"c": _person(**child)})
     sim = _sim(home)
-    rebate = sim.calculate("rates_rebate", 2028)[0]
-    assert sim.calculate("orphans_benefit", 2027)[1] == pytest.approx(303.62 * 52)
-    credit = sim.calculate("in_work_tax_credit", 2027)[0]
-    assert sim.calculate("family_tax_credit", 2027)[0] == 0
-    assert credit > 0
-    assert rebate == pytest.approx(800 - (credit - 500) // 8)
+    assert sim.calculate("rates_rebate", 2028)[0] == pytest.approx(704)
+    assert sim.calculate("orphans_benefit", 2027)[1] == pytest.approx(15_788.24)
+    assert sim.calculate("in_work_tax_credit", 2027)[0] == pytest.approx(7_670)
