@@ -16,6 +16,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - Annualised gross New Zealand Superannuation for an assessed recipient, including hospital, long-term residential care and saved couple rates.
 - Payable Accommodation Supplement, after the income reduction and rounding, for an applicant who meets the cash assets test.
 - Winter Energy Payment.
+- Rates rebate for homeowners with a low income, from the rating year that starts in July 2024.
 - KiwiSaver employee, compulsory employer and government contributions.
 
 ### Parameters

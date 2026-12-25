@@ -9,6 +9,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - **Tax**: income tax on earnings, investment income, NZ Superannuation, Jobseeker Support and Sole Parent Support; the independent earner tax credit; the FamilyBoost childcare tax credit; New Zealand-based student loan repayments; and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start, Minimum Family Tax Credit
 - **Benefits**: annualised Jobseeker Support and Sole Parent Support net of tax, for a supplied recipient and supplied weekly assessable income, including a linked partner's share of a Jobseeker Support couple rate; annualised gross NZ Superannuation for a supplied recipient, including the hospital, long-term residential care and saved couple rates; the annualised payable Accommodation Supplement, after the income reduction and rounding, with its cash assets test; and the Winter Energy Payment
+- **Council rates**: the rates rebate for homeowners with a low income
 - **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
 - **Parameters that no formula uses yet**: the GST rate
 
@@ -82,6 +83,9 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 - **New Zealand Superannuation**: the annualised gross rate, from age 65, for a person that `receiving_nz_super` marks as a recipient, including the section 19 hospital rates, the sections 17 and 18 long-term residential care rates and the Schedule 1 Part 2 saved couple rates
 - **Accommodation Supplement**: the annualised payable amount, after the regulation 18 income reduction and rounding up to the complete dollar under regulation 19, for an applicant who meets the cash assets test; it assumes the other eligibility requirements are met
 - **Winter Energy Payment** (sections 70 to 75 and 220, Schedule 4 Part 8): the tax-free winter-period amount for an entitled person
+
+### Council Rates (Department of Internal Affairs)
+- **Rates rebate** (Rates Rebate Act 1973, section 3): up to $830 for the rating year from July 2026 to June 2027 (period `2027`), for a homeowner whose income in the tax year before is low enough. The model starts with the rating year from July 2024. Enter the income and the ages of the year before too, or the total in `rates_rebate_household_income_override`.
 
 ### Retirement Savings
 - **KiwiSaver**: calculates annual employee payroll deductions (`kiwisaver_employee_contribution`), compulsory employer contributions (`kiwisaver_employer_contribution`), and government contributions / member tax credit (`kiwisaver_government_contribution`), including the Budget 2025 phase-in (3.5% from 1 April 2026, 4% from 1 April 2028, subpart 3B 3% temporary rate reduction, 25% match up to $260.72, and the $180,000 taxable-income cap from 1 July 2025).
