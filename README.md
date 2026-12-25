@@ -9,6 +9,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - **Tax**: income tax on earnings, investment income, NZ Superannuation, Jobseeker Support and Sole Parent Support; the independent earner tax credit; the donation tax credit and the payroll donation credit; the FamilyBoost childcare tax credit; New Zealand-based student loan repayments; and the ACC Earners' Levy
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start, Minimum Family Tax Credit
 - **Benefits**: annualised Jobseeker Support and Sole Parent Support net of tax, for a supplied recipient and supplied weekly assessable income, including a linked partner's share of a Jobseeker Support couple rate; annualised gross NZ Superannuation for a supplied recipient, including the hospital, long-term residential care and saved couple rates; the annualised payable Accommodation Supplement, after the income reduction and rounding, with its cash assets test; and the Winter Energy Payment
+- **Paid parental leave**: the gross payment for up to 26 weeks, for employees and self-employed people, from the weeks and weekly pay supplied for each parent; the model doesn't yet tax it or count it in other payments
 - **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
 - **Care of another person's child**: annualised Orphan's Benefit and Unsupported Child's Benefit basic rates, for a supplied grant
 - **Parameters that no formula uses yet**: the GST rate
@@ -77,6 +78,9 @@ situation = {
 sim = Simulation(situation=situation, tax_benefit_system=system)
 sim.calculate("family_tax_credit", "2027")  # 7,921
 ```
+
+### Paid Parental Leave (Inland Revenue Department)
+- **Paid Parental Leave** (Parental Leave and Employment Protection Act 1987, Part 7A): the gross payment in the tax year for each parent that `paid_parental_leave_eligible` marks, up to 26 weeks and $811.05 a week from 1 July 2026, from the 2023-24 tax year (period `2024`). Supply each parent's own weeks and weekly pay before the leave. The model doesn't yet tax the payment or count it in Working for Families, student loan repayments or other payments, and it leaves out preterm baby payments.
 
 ### Social Security Benefits (Work and Income)
 - **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who falls outside clause 1(c), which covers some people moved to Jobseeker Support on 15 July 2013 under the Social Security Act 1964's transitional provisions (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027), subject to the full-time work test of 30 hours a week
