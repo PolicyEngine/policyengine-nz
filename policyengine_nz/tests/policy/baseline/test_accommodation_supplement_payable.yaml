@@ -630,3 +630,18 @@
   output:
     accommodation_supplement_weekly_base_rate: [673.846923, 372.55, 673.846923, 372.55, 821.726923, 821.726923, 372.55]
     accommodation_supplement: [1196, 0, 1196, 0, 3484, 0, 0]
+
+# Work and Income, 1 April 2026. Each pair is $1 below and at the cut-out.
+# Single, couples with 0 and 1 child, sole parents with 1 and 2 children.
+# https://map.workandincome.govt.nz/map/deskfile/extra-help-information/accommodation-supplement-tables/income-cut-out-points-for-non-beneficiaries-curren.html
+- name: Area 2 non-beneficiary income cut-outs at maximum Accommodation Supplement
+  period: 2027
+  input:
+    accommodation_supplement_area: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+    accommodation_supplement_weekly_costs: [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+    accommodation_supplement_cash_assets: [2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000]
+    has_partner: [false, false, true, true, true, true, false, false, false, false]
+    accommodation_supplement_dependent_children: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2]
+    accommodation_supplement_assessed_weekly_income: [1112, 1113, 1685, 1686, 1996, 1997, 1525, 1526, 1785, 1786]
+  output:
+    accommodation_supplement: [52, 0, 52, 0, 52, 0, 52, 0, 52, 0]
