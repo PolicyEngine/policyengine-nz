@@ -200,8 +200,8 @@ class youth_payment_weekly_income_excluding_child_support(Variable):
         "payments, for Schedule 4 Part 6 clauses 11 and 12. For a person with a "
         "partner it is always the couple's total, so if both have a grant, "
         "enter the same total on both. -1 divides the year's employment, "
-        "self-employment and investment income (plus a linked partner's) by "
-        "52. If the payment is for fewer weeks, enter the weekly income of "
+        "self-employment and investment income and paid_parental_leave "
+        "(Schedule 3 clause 6(e)), plus a linked partner's, by 52. If the payment is for fewer weeks, enter the weekly income of "
         "those weeks here. Required for a recipient whose partner isn't "
         "linked. Period-specific."
     )
@@ -425,9 +425,15 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
         )
 
     earnings = ("employment_income", "self_employment_income")
-    own_decimals = _exact_annual_decimals(
-        person, (*earnings, "investment_income"), period
-    )
+    sources = (*earnings, "investment_income")
+    # Schedule 3 clause 6(e) counts parental leave payments. They are read only
+    # if they are given, because their formula refuses a period from 1 April.
+    if any(
+        _has_recorded_explicit_input(person, name, period)
+        for name in ("paid_parental_leave_eligible", "paid_parental_leave")
+    ):
+        sources += ("paid_parental_leave",)
+    own_decimals = _exact_annual_decimals(person, sources, period)
     own_earnings = _exact_annual_decimals(person, earnings, period)
     r = p.rates
     it = p.income_test

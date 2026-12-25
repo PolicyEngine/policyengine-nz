@@ -398,6 +398,47 @@ def test_childcare_comes_off_the_young_persons_own_earnings_only(system):
 CHILD = {"age": 1}
 
 
+def test_parental_leave_is_income_and_not_the_young_persons_earnings(system):
+    # Schedule 3 clause 6(e). 26 weeks at $600 are $300 a week over the year.
+    leave = {
+        "paid_parental_leave_eligible": True,
+        "paid_parental_leave_ordinary_weekly_pay": 600,
+        "paid_parental_leave_weeks_taken": 26,
+    }
+    mother = {"age": 19, YPP: True}
+    _check(
+        system,
+        {
+            "her leave": (_family({**mother, **leave}), [26_339.04]),
+            "her leave and childcare": (
+                _family({**mother, **leave, CHILDCARE: 20}),
+                [26_339.04],
+            ),
+            "her leave and wages of $35": (
+                _family({**mother, **leave, "employment_income": 1_820}),
+                [0.0],
+            ),
+            "a partner's leave": (
+                _family(
+                    {**mother, "has_partner": True},
+                    {"age": 20, **leave},
+                    children=[CHILD],
+                ),
+                [17_014.40, 0.0],
+            ),
+        },
+    )
+    entered = _family({**mother, "paid_parental_leave": 15_600})
+    assert _paid(system, {"a": entered})["a"] == pytest.approx([26_339.04], abs=0.02)
+
+
+@pytest.mark.parametrize("flag, weekly", [(YP, 324.50), (YPP, 521.52)])
+def test_a_period_from_1_april(system, flag, weekly):
+    families = {"a": _family({"age": 17, flag: True})}
+    paid = _paid(system, families, "year:2026-04")
+    assert paid["a"] == pytest.approx([weekly * 52], abs=0.02)
+
+
 def test_couples(system):
     def her(**values):
         return {"age": 19, "has_partner": True, YPP: True, **values}
