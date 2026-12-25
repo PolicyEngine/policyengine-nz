@@ -13,6 +13,8 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - Annualised gross New Zealand Superannuation amount for an assessed recipient.
 - Accommodation Supplement amount before income abatement and a separate cash assets test.
 
+The model also covers two benefits for people who care for another person's child, the Orphan's Benefit and the Unsupported Child's Benefit: the basic rates after the child's income, for a supplied grant, from the 2026-27 tax year.
+
 ### Parameters
 
 - Standard Goods and Services Tax (GST) rate of 15%.

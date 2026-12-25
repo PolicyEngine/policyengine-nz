@@ -13,16 +13,14 @@ from policyengine_nz.model_api import (
     select,
     where,
 )
-from policyengine_nz.working_for_families import (
-    entity_values,
-    orphans_or_unsupported_child_paid,
-)
+from policyengine_nz.working_for_families import orphans_or_unsupported_child_paid
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_asset_dependent_child,
     has_explicit_input,
     schedule_4_included_children,
 )
+from policyengine_nz.working_for_families import entity_values
 
 # Period N is the tax year ending 31 March N, and the formulas read parameters
 # on 1 January N. Each input states the applicant's circumstances on that date.
@@ -103,8 +101,11 @@ class accommodation_supplement_dependent_children(Variable):
         "unit's child role are also counted automatically when this input is "
         "lower. Regulation 15 counts them all for the cash assets limit. "
         "Schedule 4, Part 7, clause 7 excludes children covered by an orphan's "
-        "or unsupported child's benefit from cap selection; record those in "
-        "accommodation_supplement_excluded_children."
+        "or unsupported child's benefit from cap selection. From period 2027 "
+        "the model counts the children for whom it pays one of those benefits; "
+        "enter accommodation_supplement_excluded_children only to override that "
+        "count, which it does for everyone in the run that year. For earlier "
+        "periods, record those children there."
     )
 
 

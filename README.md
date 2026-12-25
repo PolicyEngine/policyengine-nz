@@ -10,6 +10,7 @@ PolicyEngine New Zealand is a microsimulation model for New Zealand's tax and be
 - **Working for Families**: Family Tax Credit, In-Work Tax Credit, Best Start
 - **Benefits**: annualised Jobseeker Support net of tax, from a supplied grant and supplied weekly assessable income, including a linked partner's share of a couple rate; annualised gross NZ Superannuation for a supplied recipient; the annualised Accommodation Supplement before income abatement and rounding; and a separate Accommodation Supplement cash assets test
 - **Retirement savings**: KiwiSaver employee deductions, compulsory employer contributions (before ESCT), and annual government contributions (member tax credit)
+- **Care of another person's child**: annualised Orphan's Benefit and Unsupported Child's Benefit basic rates, for a supplied grant
 - **Parameters that no formula uses yet**: the GST rate
 
 ## Quick Start
@@ -76,6 +77,9 @@ sim.calculate("family_tax_credit", "2027")  # 7,921
 - **Jobseeker Support**: $372.55 a week after tax from 1 April 2026 for a single person aged 25 or over without dependent children who falls outside clause 1(c), which covers some people moved to Jobseeker Support on 15 July 2013 under the Social Security Act 1964's transitional provisions (the clause 1(d) rate), before the income test (period `2027` reads the rates for April 2026 to March 2027)
 - **New Zealand Superannuation**: the annualised gross standard rate, from age 65, for a person that `receiving_nz_super` marks as a recipient
 - **Accommodation Supplement**: the annualised amount for the area before income abatement and rounding, and a separate cash assets test
+
+### Care of Another Person's Child (Work and Income)
+- **Orphan's Benefit** (sections 43 to 45, Schedule 4 Part 4) and **Unsupported Child's Benefit** (sections 46 to 48, Schedule 4 Part 5): the tax-free annualised basic rate, from period `2027`, for a child that `receiving_orphans_benefit` or `receiving_unsupported_childs_benefit` marks for that year. The weekly rate from 1 April 2026 is $301.53 under age 5, $303.62 from 5 to 9, $327.16 from 10 to 13 and $350.58 from 14, less $1 for each complete dollar of the child's yearly income, other than their own earnings, above half of the yearly rate. The clothing, holiday and birthday allowances are left out. A child for whom the model pays one of these benefits does not count for the Family Tax Credit, the Minimum Family Tax Credit, Jobseeker Support rates, or the rates and caps of the Accommodation Supplement
 
 ### Retirement Savings
 - **KiwiSaver**: calculates annual employee payroll deductions (`kiwisaver_employee_contribution`), compulsory employer contributions (`kiwisaver_employer_contribution`), and government contributions / member tax credit (`kiwisaver_government_contribution`), including the Budget 2025 phase-in (3.5% from 1 April 2026, 4% from 1 April 2028, subpart 3B 3% temporary rate reduction, 25% match up to $260.72, and the $180,000 taxable-income cap from 1 July 2025).

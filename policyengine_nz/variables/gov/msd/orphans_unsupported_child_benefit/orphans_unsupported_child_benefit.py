@@ -28,7 +28,9 @@ SCH4_PT5 = (
 GRANT_SCOPE = (
     " Enter the grant each year. It covers the whole tax year through the week "
     "of the 18th birthday unless extended. Other start and stop dates are not "
-    "modelled. The grant represents MSD’s decision on the parents’ circumstances, "
+    "modelled, nor are the up to 28 days for which MSD may go on paying after "
+    "the child stops being entitled (section 329(b)). "
+    "The grant represents MSD's decision on the parents' circumstances, "
     "residence and whether the principal caregiver is at least 18 and is not a "
     "parent. The model cannot identify the carer. It only checks for another "
     "adult aged 18 or over in a supplied benefit unit. Without units it makes "
@@ -36,15 +38,17 @@ GRANT_SCOPE = (
 )
 
 BASIC_RATE_LIMITS = (
-    " This is the basic rate after the child’s income. Clauses 3 to 14 are "
+    " This is the basic rate after the child's income. Clauses 3 to 14 are "
     "omitted. At 14 or over, clothing ($44.34 weekly), holiday ($175.29) and "
     "birthday ($175.29) allowances total $2,656.26 a year. Using age on 31 March "
     "for the whole year can overstate payment by up to $108.68, $1,224.08 or "
     "$1,217.84 in the year of the 5th, 10th or 14th birthday respectively. "
     "Any positive amount excludes the child from the Family Tax Credit and "
     "Minimum Family Tax Credit for the whole year. At zero the child counts "
-    "again. Set wff_care_payment_child if the carer still receives the clothing "
-    "allowance."
+    "again. If the carer still receives the clothing allowance, set "
+    "wff_care_payment_child for the tax credits, "
+    "jobseeker_dependent_child_status for Jobseeker Support and "
+    "accommodation_supplement_excluded_children for the Accommodation Supplement."
 )
 
 

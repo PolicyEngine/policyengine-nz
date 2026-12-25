@@ -339,6 +339,13 @@ def test_full_year_basic_rates_and_no_grant_outside_calendar_periods():
     assert not sim.calculate("orphans_benefit", "year:2027-04-01").any()
 
 
+def test_year_with_53_mondays_pays_52_weeks():
+    # 1 April 2030 and 31 March 2031 are both Mondays.
+    child = {"age": {"2031": 14}, "receiving_orphans_benefit": {"2031": True}}
+    sim = _family({"c": child}, {"a": {"age": {"2031": 40}}})
+    assert sim.calculate("orphans_benefit", 2031)[1] == pytest.approx(18230.16)
+
+
 def test_annual_grants_expire_and_switch():
     child = {
         "age": {"2027": 13, "2028": 14, "2029": 15, "2030": 16},
@@ -479,6 +486,34 @@ def test_zero_payment_and_manual_exclusion():
         assert sim.calculate("family_tax_credit", 2027)[0] == expected
     sim = _family({"n": _person(2, receiving_orphans_benefit=True)})
     assert sim.calculate("best_start", 2027)[0] == 4041
+
+
+def test_zero_payment_exclusions_for_jobseeker_and_supplement():
+    excluded = {
+        "jobseeker_dependent_child_status": "NONE",
+        "accommodation_supplement_excluded_children": 1,
+    }
+    for inputs, weekly, supplement in [({}, 521.52, 12220), (excluded, 372.55, 8580)]:
+        adult = _person(
+            40,
+            receiving_jobseeker_support=True,
+            accommodation_supplement_weekly_costs=900,
+            accommodation_supplement_area=1,
+            **inputs,
+        )
+        niece = _person(
+            14,
+            receiving_unsupported_childs_benefit=True,
+            investment_income=30000,
+            wff_care_payment_child=True,
+        )
+        sim = _family({"n": niece}, {"a": adult})
+        assert sim.calculate("unsupported_childs_benefit", 2027)[1] == 0
+        assert sim.calculate("jobseeker_support", 2027)[0] == pytest.approx(weekly * 52)
+        assert (
+            sim.calculate("accommodation_supplement_before_abatement", 2027)[0]
+            == supplement
+        )
 
 
 def test_supplement_caps_jobseeker_and_winter_payment():
