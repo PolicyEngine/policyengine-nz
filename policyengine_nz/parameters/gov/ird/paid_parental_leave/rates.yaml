@@ -1,45 +1,53 @@
-description: Paid Parental Leave maximum weekly rates and entitlement duration (Parental Leave and Employment Protection Act 1987 Part 7A, ss 71A-71M; annual 1 July indexation by average ordinary time weekly earnings).
+description: Paid Parental Leave weekly rates and number of weeks (Parental Leave and Employment Protection Act 1987 Part 7A, ss 71CAA to 71N). Section 71N adjusts both weekly rates each 1 July.
 metadata:
   label: Paid Parental Leave parameters
   reference:
-    - &plepa_1987
-      title: Parental Leave and Employment Protection Act 1987, Part 7A
-      href: https://www.legislation.govt.nz/act/public/1987/0129/latest/DLM120109.html
-    - &enz_2026
-      title: Employment New Zealand - Paid parental leave payment increase 1 July 2026
-      href: https://www.employment.govt.nz/leave-and-holidays/parental-leave/parental-leave-payments
+    - &section_71j
+      title: Parental Leave and Employment Protection Act 1987, section 71J (duration of parental leave payment)
+      href: https://www.legislation.govt.nz/act/public/1987/129/en/latest/#DLM121593
+    - &section_71m
+      title: Parental Leave and Employment Protection Act 1987, section 71M (amount of parental leave payment)
+      href: https://www.legislation.govt.nz/act/public/1987/129/en/latest/#DLM121714
+    - &section_71n
+      title: Parental Leave and Employment Protection Act 1987, section 71N (annual adjustment of parental leave payment rates)
+      href: https://www.legislation.govt.nz/act/public/1987/129/en/latest/#DLM121724
+    - &ird_employees
+      title: Inland Revenue - Paid parental leave entitlement for employees (updated 1 July 2026)
+      href: https://www.ird.govt.nz/paid-parental-leave/working-out-your-entitlement/employees
+    - &ird_self_employed
+      title: Inland Revenue - Paid parental leave entitlement for self-employed people (updated 1 July 2026)
+      href: https://www.ird.govt.nz/paid-parental-leave/working-out-your-entitlement/self-employed
 entitlement_weeks:
-  description: Maximum number of weeks of paid parental leave entitlement (s 71J).
+  description: Maximum number of weeks of parental leave payment, for one person or for two partners together (s 71J(1)).
   metadata:
     unit: week
     label: Maximum paid parental leave weeks
-    reference: [*plepa_1987]
+    reference: [*section_71j]
   values:
     2020-07-01: 26
 maximum_weekly_rate:
-  description: Maximum weekly gross paid parental leave payment rate (s 71M, adjusted each 1 July).
+  description: Maximum gross weekly rate of parental leave payment (s 71M(1)(a), (1A)(a) and (1B)). It follows average ordinary time weekly earnings each 1 July (s 71N(1)).
   metadata:
     unit: currency-NZD
     period: week
     label: Maximum weekly paid parental leave rate
-    reference: [*plepa_1987, *enz_2026]
+    reference: [*section_71m, *section_71n, *ird_employees, *ird_self_employed]
   values:
+    2022-07-01: 661.12
+    2023-07-01: 712.17
     2024-07-01: 754.87
     2025-07-01: 788.66
     2026-07-01: 811.05
-minimum_employment_months:
-  description: Minimum months of employment in the 12 months preceding expected date of delivery or care assumption (s 2BA).
+self_employed_minimum_weekly_rate:
+  description: Minimum gross weekly rate of parental leave payment for a self-employed person (s 71M(1A)(b)(ii)). It is 10 hours at the highest rate of the minimum wage on each 1 July (s 71N(4)).
   metadata:
-    unit: month
-    label: Minimum employment threshold months
-    reference: [*plepa_1987]
+    unit: currency-NZD
+    period: week
+    label: Minimum weekly paid parental leave rate for self-employed people
+    reference: [*section_71m, *section_71n, *ird_self_employed]
   values:
-    2020-07-01: 6
-minimum_average_weekly_hours:
-  description: Minimum average hours worked per week across at least 26 of the preceding 52 weeks (s 2BA).
-  metadata:
-    unit: hour
-    label: Minimum average weekly hours
-    reference: [*plepa_1987]
-  values:
-    2020-07-01: 10
+    2022-07-01: 212.00
+    2023-07-01: 227.00
+    2024-07-01: 231.50
+    2025-07-01: 235.00
+    2026-07-01: 239.50
