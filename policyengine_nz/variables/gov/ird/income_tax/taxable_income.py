@@ -151,16 +151,23 @@ class taxable_income(Variable):
         "Net income from the modelled sources, floored at zero (sections BC 4 "
         "and BC 5). The sources are employment, self-employment and "
         "investment income, NZ Superannuation (section CF 1(1)(e)), and "
-        "Jobseeker Support, Sole Parent Support and Supported Living Payment "
-        "(section CF 1(1)(c)), including jobseeker_support_tax, "
-        "sole_parent_support_tax and supported_living_payment_tax, the income "
-        "tax that the model assumes MSD pays on them (Social Security Act 2018 section 351(b)(iv)). The model offsets a loss "
+        "Jobseeker Support, Sole Parent Support, Supported Living Payment, "
+        "Youth Payment and Young Parent Payment (section CF 1(1)(c)), each "
+        "together with the income tax that the model assumes MSD pays on it "
+        "(jobseeker_support_tax, sole_parent_support_tax, "
+        "supported_living_payment_tax, youth_payment_tax and "
+        "young_parent_payment_tax), which section 351(b)(iv) of the Social "
+        "Security Act 2018 makes the person's income. The model offsets a loss "
         "in one modelled source against the others, and assumes no other "
         "income, no further deductions and no available tax losses. The "
-        "model excludes benefits before 1 April 2022 and raises for flagged "
-        "recipients. From then until 1 April 2026 each flagged Supported "
-        "Living Payment recipient needs a positive entered payment. An entered "
-        "taxable income bypasses these checks for that person."
+        "model excludes benefits before 1 April 2022 and raises for people "
+        "that the inputs of NZ Superannuation, Jobseeker Support, Sole Parent "
+        "Support and Supported Living Payment mark as recipients. From then "
+        "until 1 April 2026 each flagged Supported Living Payment recipient "
+        "needs a positive entered payment. A flag for the Youth Payment or "
+        "Young Parent Payment raises nothing: before 1 April 2026 it pays $0 "
+        "unless an amount is entered. An entered taxable income bypasses these "
+        "checks for that person."
     )
     reference = (
         ACT + "DLM1512339.html",
@@ -206,6 +213,10 @@ class taxable_income(Variable):
                 "sole_parent_support_tax",
                 "supported_living_payment",
                 "supported_living_payment_tax",
+                "youth_payment",
+                "youth_payment_tax",
+                "young_parent_payment",
+                "young_parent_payment_tax",
             ),
             period,
         )

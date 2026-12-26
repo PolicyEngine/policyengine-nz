@@ -945,6 +945,10 @@ def test_familyboost_sol_r6_unrelated_set_input_defined_for_builder_and_benefit_
         "jobseeker_support",
         "jobseeker_support_tax",
         "sole_parent_support",
+        "youth_payment",
+        "youth_payment_tax",
+        "young_parent_payment",
+        "young_parent_payment_tax",
     ):
         sim_ben = _sim(
             {

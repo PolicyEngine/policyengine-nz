@@ -13,6 +13,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import FIRST_RATES
 from policyengine_nz.working_for_families import (
     EIGHTEEN_YEARS,
     add_cents,
@@ -49,10 +50,18 @@ BENEFITS = {
         "supported_living_payment",
         "supported_living_payment_tax",
     ),
+    "receiving_youth_payment": ("youth_payment", "youth_payment_tax"),
+    "receiving_young_parent_payment": (
+        "young_parent_payment",
+        "young_parent_payment_tax",
+    ),
 }
 # The Supported Living Payment flag counts from this day. For an earlier year
 # only an entered amount counts.
 SUPPORTED_LIVING_PAYMENT_START = date(2026, 4, 1)
+# These grants hold for the year they are given for and no other. Before
+# FIRST_RATES they pay nothing, so only an entered amount counts.
+YOUTH_GRANTS = ("receiving_youth_payment", "receiving_young_parent_payment")
 # Section 2 leaves the Family Tax Credit out of income, and no other credit.
 FAMILY_CREDITS = ("in_work_tax_credit", "minimum_family_tax_credit", "best_start")
 
@@ -108,8 +117,14 @@ def _income_was_entered(person, year) -> bool:
     payments = [name for names in BENEFITS.values() for name in names]
     if any(_amount_was_entered(person, n, year) for n in ("taxable_income", *payments)):
         return True
+
+    def counts(name, given):
+        if name in YOUTH_GRANTS:
+            return given == year and year.start.date >= FIRST_RATES
+        return given.start <= year.start
+
     return any(
-        given.start <= year.start
+        counts(name, given)
         for name in (*TAXABLE_INCOMES, *BENEFITS)
         if name in variables
         for given in person.get_holder(name).get_input_periods(simulation.branch_name)
@@ -433,9 +448,10 @@ class rates_rebate_household_income_override(Variable):
         "2027 that is the year from April 2025 to March 2026. -1 adds what the "
         "model holds for the ratepayer and a resident partner in that year: "
         "wages, business and investment income, each without losses; NZ "
-        "Superannuation, Jobseeker Support, Sole Parent Support and Supported "
-        "Living Payment before tax (the last from the year to March 2027; for an "
-        "earlier year enter its amount); "
+        "Superannuation, Jobseeker Support, Sole Parent Support, Supported "
+        "Living Payment, Youth Payment and Young Parent Payment before tax (the "
+        "last three from the year to March 2027; for an earlier year enter their "
+        "amounts); "
         "the Accommodation Supplement; and the In-Work Tax Credit, the Minimum "
         "Family Tax Credit and Best Start. An entered taxable_income replaces "
         "the wages, business, investments and benefits only. If some people in a "

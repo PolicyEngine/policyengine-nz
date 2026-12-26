@@ -701,6 +701,52 @@ def test_supported_living_payment_before_its_first_year_needs_an_amount():
     assert _rebates(home)[0] == pytest.approx(628)
 
 
+YOUTH_GRANT = "receiving_youth_payment"
+PARENT_GRANT = "receiving_young_parent_payment"
+
+
+def test_the_youth_payments_count_with_their_tax():
+    # 14,000 + 27,119.04 + tax of 4,428.89 = 45,547.93: a cut of 1,542.
+    parent = _claimant(
+        2_560,
+        2028,
+        age={"2027": 19, "2028": 20},
+        employment_income={"2027": 14_000},
+        **{PARENT_GRANT: {"2027": True}},
+    )
+    # 14,800 + 16,874.00 + tax of 2,255.70 = 33,929.70: a cut of 89.
+    youth = _claimant(
+        1_360,
+        2028,
+        age={"2027": 17, "2028": 18},
+        employment_income={"2027": 14_800},
+        **{YOUTH_GRANT: {"2027": True}},
+    )
+    assert _rebates({"people": {"p": parent, "y": youth}}, 2028) == _approx(58, 711)
+
+
+@pytest.mark.parametrize("amount", ["youth_payment", "young_parent_payment"])
+def test_an_earlier_youth_payment_counts_when_its_amount_is_entered(amount):
+    # 30,000 + 10,000 + tax of 1,173.18 = 41,173.18: a cut of 995.
+    entered = {amount: {"2026": 10_000}, "employment_income": {"2026": 30_000}}
+    person = _claimant(2_560, age=_ages(19), **entered)
+    assert _rebates({"people": {"p": person}}) == _approx(605)
+
+
+@pytest.mark.parametrize("grant", [YOUTH_GRANT, PARENT_GRANT])
+def test_a_youth_grant_is_income_of_its_own_year_only(grant):
+    def rebate(year, grant_year):
+        ages = {str(y): 17 for y in (2026, 2027, 2028)}
+        person = _claimant(1_360, year, age=ages, **{grant: {grant_year: True}})
+        return _rebates({"people": {"p": person}}, year)
+
+    # Below the threshold with 16,874.00 or 27,119.04 and the tax.
+    assert rebate(2028, "2027") == _approx(800)
+    for year, grant_year in ((2028, "2026"), (2027, "2026"), (2028, "2028")):
+        with pytest.raises(ValueError, match=f"income of {year - 1}, and none was"):
+            rebate(year, grant_year)
+
+
 def test_a_partner_in_care_brings_the_ratepayer_a_payment():
     # 52 x 424.60 less 30% x (10,000 - 8,320) = 21,575.20, and tax of 3,252.92.
     # With 10,000 invested: 34,828.12, a cut of 202.
