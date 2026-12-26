@@ -1450,8 +1450,8 @@ STOPPED = {
     "53 weeks",
     "18, no weeks",
 }
-# These two formulas refuse a period from 1 April on main.
-STOPPED_FROM_APRIL = STOPPED | {"on leave", "a care benefit"}
+# This formula refuses a period from 1 April on main.
+STOPPED_FROM_APRIL = STOPPED | {"on leave"}
 SEEN_FROM_APRIL = (
     *AMOUNTS,
     "youth_payment_tax",
@@ -1504,10 +1504,13 @@ def test_a_household_is_the_same_alone_and_beside_others(
     system, period, stopped, units, columns
 ):
     # Without benefit units, main looks for a partner among everybody in the run.
+    # From 1 April, main refuses a care benefit, and then a youth payment to
+    # somebody with a linked child stops with it. The description names that.
     households = {
         name: family
         for name, family in HOUSEHOLDS.items()
-        if units or len(family["adults"]) == 1
+        if (units or len(family["adults"]) == 1)
+        and (period == 2027 or name != "a care benefit")
     }
     alone = {
         name: _outcomes(system, {name: family}, period, units, False)[name]
