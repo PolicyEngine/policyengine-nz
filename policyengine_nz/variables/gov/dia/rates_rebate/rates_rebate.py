@@ -15,7 +15,6 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
     FIRST_RATES,
-    financially_independent,
 )
 from policyengine_nz.working_for_families import (
     EIGHTEEN_YEARS,
@@ -326,7 +325,9 @@ def _resident_children(person, period):
     child = (
         explicit_unit
         & person.has_role(BenefitUnit.CHILD)
-        & ~financially_independent(person, period)
+        # Section 2(1) "dependant" (b) counts a relative who receives a benefit,
+        # so a youth payment doesn't take a teenager out of this count.
+        & ~entity_values(person, "is_financially_independent", period)
         & ~entity_values(person, "has_partner", period)
         & (birth <= july_1)
         & (add_months(birth, EIGHTEEN_YEARS) > july_1)
@@ -427,9 +428,12 @@ class rates_rebate_dependants(Variable):
         "Each dependant raises the income threshold by $500, which is worth $62 "
         "or $63 below the maximum. -1 counts only the children in the "
         "ratepayer's benefit unit and household who are born by 1 July and under "
-        "18 on that day, without a partner and not financially independent. A "
+        "18 on that day, without a partner and not marked "
+        "is_financially_independent. A child with a Youth Payment or Young "
+        "Parent Payment still counts without that mark, because section 2(1) "
+        "also counts a relative who receives a benefit. A "
         "child without child_birth_date is taken as born on 1 October of the "
-        "year that age implies. Enter the whole number when a relative with a "
+        "year that age implies. Enter the whole number when another relative with a "
         "benefit other than NZ Superannuation lives there (add one for each), or "
         "when a child has payments under section 363 of the Oranga Tamariki Act "
         "1989 (leave the child out). wff_care_payment_child covers other "

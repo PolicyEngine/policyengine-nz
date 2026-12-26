@@ -10,7 +10,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
-    financially_independent,
+    independent_from_16,
 )
 from policyengine_nz.working_for_families import (
     add_months,
@@ -187,7 +187,7 @@ def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarr
             )
 
     age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-    fin_indep = np.asarray(financially_independent(person, period), dtype=bool)
+    fin_indep = np.asarray(independent_from_16(person, period), dtype=bool)
     approved_18 = np.asarray(
         _period_only_values(
             person, "orphans_unsupported_child_approved_18_year_old", period, False

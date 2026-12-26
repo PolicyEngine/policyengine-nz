@@ -11,7 +11,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
-    financially_independent,
+    independent_from_16,
 )
 from policyengine_nz.working_for_families import entity_values
 
@@ -137,9 +137,10 @@ class winter_energy_payment_dependent_child_status(Variable):
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
         "Part 8 clause 1(b). AUTOMATIC treats an adult in a benefit unit with "
-        "a child-role member aged under 18 in the same household who is not "
-        "financially independent (including through a youth payment), or anyone with "
-        "is_sole_parent=True, as having dependent children."
+        "a child-role member aged under 18 in the same household, or anyone with "
+        "is_sole_parent=True, as having dependent children. It leaves out a "
+        "member of 16 or 17 who is financially independent, as entered or by "
+        "their own youth payment."
     )
     reference = SCH4_PT8
 
@@ -340,7 +341,7 @@ class winter_energy_payment_has_dependent_children(Variable):
 
     def formula(person, period, parameters):
         age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-        fin_indep = np.asarray(financially_independent(person, period), dtype=bool)
+        fin_indep = np.asarray(independent_from_16(person, period), dtype=bool)
         adult = person.has_role(BenefitUnit.ADULT)
         child_role = person.has_role(BenefitUnit.CHILD)
         with np.errstate(invalid="ignore"):

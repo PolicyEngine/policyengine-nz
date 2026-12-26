@@ -8,8 +8,8 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
     partnered_with_youth_grant,
-    youth_payment_child_mask,
     youth_payment_grant_mask,
+    youth_payment_makes_independent,
 )
 from policyengine_nz.working_for_families import (
     entity_values,
@@ -29,7 +29,7 @@ def _children_under(person, period, age_limit):
     return person.benefit_unit.sum(
         (entity_values(person, "age", period) < age_limit)
         & ~ob_ucb_paid
-        & ~youth_payment_child_mask(person, period),
+        & ~youth_payment_makes_independent(person, period),
         role=BenefitUnit.CHILD,
     )
 
@@ -120,9 +120,11 @@ class jobseeker_dependent_child_status(Variable):
         "whether the youngest is at least 14 (clause 1(e)). AUTOMATIC, the default, "
         "counts the members in the child role of an adult's benefit unit aged under "
         "18, treating unset age as 0. It excludes children for whom the model "
-        "pays Orphan's Benefit or Unsupported Child's Benefit and 16- or "
-        "17-year-olds on either youth payment. Override it for "
-        "other exceptions, such as a financially independent 16 "
+        "pays Orphan's Benefit or Unsupported Child's Benefit, and a 16- or "
+        "17-year-old whose own Youth Payment or Young Parent Payment is above $0 "
+        "and covers more than half of the year's days at those ages. It doesn't "
+        "read is_financially_independent. Override it for "
+        "other exceptions, such as another financially independent 16 "
         "or 17 year old. A value set for one person classifies that person only. "
         "For a couple, a dependent child of either partner counts, so either "
         "partner's value can change what both receive."

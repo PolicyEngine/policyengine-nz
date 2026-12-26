@@ -994,11 +994,23 @@ def test_an_ignored_grant_does_not_require_a_prior_age(grant, year):
         assert _rebates({"people": {"p": claimant}}, year) == _approx(577)
 
 
-def test_rates_rebate_child_count_leaves_out_a_youth_recipient():
-    # Section 2(1)(a) requires financial dependence. Section 3 gives
-    # 800 - floor((33,710 - 33,210) / 8) = 738. A relative on benefit
-    # under (b) can be reported separately, adding 500 to the threshold.
-    teen = _person(age=17, receiving_youth_payment=True)
-    for given, expected in (({}, 738), ({DEPENDANTS: 1}, 800)):
-        parent = _claimant(1_360, **{INCOME: 33_710}, **given)
-        assert _rebates(_home({"p": parent}, {"t": teen})) == _approx(expected, 0)
+@pytest.mark.parametrize(
+    "teen, expected",
+    [
+        ({"age": 17}, 800),
+        ({"age": 17, YOUTH_GRANT: True}, 800),
+        ({"age": 17, YOUTH_GRANT: True, "youth_payment_weeks_payable": 10}, 800),
+        ({"age": 17, PARENT_GRANT: True}, 800),
+        # 18 since 1 October, so 17 on 1 July.
+        ({"age": 18, YOUTH_GRANT: True, "youth_payment_weeks_payable": 52}, 800),
+        ({"age": 17, "is_financially_independent": True}, 738),
+    ],
+)
+def test_a_youth_payment_leaves_a_dependant(teen, expected):
+    # Section 2(1) "dependant" counts (a) a financially dependent child and (b)
+    # another relative who receives a benefit. One dependant adds 500 to 33,210,
+    # so an income of 33,710 takes nothing off (1,360 - 160) x 2/3 = 800.
+    # Without one, 500 // 8 = 62 comes off: 738.
+    parent = _claimant(1_360, **{INCOME: 33_710})
+    home = _home({"p": parent}, {"t": _person(**teen)})
+    assert _rebates(home) == _approx(expected, 0)

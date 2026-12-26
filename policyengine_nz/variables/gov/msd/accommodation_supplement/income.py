@@ -29,10 +29,10 @@ def calculation_amount(values):
 def dependent_child_age_and_status(person, period):
     """Schedule 2, before the separate exclusions for care payments."""
     from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
-        financially_independent,
+        independent_from_16,
     )
 
-    return (entity_values(person, "age", period) < 18) & ~financially_independent(
+    return (entity_values(person, "age", period) < 18) & ~independent_from_16(
         person, period
     )
 

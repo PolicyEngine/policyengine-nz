@@ -11,7 +11,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
     partnered_with_youth_grant,
-    financially_independent,
+    independent_from_16,
     youth_payment_grant_mask,
 )
 from policyengine_nz.working_for_families import care_payment_children, entity_values
@@ -326,7 +326,7 @@ def _slp_grant_context(person, period, parameters):
     # partners who live apart, such as one in care and one at home.
     with_partner = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
 
-    fin_indep = financially_independent(person, period)
+    fin_indep = independent_from_16(person, period)
     # Schedule 4 Part 3 clause 8 excludes a child for whom Orphan's Benefit or
     # Unsupported Child's Benefit "is being paid", so the amount decides and
     # not the grant. wff_care_payment_child also covers foster children with

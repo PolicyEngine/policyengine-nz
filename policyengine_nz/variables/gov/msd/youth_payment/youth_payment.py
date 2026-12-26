@@ -11,7 +11,15 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
-from policyengine_nz.working_for_families import care_payment_children, entity_values
+from policyengine_nz.working_for_families import (
+    EIGHTEEN_YEARS,
+    SIXTEEN_YEARS,
+    add_months,
+    birth_dates,
+    care_payment_children,
+    entity_values,
+    tax_year,
+)
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
 SECTION_49 = SSA + "DLM6783203.html"
@@ -20,6 +28,7 @@ SECTION_56 = SSA + "DLM6783219.html"
 SECTION_61 = "https://www.legislation.govt.nz/act/public/2018/32/en/latest/"
 SCH4_PT6 = SSA + "DLM6784867.html"
 DEPENDENT_CHILD_AGE_LIMIT = 18.0
+INDEPENDENCE_AGE = 16
 FIRST_RATES = date(2026, 4, 1)
 
 GRANT_NOTES = (
@@ -66,6 +75,25 @@ PAYMENT_NOTES = (
     "partner's Jobseeker Support or Supported Living Payment counts this grant "
     "as a main benefit for the whole year, whatever its amount, unless its "
     "weeks are 0.\n\n"
+    "A teenager's own payment ends their parent's help for the whole year if it "
+    "is above $0 and covers more than half of the days on which they are 16 or "
+    "17. Otherwise it changes nothing for the parent. Take a single parent on "
+    "Supported Living Payment with a teenager who is 17 all year. If the "
+    "teenager's payment is for 26 weeks, the model pays the parent $30,261.92, "
+    "and counting by weeks gives $26,170.56. If it is for 27 weeks, the model "
+    "pays $22,079.20, and counting by weeks gives $26,013.20. With such a "
+    "payment, a person who turns 18 in the year is no child for the days "
+    "before the birthday either. "
+    "The weeks of a Youth Payment then all count as weeks at 16 or 17, and "
+    "those of a Young Parent Payment as weeks after the birthday first. For the "
+    "tax credits, wff_child_last_day gives the exact days. For Supported Living "
+    "Payment, enter the exact amount in "
+    "supported_living_payment_partial_override and set "
+    "supported_living_payment_has_partial_override. "
+    "jobseeker_dependent_child_status, "
+    "winter_energy_payment_dependent_child_status and "
+    "accommodation_supplement_dependent_children only choose which rate holds "
+    "for the whole year. Supported Living Payment reads the last one too.\n\n"
     "For a period before 1 April 2026, enter the payment itself. From 1 April "
     "2022 an entered amount is taxed and counts for other help as a "
     "calculated one does, but the Accommodation Supplement then also needs "
@@ -122,7 +150,11 @@ class receiving_young_parent_payment(Variable):
         "Whether MSD granted the person a Young Parent Payment under section 56 "
         "of the Social Security Act 2018 (aged 16 to 19, study ready, parent or "
         "step-parent of a dependent child). " + GRANT_NOTES + "If both grants "
-        "are given, the model pays only this one. Period-specific."
+        "are given, the model pays only this one. Enter a young parent and "
+        "their child as their own benefit unit and family, apart from the "
+        "grandparent's. Otherwise the model counts the baby as the "
+        "grandparent's child, which Schedule 2 rules out ('dependent child' "
+        "(a)(iii)). Period-specific."
     )
     reference = SECTION_56
 
@@ -298,37 +330,54 @@ def partnered_with_youth_grant(person, period, youth):
     )
 
 
+def _own_context(person, period) -> dict:
+    """Return a person's own age and statuses, without anybody linked to them.
+
+    Only an adult can have a linked partner or child, so for a member in the
+    child role this is everything.
+    """
+    nobody = np.zeros(person.count, dtype=bool)
+    return {
+        "age": np.asarray(entity_values(person, "age", period), dtype=np.float64),
+        "adult": person.has_role(BenefitUnit.ADULT),
+        "partnered": np.asarray(
+            entity_values(person, "has_partner", period), dtype=bool
+        ),
+        "with_partner": nobody,
+        "has_child": np.asarray(
+            _period_only_values(
+                person, "youth_payment_has_dependent_child", period, False
+            ),
+            dtype=bool,
+        ),
+        "only_excluded_child": nobody,
+    }
+
+
 def _family_context(person, period) -> dict:
-    """Return the age, the linked partner and the dependent children.
+    """Add the linked partner and the dependent children to the own context.
 
     This reads no other main benefit, because Jobseeker Support and Supported
     Living Payment read the grants.
     """
-    age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-    partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
-    explicit_child_flag = np.asarray(
-        _period_only_values(person, "youth_payment_has_dependent_child", period, False),
-        dtype=bool,
-    )
+    own = _own_context(person, period)
+    age, adult = own["age"], own["adult"]
     explicit_bu = np.asarray(
         entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
     )
     unit = person.benefit_unit
-    adult = person.has_role(BenefitUnit.ADULT)
-    child_role = person.has_role(BenefitUnit.CHILD)
-    with_partner = _explicit_couple(person, period, partnered)
+    with_partner = _explicit_couple(person, period, own["partnered"])
     # Schedule 4 Part 6 clause 6 leaves out a child for whom an Orphan's Benefit
     # or Unsupported Child's Benefit is being paid, and Schedule 2 a child with a
     # section 363 payment.
-    fin_indep = financially_independent(person, period)
     excl_care = np.asarray(care_payment_children(person, period), dtype=bool)
     with np.errstate(invalid="ignore"):
         dep_child_any = (
-            child_role
+            person.has_role(BenefitUnit.CHILD)
             & np.isfinite(age)
             & (age >= 0.0)
             & (age < DEPENDENT_CHILD_AGE_LIMIT)
-            & ~fin_indep
+            & ~independent_from_16(person, period)
         )
 
     def linked(children):
@@ -337,14 +386,13 @@ def _family_context(person, period) -> dict:
 
     linked_child_part6 = linked(dep_child_any & ~excl_care)
     return {
-        "age": age,
-        "adult": adult,
-        "partnered": partnered | with_partner,
+        **own,
+        "partnered": own["partnered"] | with_partner,
         "with_partner": with_partner,
-        "has_child": explicit_child_flag | linked_child_part6,
+        "has_child": own["has_child"] | linked_child_part6,
         "only_excluded_child": linked(dep_child_any)
         & ~linked_child_part6
-        & ~explicit_child_flag,
+        & ~own["has_child"],
     }
 
 
@@ -421,18 +469,113 @@ def _maximum_weekly_rate(person, period, p, ctx, partnered, want_ypp) -> np.ndar
     )
 
 
-def _personal_grants(person, period, parameters):
-    """Positive entered payments and grants, before looking at linked children.
+def _year_days(period):
+    """Return the year's first day and the day after its last one.
 
-    Only an adult can have linked children. Decide a child-role recipient's
-    status here, without asking for a care benefit or a calculated youth
-    payment. Both of those calculations need the child's status themselves.
+    A period from 1 January stands for the tax year, and any other for itself.
     """
+    first = period.start.date
+    if (first.month, first.day) == (1, 1):
+        return tax_year(period)
+    return (
+        np.datetime64(first, "D"),
+        np.datetime64(period.stop.date, "D") + np.timedelta64(1, "D"),
+    )
+
+
+def _covers_most_days_at_16_or_17(person, period, want_ypp: bool) -> np.ndarray:
+    """Whether the weeks are more than half of the year's days at 16 or 17.
+
+    The model knows how many weeks were payable, and not which. A Youth Payment
+    always starts before the 18th birthday. A Young Parent Payment can start
+    after it, so its weeks are taken to fall after the birthday first.
+    """
+    first, end = _year_days(period)
+    birth = birth_dates(
+        entity_values(person, "child_birth_date", period),
+        entity_values(person, "age", period),
+        first,
+    )
+    sixteenth, eighteenth = (
+        np.clip(add_months(birth, months), first, end)
+        for months in (SIXTEEN_YEARS, EIGHTEEN_YEARS)
+    )
+    weeks = calculation_amount(
+        _period_only_values(person, "youth_payment_weeks_payable", period, -1.0)
+    )
+    days = 7 * np.where(weeks == -1.0, WEEKS_IN_YEAR, weeks)
+    if want_ypp:
+        days = days - (end - eighteenth).astype(int)
+    return 2 * days > (eighteenth - sixteenth).astype(int)
+
+
+def youth_payment_makes_independent(person, period):
+    """Whether a child-role member's own youth payment ends their dependency.
+
+    Under Schedule 2, a person of 16 or 17 who is receiving a main benefit is no
+    child. For a whole year, the payment has to be above $0 and to cover more
+    than half of the days on which they are 16 or 17. Somebody who turned 18 in
+    the year was no child before the birthday either.
+
+    This can't read youth_payment or young_parent_payment, because their
+    formulas ask whether the recipient's own linked children are independent.
+    So it works out the payments of the child-role members alone. An entered
+    amount replaces the calculated one.
+    """
+    independent = np.zeros(person.count, dtype=bool)
+    parameters = person.simulation.tax_benefit_system.parameters
+    for want_ypp, name in ((False, "youth_payment"), (True, "young_parent_payment")):
+        if _has_recorded_explicit_input(person, name, period):
+            paid = _entered_payment(person, period, name)
+        elif period.start.date < FIRST_RATES:
+            continue
+        else:
+            paid = (
+                _yp_ypp_payment(
+                    person, period, parameters, want_ypp, child_role_only=True
+                )
+                > 0
+            )
+        paid = (
+            paid
+            & person.has_role(BenefitUnit.CHILD)
+            & (entity_values(person, "age", period) >= INDEPENDENCE_AGE)
+        )
+        if np.any(paid):
+            independent |= paid & _covers_most_days_at_16_or_17(
+                person, period, want_ypp
+            )
+    return independent
+
+
+def financially_independent(person, period):
+    """Return who is financially independent: as entered, or by a youth payment.
+
+    Independence matters only from the 16th birthday. Working for Families
+    counts the days before it itself. The benefits ask independent_from_16.
+    """
+    return entity_values(
+        person, "is_financially_independent", period
+    ) | youth_payment_makes_independent(person, period)
+
+
+def independent_from_16(person, period):
+    """Schedule 2 "child" (a) leaves out only an independent person of 16 or 17.
+
+    The callers leave out everybody of 18 or more themselves.
+    """
+    return (
+        entity_values(person, "age", period) >= INDEPENDENCE_AGE
+    ) & financially_independent(person, period)
+
+
+def youth_payment_grant_mask(person, period, parameters) -> np.ndarray:
+    """Main benefit for the year, before the income test, for a partner's rate."""
     held = _entered_payment(person, period, "youth_payment") | _entered_payment(
         person, period, "young_parent_payment"
     )
     if period.start.date < FIRST_RATES:
-        return held, np.zeros(person.count, dtype=bool)
+        return held
     yp, ypp = _grants(person, period)
     if np.any(yp | ypp):
         p = parameters(period).gov.msd.youth_payment.payment_rates
@@ -440,32 +583,11 @@ def _personal_grants(person, period, parameters):
         yp = (_checked_weeks(person, period, p, yp, False) > 0) & ~_period_only_values(
             person, "youth_payment_has_dependent_child", period, False
         )
-    return held, yp
-
-
-def youth_payment_child_mask(person, period):
-    """Financial independence of a 16- or 17-year-old under Schedule 2."""
-    held, yp = _personal_grants(
-        person, period, person.simulation.tax_benefit_system.parameters
-    )
-    age = entity_values(person, "age", period)
-    return (held | yp) & (age >= 16) & (age < 18)
-
-
-def financially_independent(person, period):
-    """Schedule 2 and Income Tax Act YA 1 also recognise an entered status."""
-    return entity_values(
-        person, "is_financially_independent", period
-    ) | youth_payment_child_mask(person, period)
-
-
-def youth_payment_grant_mask(person, period, parameters) -> np.ndarray:
-    """Main benefit for the year, before the income test, for a partner's rate."""
-    held, yp = _personal_grants(person, period, parameters)
-    if np.any(yp & person.has_role(BenefitUnit.ADULT)):
-        # Section 49(c) also rules out a grant for an adult with a linked child.
-        yp &= ~_family_context(person, period)["has_child"]
-    return held | yp
+        if np.any(yp & person.has_role(BenefitUnit.ADULT)):
+            # Section 49(c) also rules out a grant for an adult with a linked child.
+            yp &= ~_family_context(person, period)["has_child"]
+        held |= yp
+    return held
 
 
 def youth_payment_regulation_17_weekly_rate(person, period, parameters, partnered):
@@ -508,15 +630,24 @@ def _exact_annual_decimals(person, names, period) -> list[Decimal | None]:
     return out
 
 
-def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
-    """Compute the year's Youth Payment or Young Parent Payment."""
+def _yp_ypp_payment(
+    person, period, parameters, want_ypp: bool, child_role_only: bool = False
+) -> np.ndarray:
+    """Compute the year's Youth Payment or Young Parent Payment.
+
+    ``child_role_only`` leaves out the adults, and with them every question
+    about linked partners and children.
+    """
     p = parameters(period).gov.msd.youth_payment.payment_rates
     flag = _grants(person, period)[int(want_ypp)]
+    if child_role_only:
+        flag = flag & person.has_role(BenefitUnit.CHILD)
     if not np.any(flag):
         return np.zeros(person.count, dtype=np.float64)
 
     weeks_payable = _checked_weeks(person, period, p, flag, want_ypp)
-    ctx = _family_context(person, period)
+    context = _own_context if child_role_only else _family_context
+    ctx = context(person, period)
 
     raw_inc = calculation_amount(
         _period_only_values(
@@ -567,8 +698,8 @@ def _yp_ypp_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
     if np.any(unlinked_partner):
         raise ValueError(
             "Partnered Youth Payment or Young Parent Payment without a linked "
-            "partner requires an explicit "
-            "youth_payment_weekly_income_excluding_child_support."
+            "partner: enter youth_payment_weekly_income_excluding_child_support, "
+            "the couple's total weekly income before tax, or 0 if they have none."
         )
 
     earnings = ("employment_income", "self_employment_income")

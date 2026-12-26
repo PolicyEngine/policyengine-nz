@@ -104,8 +104,9 @@ class accommodation_supplement_dependent_children(Variable):
         "or unsupported child's benefit"
     )
     documentation = (
-        "Count every dependent child. Financially dependent members under 18 in the benefit "
-        "unit's child role are also counted automatically when this input is "
+        "Count every dependent child. Members under 18 in the benefit "
+        "unit's child role, except a financially independent one of 16 or 17, "
+        "are also counted automatically when this input is "
         "lower. Regulation 15 counts them all for the cash assets limit. "
         "Schedule 4, Part 7, clause 7 excludes children covered by an orphan's "
         "or unsupported child's benefit from cap selection. From period 2027 "

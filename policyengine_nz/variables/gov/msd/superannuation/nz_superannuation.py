@@ -11,7 +11,7 @@ from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
     grossed_up_tax,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
-    youth_payment_child_mask,
+    youth_payment_makes_independent,
 )
 from policyengine_nz.working_for_families import entity_values
 
@@ -128,7 +128,9 @@ class nz_super_hospital_has_dependent_child(Variable):
     documentation = (
         "Whether a partnered patient has a dependent child, which exempts them "
         "from section 19(2). Also inferred automatically when the person's "
-        "benefit unit includes a child under 18 without either youth payment."
+        "benefit unit includes a child under 18, unless the child is 16 or 17 "
+        "and their own Youth Payment or Young Parent Payment is above $0 and "
+        "covers more than half of the year's days at those ages."
     )
     reference = NZS_ACT + "DLM114006.html"
 
@@ -260,7 +262,7 @@ def _hospital_reduced_mask(person, period, parameters):
         unit_has_child = (
             unit.sum(
                 (age < DEPENDENT_CHILD_AGE_LIMIT)
-                & ~youth_payment_child_mask(person, period),
+                & ~youth_payment_makes_independent(person, period),
                 role=BenefitUnit.CHILD,
             )
             > 0
