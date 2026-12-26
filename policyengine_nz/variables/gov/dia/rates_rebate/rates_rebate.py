@@ -13,7 +13,10 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
-from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import FIRST_RATES
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    FIRST_RATES,
+    financially_independent,
+)
 from policyengine_nz.working_for_families import (
     EIGHTEEN_YEARS,
     add_cents,
@@ -106,6 +109,15 @@ def _amount_was_entered(person, name, year) -> bool:
     )
 
 
+def _grant_applies(person, flag, year):
+    """Only youth grants need rates and an input for this exact year."""
+    if flag not in person.simulation.tax_benefit_system.variables:
+        return False
+    return flag not in YOUTH_GRANTS or (
+        year.start.date >= FIRST_RATES and has_explicit_input(person, flag, year)
+    )
+
+
 def _income_was_entered(person, year) -> bool:
     """Whether the run has an income input that counts for the tax year.
 
@@ -118,15 +130,10 @@ def _income_was_entered(person, year) -> bool:
     if any(_amount_was_entered(person, n, year) for n in ("taxable_income", *payments)):
         return True
 
-    def counts(name, given):
-        if name in YOUTH_GRANTS:
-            return given == year and year.start.date >= FIRST_RATES
-        return given.start <= year.start
-
-    return any(
-        counts(name, given)
+    return any(_grant_applies(person, name, year) for name in YOUTH_GRANTS) or any(
+        given.start <= year.start
         for name in (*TAXABLE_INCOMES, *BENEFITS)
-        if name in variables
+        if name in variables and name not in YOUTH_GRANTS
         for given in person.get_holder(name).get_input_periods(simulation.branch_name)
     )
 
@@ -174,7 +181,7 @@ def _own_income_cents(person, year, needed):
             payments = [name for name in payments if name in variables]
             if not payments:
                 continue
-            flag_counts = flag in variables and (
+            flag_counts = _grant_applies(person, flag, year) and (
                 flag != "receiving_supported_living_payment"
                 or year.start.date >= SUPPORTED_LIVING_PAYMENT_START
             )
@@ -232,11 +239,10 @@ def _beside_an_undated_newborn(person, period, year):
 
 def _check_ages(person, year, needed, credit_couple):
     """Raise when a missing age would remove a benefit or a family's credits."""
-    variables = person.simulation.tax_benefit_system.variables
     child = person.has_role(BenefitUnit.CHILD)
     age_matters = person.benefit_unit.any(child, role=BenefitUnit.CHILD) | credit_couple
     for flag in BENEFITS:
-        if flag in variables:
+        if _grant_applies(person, flag, year):
             age_matters = age_matters | entity_values(person, flag, year)
     if np.any(needed & (entity_values(person, "age", year) == 0) & age_matters):
         raise ValueError(
@@ -320,7 +326,7 @@ def _resident_children(person, period):
     child = (
         explicit_unit
         & person.has_role(BenefitUnit.CHILD)
-        & ~entity_values(person, "is_financially_independent", period)
+        & ~financially_independent(person, period)
         & ~entity_values(person, "has_partner", period)
         & (birth <= july_1)
         & (add_months(birth, EIGHTEEN_YEARS) > july_1)

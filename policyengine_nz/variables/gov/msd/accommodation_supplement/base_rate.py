@@ -16,6 +16,7 @@ from policyengine_nz.model_api import (
     where,
 )
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    dependent_child_age_and_status,
     has_explicit_input,
     partner_jobseeker_awards,
     partner_value,
@@ -372,8 +373,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
         # under-16 Family Tax Credit benchmark whenever there is a child. With
         # only a child count, assume a child under 16.
         unit = person.benefit_unit
-        linked_under_18 = unit.sum(ages < 18, role=BenefitUnit.CHILD)
-        included_16_to_17 = (ages >= 16) & (ages < 18) & (excluded == 0)
+        dependent = dependent_child_age_and_status(person, period)
+        linked_under_18 = unit.sum(dependent, role=BenefitUnit.CHILD)
+        included_16_to_17 = (ages >= 16) & dependent & (excluded == 0)
         has_child_16_to_17 = (
             unit.sum(included_16_to_17, role=BenefitUnit.CHILD) > 0
         ) & (linked_under_18 > excluded)

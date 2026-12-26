@@ -981,3 +981,24 @@ def test_orphans_benefit_is_not_the_carers_income():
     assert sim.calculate("rates_rebate", 2028)[0] == pytest.approx(704)
     assert sim.calculate("orphans_benefit", 2027)[1] == pytest.approx(15_788.24)
     assert sim.calculate("in_work_tax_credit", 2027)[0] == pytest.approx(7_670)
+
+
+@pytest.mark.parametrize("grant", [YOUTH_GRANT, PARENT_GRANT])
+@pytest.mark.parametrize("year", [2027, 2028])
+def test_an_ignored_grant_does_not_require_a_prior_age(grant, year):
+    # Section 3. (1,360 - 160) x 2/3 - floor((35,000 - 33,210) / 8)
+    # = 800 - 223 = 577. No rates for 2026 and no carry-over into 2027.
+    wages = {"employment_income": {str(year - 1): 35_000}}
+    for given in ({}, {grant: {"2026": True}}):
+        claimant = _claimant(1_360, year, **wages, **given)
+        assert _rebates({"people": {"p": claimant}}, year) == _approx(577)
+
+
+def test_rates_rebate_child_count_leaves_out_a_youth_recipient():
+    # Section 2(1)(a) requires financial dependence. Section 3 gives
+    # 800 - floor((33,710 - 33,210) / 8) = 738. A relative on benefit
+    # under (b) can be reported separately, adding 500 to the threshold.
+    teen = _person(age=17, receiving_youth_payment=True)
+    for given, expected in (({}, 738), ({DEPENDANTS: 1}, 800)):
+        parent = _claimant(1_360, **{INCOME: 33_710}, **given)
+        assert _rebates(_home({"p": parent}, {"t": teen})) == _approx(expected, 0)

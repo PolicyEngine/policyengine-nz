@@ -10,6 +10,9 @@ from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
 from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
     grossed_up_tax,
 )
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    youth_payment_child_mask,
+)
 from policyengine_nz.working_for_families import entity_values
 
 NZS_ACT = "https://www.legislation.govt.nz/act/public/2001/0084/latest/"
@@ -125,7 +128,7 @@ class nz_super_hospital_has_dependent_child(Variable):
     documentation = (
         "Whether a partnered patient has a dependent child, which exempts them "
         "from section 19(2). Also inferred automatically when the person's "
-        "benefit unit includes a child-role member aged under 18."
+        "benefit unit includes a child under 18 without either youth payment."
     )
     reference = NZS_ACT + "DLM114006.html"
 
@@ -255,7 +258,12 @@ def _hospital_reduced_mask(person, period, parameters):
 
     with np.errstate(invalid="ignore"):
         unit_has_child = (
-            unit.sum(age < DEPENDENT_CHILD_AGE_LIMIT, role=BenefitUnit.CHILD) > 0
+            unit.sum(
+                (age < DEPENDENT_CHILD_AGE_LIMIT)
+                & ~youth_payment_child_mask(person, period),
+                role=BenefitUnit.CHILD,
+            )
+            > 0
         )
     has_dependent_child = np.asarray(
         entity_values(person, "nz_super_hospital_has_dependent_child", period),

@@ -984,3 +984,359 @@ def test_a_partners_grant_selects_clause_1g_for_the_supplement(system):
         simulation.populations["person"], core_period("2027"), system.parameters
     )
     assert list(partner_main) == [False, True]
+
+
+@pytest.mark.parametrize("grant, weekly", [(YP, 324.50), (YPP, 521.52)])
+@pytest.mark.parametrize(
+    "independence",
+    [{}, {"is_financially_independent": True}, {"is_financially_independent": False}],
+)
+def test_teenager_on_a_main_benefit_is_independent(system, grant, weekly, independence):
+    parent = _renting({"age": 45, "receiving_supported_living_payment": True})
+    teen = {"age": 17, grant: True, **independence}
+    sim = _simulate(system, {"a": _family(parent, children=[teen])})
+    # Schedule 4 Parts 3, 8 and 7, in that order. No dependent child.
+    # 52 x 424.60 = 22,079.20. 22 x ceil_cent(450 / 22) = 450.12.
+    # 52 x ceil(70% x (200 - 424.60 / 4)) = 52 x 66 = 3,432.
+    assert sim.calculate("supported_living_payment", 2027)[0] == pytest.approx(
+        22_079.20
+    )
+    assert sim.calculate("winter_energy_payment", 2027)[0] == pytest.approx(450.12)
+    assert sim.calculate("accommodation_supplement", 2027)[0] == 3_432
+    # Part 6 clauses 1 and 3. 52 x 324.50 = 16,874 or 52 x 521.52 = 27,119.04.
+    assert sim.calculate(grant.removeprefix("receiving_"), 2027)[1] == pytest.approx(
+        weekly * 52
+    )
+
+
+def test_supplement_honours_independence_without_a_youth_grant(system):
+    # Regulation 17(2)(g). 52 x ceil(.70 x (200 - 372.55 / 4)) = 52 x 75.
+    parent = _renting({"age": 45})
+    teen = {"age": 17, "is_financially_independent": True}
+    _assert_results(
+        system, _family(parent, children=[teen]), {"accommodation_supplement": [3_900]}
+    )
+
+
+@pytest.mark.parametrize(
+    "teen",
+    [
+        {"age": 16, YP: True},
+        {"age": 17, YPP: True},
+        {"age": 17, "youth_payment": 1},
+        {"age": 17, "young_parent_payment": 1},
+    ],
+)
+def test_jobseeker_parent_of_an_independent_teenager(system, teen):
+    # Part 1 clause 1(d). 52 x 372.55 = 19,372.60.
+    parent = {"age": 45, "receiving_jobseeker_support": True}
+    _assert_results(
+        system, _family(parent, children=[teen]), {"jobseeker_support": [19_372.60]}
+    )
+
+
+def test_a_grant_that_cannot_pay_leaves_a_dependent_child(system):
+    # No age-eligible grant for positive weeks. Part 3 clause 1(c) pays
+    # 52 x 581.96 = 30,261.92. Part 8 pays 22 x ceil_cent(700 / 22) = 700.04.
+    parent = {"age": 45, "receiving_supported_living_payment": True}
+    for teen in (
+        {"age": 17, YP: True, WEEKS: 0},
+        {"age": 15, YPP: True},
+        {"age": 17, YP: True, "youth_payment_has_dependent_child": True},
+        {"age": 17, YP: {"2026": True}},
+        {"age": 17, "young_parent_payment": 0},
+    ):
+        _assert_results(
+            system,
+            _family(parent, children=[teen]),
+            {
+                "supported_living_payment": [30_261.92],
+                "winter_energy_payment": [700.04],
+            },
+        )
+
+
+@pytest.mark.parametrize("grant", [YP, YPP])
+def test_independent_teenager_has_no_family_credit_days(system, grant):
+    # YA 1. Already 16 on 1 April, so zero child days and no eligible
+    # weeks under MD 1 or ME 1, even with a parent working 20 hours.
+    parent = {"age": 45, "employment_income": 14_000, "work_hours_per_week": 20}
+    _assert_results(
+        system,
+        _family(parent, children=[{"age": 17, grant: True}]),
+        {
+            "num_children": 0,
+            "family_tax_credit": 0,
+            "in_work_tax_credit": 0,
+            "minimum_family_tax_credit": 0,
+        },
+    )
+
+
+def test_family_credits_without_a_youth_grant(system):
+    # A dependent child for all 365 days earns the eldest rate of 7,921.
+    # 52 x 147.50 = 7,670 in work. ME 1 gives 36,604 - 14,000 x .895
+    # = 24,074 after 10.5% income tax, with all 52 weeks worked.
+    parent = {"age": 45, "employment_income": 14_000, "work_hours_per_week": 20}
+    _assert_results(
+        system,
+        _family(parent, children=[{"age": 17}]),
+        {
+            "num_children": 1,
+            "family_tax_credit": 7_921,
+            "in_work_tax_credit": 7_670,
+            "minimum_family_tax_credit": 24_074,
+        },
+    )
+
+
+def test_youth_payment_for_both_a_child_and_an_adult(system):
+    teen = {"age": 17, YP: True}
+    # A child-role recipient can't disqualify the adult under s 49(c).
+    # Part 6 clause 1 pays 52 x 324.50 = 16,874 to each.
+    sim = _simulate(system, {"a": _family(teen, children=[teen])})
+    assert list(sim.calculate("youth_payment", 2027)) == pytest.approx([16_874, 16_874])
+
+
+def test_youth_payment_rules_out_care_benefits(system):
+    teen = {"age": 17, YP: True}
+    # Sections 43 and 46 require a child. No child means $0 for care.
+    for name in ("orphans_benefit", "unsupported_childs_benefit"):
+        child = {**teen, "receiving_" + name: True}
+        sim = _simulate(system, {"a": _family({"age": 45}, children=[child])})
+        assert sim.calculate(name, 2027)[1] == 0
+
+
+def test_youth_recipient_does_not_exempt_a_hospital_patient(system):
+    teen = {"age": 17, YP: True}
+    # NZ Super s 19(2). No dependent child exemption after week 13.
+    # Schedule 1 Part 1 clause 3 pays 52 x 58.34 = 3,033.68 net.
+    patient = {
+        "age": 70,
+        "receiving_nz_super": True,
+        "has_partner": True,
+        "nz_super_hospital_weeks": 20,
+    }
+    partner = {"age": 68, "has_partner": True}
+    _assert_results(
+        system,
+        _family(patient, partner, children=[teen]),
+        {"nz_superannuation_hospital_net": [3_033.68, 0]},
+    )
+
+
+@pytest.mark.parametrize("marked", [0, 1])
+def test_either_partner_can_report_the_relationship(system, marked):
+    # Part 6 clause 5 and Part 3 clause 1(d)(ii). 52 x 334.70 = 17,404.40,
+    # 52 x 378.47 = 19,680.44. Under ss 350-351, YPP tax is
+    # (17,404.40 - 15,600 x .07) / .825 - 17,404.40 = 2,368.21. SLP tax is
+    # (19,680.44 - 15,600 x .07) / .825 - 19,680.44 = 2,851.00.
+    mother = {"age": 19, YPP: True, "has_partner": marked == 0}
+    carer = {**CARER, "has_partner": marked == 1}
+    child = {"age": 2}
+    for name, amounts in (
+        ("young_parent_payment", [17_404.40, 0]),
+        ("supported_living_payment", [0, 19_680.44]),
+        ("supported_living_payment_tax", [0, 2_851.00]),
+        ("income_tax", [2_368.21, 2_851.00]),
+    ):
+        _assert_couples(system, {"carer": ((mother, carer), [child], amounts)}, name)
+
+
+@pytest.mark.parametrize("marked", [0, 1])
+def test_jobseeker_with_one_partner_flag(system, marked):
+    mother = {"age": 19, YPP: True, "has_partner": marked == 0}
+    child = {"age": 2}
+    # Part 1 clause 1(g)(ii) gives 52 x 334.70 = 17,404.40. Section 18
+    # bars a second main benefit when full-time work ends the grant.
+    worker = {**JOBSEEKER, "has_partner": marked == 1}
+    full_time = {**worker, "work_hours_per_week": 30}
+    _assert_couples(
+        system,
+        {
+            "jobseeker": ((mother, worker), [child], [0, 17_404.40]),
+            "full-time": ((mother, full_time), [child], [0, 0]),
+        },
+        "jobseeker_support",
+    )
+
+
+@pytest.mark.parametrize("marked", [0, 1])
+def test_two_youth_payments_with_one_partner_flag(system, marked):
+    # Regulation 17(2)(d) adds both rates. Part 7 clause 2 and regulation 19
+    # give 52 x ceil(.70 x (200 - 2 x 316.97 / 4)) = 52 x 30 = 1,560.
+    couple = tuple({"age": 17, YP: True, "has_partner": i == marked} for i in range(2))
+    applicant, partner = couple
+    _assert_couples(
+        system,
+        {"rent": ((_renting(applicant), partner), [], [1_560, 0])},
+        "accommodation_supplement",
+    )
+
+
+@pytest.mark.parametrize("weeks", [{}, {WEEKS: 53}])
+@pytest.mark.parametrize("child_role", [False, True])
+def test_check_weeks_before_paying_a_partner_or_parent(system, weeks, child_role):
+    # Sections 54 and 61. There is no assumed payment after the birthday,
+    # or for more than the 52 weeks of the model year.
+    if child_role:
+        teen = {"age": 18, YP: True, **weeks}
+        family = _family(
+            {"age": 45, "receiving_supported_living_payment": True}, children=[teen]
+        )
+    else:
+        family = _family(
+            CARER,
+            {"age": 20, YPP: True, "has_partner": True, **weeks},
+            children=[CHILD],
+        )
+    sim = _simulate(system, {"a": family})
+    with pytest.raises(ValueError, match="youth_payment_weeks_payable"):
+        sim.calculate("supported_living_payment", 2027)
+
+
+@pytest.mark.parametrize("marked", [0, 1])
+def test_young_parent_tax_counts_below_the_student_loan_threshold(system, marked):
+    # Part 6 clause 5. 10,000 / 52 is under 284.70. 52 x 334.70 = 17,404.40.
+    # Gross = (17,404.40 - 15,600 x .07) / .825 = 19,772.61 (tax 2,368.21).
+    # Student Loan Scheme Act s 77. .12 x (19,772.61 + 10,000 - 24,128)
+    # = 677.35. Leaving out MSD's tax would give only 393.17.
+    parent = {
+        "age": 19,
+        YPP: True,
+        "has_student_loan": True,
+        "self_employment_income": 10_000,
+        "has_partner": marked == 0,
+    }
+    partner = {"age": 21, "has_partner": marked == 1}
+    _assert_couples(
+        system,
+        {"loan": ((parent, partner), [{"age": 2}], [677.35, 0])},
+        "student_loan_repayment",
+    )
+
+
+def test_single_flags_without_a_youth_grant_keep_the_existing_rates(system):
+    # Main still treats the unmarked adult as single. Compare the same
+    # family with both flags set in a run that also contains youth grants.
+    other = {"age": 30, "has_partner": True}
+    child = {"age": 2}
+    for adult, name, single, couple in (
+        # Part 3 clauses 1(c) and (h). 52 x 581.96 and 52 x 392.94.
+        (CARER, "supported_living_payment", [30_261.92, 0], [20_432.88, 0]),
+        # Part 1 clauses 1(f) and (j). 52 x 521.52 and 52 x 669.40 / 2.
+        (JOBSEEKER, "jobseeker_support", [27_119.04, 0], [17_404.40, 17_404.40]),
+    ):
+        _assert_couples(
+            system,
+            {
+                "one": (({**adult, "has_partner": False}, other), [child], single),
+                "both": ((adult, other), [child], couple),
+                "youth in a different unit": (
+                    ({"age": 17, YP: True}, other),
+                    [],
+                    [0, 0],
+                ),
+            },
+            name,
+        )
+    # Regulation 17(2)(g),(h). 52 x ceil(.7 x (200 - base / 4))
+    # gives 52 x 75 for 372.55 and 52 x 30 for 633.94.
+    _assert_couples(
+        system,
+        {
+            "one": ((_renting({"age": 30}), other), [], [3_900, 0]),
+            "both": ((_renting(other), other), [], [1_560, 0]),
+        },
+        "accommodation_supplement",
+    )
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"accommodation_supplement_is_partnered": False},
+        {"accommodation_supplement_is_community_spouse": True},
+    ],
+)
+def test_single_supplement_rate_overrides_a_youth_couple(system, override):
+    # Regulation 17(2)(a),(ea). 52 x ceil(.70 x (200 - 372.55 / 4)) = 3,900.
+    applicant = _renting({"age": 17, YP: True, **override})
+    partner = {**YOUNG_PARTNER, YP: True}
+    _assert_couples(
+        system,
+        {"single": ((applicant, partner), [], [3_900, 0])},
+        "accommodation_supplement",
+    )
+
+
+@pytest.mark.parametrize("marked", [0, 1])
+def test_youth_partner_and_sole_parent_share_the_supplement_cap(system, marked):
+    # An unlinked child reported by the partner on Sole Parent Support.
+    # Part 7 clause 1. At $800 rent, .70 x (800 - (334.70 + 521.52
+    # + 7,921 / 52) / 4) exceeds $305. 52 x the Area 1 cap = $15,860.
+    young = _renting({"age": 19, YPP: True, "has_partner": marked == 0}, 800)
+    other = {
+        "age": 35,
+        "is_sole_parent": True,
+        "receiving_sole_parent_support": True,
+        "has_partner": marked == 1,
+    }
+    _assert_couples(
+        system,
+        {"sole parent": ((young, other), [], [15_860, 0])},
+        "accommodation_supplement",
+    )
+
+
+def test_one_younger_child_still_counts_for_a_partnered_beneficiary(system):
+    # Regulation 17(2)(d). Ignore the 17-year-old for the eldest child's age.
+    # The younger child adds 7,921 / 52 to 2 x 334.70 for two Jobseekers.
+    # 52 x ceil(.70 x (300 - 821.73 / 4)) = 52 x 67 = 3,484.
+    parent = {**JOBSEEKER, "age": 45}
+    _assert_couples(
+        system,
+        {
+            "younger child": (
+                (_renting(parent, 300), parent),
+                [{"age": 17, YP: True}, CHILD],
+                [3_484, 0],
+            )
+        },
+        "accommodation_supplement",
+    )
+
+
+def test_supplement_asset_limit_without_a_dependent_child(system):
+    # Regulation 15. $9,000 is above $8,100 for a single applicant but
+    # under $16,200 with a child. No dependent child, so no supplement.
+    parent = {**_renting({"age": 45}), "accommodation_supplement_cash_assets": 9_000}
+    teen = {"age": 17, "is_financially_independent": True}
+    _assert_results(
+        system, _family(parent, children=[teen]), {"accommodation_supplement": [0]}
+    )
+
+
+@pytest.mark.parametrize("marked", [0, 1])
+def test_one_flag_keeps_the_residential_care_and_sole_parent_rules(system, marked):
+    young = {"age": 19, YPP: True, "has_partner": marked == 0}
+    carer = {**CARER, "has_partner": marked == 1}
+    child = {"age": 2}
+    # Part 3 clauses 5 and 6. The beneficiary in care gets 52 x 378.47 / 2
+    # = 9,840.22. At home with a partner in care, 52 x 581.96 = 30,261.92.
+    in_care = "supported_living_payment_in_residential_care"
+    _assert_couples(
+        system,
+        {
+            "self": ((young, {**carer, in_care: True}), [child], [0, 9_840.22]),
+            "partner": (({**young, in_care: True}, carer), [child], [0, 30_261.92]),
+        },
+        "supported_living_payment",
+    )
+    # Part 1 clauses 6 and 1(f). A sole parent gets 52 x 521.52 = 27,119.04.
+    worker = {**JOBSEEKER, "has_partner": marked == 1, "is_sole_parent": True}
+    _assert_couples(
+        system,
+        {"sole parent": ((young, worker), [child], [0, 27_119.04])},
+        "jobseeker_support",
+    )

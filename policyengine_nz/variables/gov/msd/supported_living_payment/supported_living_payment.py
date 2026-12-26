@@ -10,6 +10,8 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     partner_value,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    partnered_with_youth_grant,
+    financially_independent,
     youth_payment_grant_mask,
 )
 from policyengine_nz.working_for_families import care_payment_children, entity_values
@@ -309,7 +311,8 @@ def _slp_grant_context(person, period, parameters):
     sole_parent = np.asarray(
         entity_values(person, "is_sole_parent", period), dtype=bool
     )
-    has_partner = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+    youth = youth_payment_grant_mask(person, period, parameters)
+    has_partner = partnered_with_youth_grant(person, period, youth)
     partnered = has_partner & ~sole_parent
 
     unit = person.benefit_unit
@@ -323,9 +326,7 @@ def _slp_grant_context(person, period, parameters):
     # partners who live apart, such as one in care and one at home.
     with_partner = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
 
-    fin_indep = np.asarray(
-        entity_values(person, "is_financially_independent", period), dtype=bool
-    )
+    fin_indep = financially_independent(person, period)
     # Schedule 4 Part 3 clause 8 excludes a child for whom Orphan's Benefit or
     # Unsupported Child's Benefit "is being paid", so the amount decides and
     # not the grant. wff_care_payment_child also covers foster children with
@@ -376,6 +377,7 @@ def _slp_grant_context(person, period, parameters):
         eligible_grant = receiving & (age >= min_age)
     return {
         "age": age,
+        "youth_grant": youth,
         "eligible_grant": eligible_grant,
         "direct_slp": _direct_slp_positive(person, period),
         "is_caring": is_caring,
@@ -446,7 +448,6 @@ def _slp_partner_and_child_context(person, period, parameters):
 
     # A carer's partner can have a Youth Payment or Young Parent Payment: section
     # 169 doesn't make a person paid under section 40 a specified beneficiary.
-    youth_receiving = youth_payment_grant_mask(person, period, parameters)
     linked_partner_main = with_partner & (
         partner_sum(
             (
@@ -454,7 +455,7 @@ def _slp_partner_and_child_context(person, period, parameters):
                 | ctx["direct_slp"]
                 | js_receiving
                 | sps_receiving
-                | youth_receiving
+                | ctx["youth_grant"]
             ).astype(int)
         )
         > 0

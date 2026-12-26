@@ -6,6 +6,11 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
 )
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    partnered_with_youth_grant,
+    youth_payment_child_mask,
+    youth_payment_grant_mask,
+)
 from policyengine_nz.working_for_families import (
     entity_values,
     orphans_or_unsupported_child_paid,
@@ -22,7 +27,9 @@ def _children_under(person, period, age_limit):
     (Social Security Act 2018 Schedule 4 Part 1 clause 7)."""
     ob_ucb_paid = orphans_or_unsupported_child_paid(person, period)
     return person.benefit_unit.sum(
-        (entity_values(person, "age", period) < age_limit) & ~ob_ucb_paid,
+        (entity_values(person, "age", period) < age_limit)
+        & ~ob_ucb_paid
+        & ~youth_payment_child_mask(person, period),
         role=BenefitUnit.CHILD,
     )
 
@@ -113,7 +120,8 @@ class jobseeker_dependent_child_status(Variable):
         "whether the youngest is at least 14 (clause 1(e)). AUTOMATIC, the default, "
         "counts the members in the child role of an adult's benefit unit aged under "
         "18, treating unset age as 0. It excludes children for whom the model "
-        "pays Orphan's Benefit or Unsupported Child's Benefit. Override it for "
+        "pays Orphan's Benefit or Unsupported Child's Benefit and 16- or "
+        "17-year-olds on either youth payment. Override it for "
         "other exceptions, such as a financially independent 16 "
         "or 17 year old. A value set for one person classifies that person only. "
         "For a couple, a dependent child of either partner counts, so either "
@@ -474,9 +482,8 @@ class jobseeker_support(Variable):
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
-        has_partner = np.asarray(
-            entity_values(person, "has_partner", period), dtype=bool
-        )
+        receiving_youth = youth_payment_grant_mask(person, period, parameters)
+        has_partner = partnered_with_youth_grant(person, period, receiving_youth)
         partnered = has_partner & ~sole_parent
 
         # Link partners only in a benefit unit of exactly two adults, both
@@ -543,12 +550,8 @@ class jobseeker_support(Variable):
         from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
             slp_eligible_grant_mask,
         )
-        from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
-            youth_payment_grant_mask,
-        )
 
         receiving_slp = slp_eligible_grant_mask(person, period, parameters)
-        receiving_youth = youth_payment_grant_mask(person, period, parameters)
         # A partner's own grant is a fact about the award, whatever the amount.
         # Keep partner_jobseeker to Jobseeker Support: only a partner without
         # another benefit can take over a grant that full-time work ends.

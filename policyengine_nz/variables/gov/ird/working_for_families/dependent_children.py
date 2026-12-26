@@ -2,6 +2,9 @@
 
 from policyengine_nz.model_api import *
 
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    financially_independent,
+)
 from policyengine_nz.working_for_families import (
     MINIMUM_CAREGIVER_AGE,
     SIXTEEN_YEARS,
@@ -68,7 +71,7 @@ def child_period(person, period):
         n_days,
         entity_values(person, "wff_child_member", period),
         entity_values(person, "has_partner", period),
-        entity_values(person, "is_financially_independent", period),
+        financially_independent(person, period),
         entity_values(person, "wff_qualifying_18_year_old", period),
         last_day,
     )

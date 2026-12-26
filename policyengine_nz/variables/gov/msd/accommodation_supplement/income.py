@@ -26,12 +26,33 @@ def calculation_amount(values):
     return where(matched, cents, amounts)
 
 
+def dependent_child_age_and_status(person, period):
+    """Schedule 2, before the separate exclusions for care payments."""
+    from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+        financially_independent,
+    )
+
+    return (entity_values(person, "age", period) < 18) & ~financially_independent(
+        person, period
+    )
+
+
+def jobseeker_child_override(person, period):
+    """Don't bring an independent teenager back through Jobseeker's age test."""
+    if has_explicit_input(person, "jobseeker_has_dependent_child", period):
+        return entity_values(person, "jobseeker_has_dependent_child", period)
+    status = entity_values(person, "jobseeker_dependent_child_status", period)
+    return (status != status.possible_values.AUTOMATIC) & (
+        status != status.possible_values.NONE
+    )
+
+
 def total_dependent_children(person, period):
     """Count dependent children from explicit inputs or linked under-18 child roles."""
     linked = where(
         person.has_role(BenefitUnit.ADULT),
         person.benefit_unit.sum(
-            entity_values(person, "age", period) < 18, role=BenefitUnit.CHILD
+            dependent_child_age_and_status(person, period), role=BenefitUnit.CHILD
         ),
         0,
     )
@@ -69,7 +90,14 @@ def _partner_sps_sole_parent(person, period):
     sps_sole_parent = receiving_sps & np.asarray(
         entity_values(person, "is_sole_parent", period), dtype=bool
     )
-    has_partner = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+    if not np.any(sps_sole_parent):
+        return sps_sole_parent
+    # Use the same default couple as the cap. A supplement-only override
+    # does not establish a link to a partner on Sole Parent Support.
+    relationship = "accommodation_supplement_is_partnered"
+    if has_explicit_input(person, relationship, period):
+        relationship = "has_partner"
+    has_partner = entity_values(person, relationship, period)
     partnered_pair = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
     return partnered_pair & (partner_value(person, sps_sole_parent.astype(int)) > 0)
 
@@ -82,7 +110,7 @@ def schedule_4_child_counts(person, period, partnered_beneficiary=None):
     )
     fallback = (
         entity_values(person, "is_sole_parent", period)
-        | entity_values(person, "jobseeker_has_dependent_child", period)
+        | jobseeker_child_override(person, period)
         | _partner_sps_sole_parent(person, period)
     ).astype(int)
     if partnered_beneficiary is not None and partnered_beneficiary.any():
@@ -112,7 +140,7 @@ def has_asset_dependent_child(person, period):
     return (
         (total_dependent_children(person, period) > 0)
         | entity_values(person, "is_sole_parent", period)
-        | entity_values(person, "jobseeker_has_dependent_child", period)
+        | jobseeker_child_override(person, period)
         | _partner_sps_sole_parent(person, period)
     )
 
