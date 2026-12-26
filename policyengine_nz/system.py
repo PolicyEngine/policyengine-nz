@@ -135,6 +135,12 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "kiwisaver_on_savings_suspension",
                     "supported_living_payment",
                     "supported_living_payment_tax",
+                    "youth_payment",
+                    "youth_payment_tax",
+                    "young_parent_payment",
+                    "young_parent_payment_tax",
+                    "paid_parental_leave",
+                    "paid_parental_leave_weekly_rate",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(

@@ -1004,6 +1004,24 @@ def test_an_ignored_grant_does_not_require_a_prior_age(grant, year):
         # 18 since 1 October, so 17 on 1 July.
         ({"age": 18, YOUTH_GRANT: True, "youth_payment_weeks_payable": 52}, 800),
         ({"age": 17, "is_financially_independent": True}, 738),
+        # The mark counts at 16 and 17 on 1 July only.
+        ({"age": 15, "is_financially_independent": True}, 800),
+        (
+            {
+                "age": 16,
+                "is_financially_independent": True,
+                "child_birth_date": "2010-07-01",
+            },
+            738,
+        ),
+        (
+            {
+                "age": 16,
+                "is_financially_independent": True,
+                "child_birth_date": "2010-07-02",
+            },
+            800,
+        ),
     ],
 )
 def test_a_youth_payment_leaves_a_dependant(teen, expected):
@@ -1014,3 +1032,27 @@ def test_a_youth_payment_leaves_a_dependant(teen, expected):
     parent = _claimant(1_360, **{INCOME: 33_710})
     home = _home({"p": parent}, {"t": _person(**teen)})
     assert _rebates(home) == _approx(expected, 0)
+
+
+@pytest.mark.parametrize("status", ["is_financially_independent", "has_partner"])
+@pytest.mark.parametrize("entered, expected", [({}, 738), ({DEPENDANTS: 1}, 800)])
+def test_a_relative_with_a_benefit_can_need_the_number_entered(
+    status, entered, expected
+):
+    # Section 2(1) "dependant" (b) counts the teenager, and the count leaves out a
+    # marked or partnered one. The same 800 and 800 - 62 as above.
+    parent = _claimant(1_360, **{INCOME: 33_710}, **entered)
+    teen = _person(age=17, **{YOUTH_GRANT: True, status: True})
+    assert _rebates(_home({"p": parent}, {"t": teen})) == _approx(expected, 0)
+
+
+@pytest.mark.parametrize(
+    "youth", [{YOUTH_GRANT: {"2027": True}}, {"youth_payment": {"2027": 5_000}}]
+)
+def test_a_youth_payment_is_no_income_of_another_claimant(youth):
+    # The recipient has less than 33,210, so (1,360 - 160) x 2/3 = 800.
+    recipient = _claimant(1_360, 2028, age={"2027": 17, "2028": 18}, **youth)
+    assert _rebates({"people": {"r": recipient}}, 2028) == _approx(800)
+    other = _claimant(1_360, 2028, age={"2027": 40, "2028": 41})
+    with pytest.raises(ValueError, match="income of 2027, and none was"):
+        _rebates({"people": {"r": recipient, "o": other}}, 2028)

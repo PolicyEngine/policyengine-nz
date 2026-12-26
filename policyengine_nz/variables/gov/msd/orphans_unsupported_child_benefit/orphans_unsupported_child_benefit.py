@@ -187,7 +187,6 @@ def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarr
             )
 
     age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-    fin_indep = np.asarray(independent_from_16(person, period), dtype=bool)
     approved_18 = np.asarray(
         _period_only_values(
             person, "orphans_unsupported_child_approved_18_year_old", period, False
@@ -205,6 +204,9 @@ def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarr
     )
     unit = person.benefit_unit
     adult_role = person.has_role(BenefitUnit.ADULT)
+    # Without an explicit unit, everybody is an adult with nobody linked.
+    unlinked = flag_mask & (person.has_role(BenefitUnit.CHILD) | ~explicit_bu)
+    fin_indep = independent_from_16(person, period, unlinked)
     with np.errstate(invalid="ignore"):
         eligible_adult = (
             adult_role & ~(ob | ucb) & np.isfinite(age) & (age >= min_cg_age)

@@ -2,6 +2,9 @@
 
 from policyengine_core.taxscales import MarginalRateTaxScale
 from policyengine_nz.model_api import *
+from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    entered_amounts,
+)
 from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
     grossed_up_tax,
 )
@@ -22,7 +25,8 @@ NOTES = (
     "part of a year that is too low, because MSD works out the tax on each "
     "payment: 26 weeks at $521.52 give $1,590.78, and MSD's weekly rate before "
     "tax, $606.69, gives $2,214.42. An amount entered for a period that starts "
-    "from 1 April 2022 is grossed up too. A period that starts earlier gives 0."
+    "from 1 April 2022 is grossed up too. A period that starts earlier gives 0. "
+    "An entered tax amount, 0 included, replaces only that person's tax."
 )
 
 
@@ -34,7 +38,38 @@ def _tax_on(person, payment, period, parameters):
             "The gross-up inverts a marginal-rate income tax schedule, and "
             f"the schedule for period {period} is a {type(schedule).__name__}."
         )
-    return grossed_up_tax(benefit, schedule)
+    entered, amounts = entered_amounts(person, f"{payment}_tax", period)
+    return np.where(entered, amounts, grossed_up_tax(benefit, schedule))
+
+
+class youth_payment_tax_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for youth_payment_tax"
+    unit = NZD
+
+
+class youth_payment_tax_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether youth_payment_tax has a partial per-person override"
+
+
+class young_parent_payment_tax_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for young_parent_payment_tax"
+    unit = NZD
+
+
+class young_parent_payment_tax_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether young_parent_payment_tax has a partial per-person override"
 
 
 class youth_payment_tax(Variable):
@@ -52,6 +87,8 @@ class youth_payment_tax(Variable):
     def formula_2022_04_01(person, period, parameters):
         return _tax_on(person, "youth_payment", period, parameters)
 
+    formula_2022_04_01._supports_partial_override_relocation = True
+
 
 class young_parent_payment_tax(Variable):
     value_type = float
@@ -67,3 +104,5 @@ class young_parent_payment_tax(Variable):
 
     def formula_2022_04_01(person, period, parameters):
         return _tax_on(person, "young_parent_payment", period, parameters)
+
+    formula_2022_04_01._supports_partial_override_relocation = True

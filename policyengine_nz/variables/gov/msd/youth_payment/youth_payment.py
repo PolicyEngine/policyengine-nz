@@ -3,12 +3,12 @@
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 
-from policyengine_core.data_storage.store_history import next_sequence_number
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    entered_amounts,
     has_explicit_input,
 )
 from policyengine_nz.working_for_families import (
@@ -30,6 +30,7 @@ SCH4_PT6 = SSA + "DLM6784867.html"
 DEPENDENT_CHILD_AGE_LIMIT = 18.0
 INDEPENDENCE_AGE = 16
 FIRST_RATES = date(2026, 4, 1)
+AMOUNTS = ("youth_payment", "young_parent_payment")
 
 GRANT_NOTES = (
     "The grant stands for MSD's decision. The model doesn't test whether the "
@@ -55,7 +56,7 @@ PAYMENT_NOTES = (
     "person and 50 cents from each recipient in a couple. The $284.70 comes "
     "off a couple's income once, as in MSD's examples. Clause 12A can also be "
     "read to take it off child support a second time, which would pay each "
-    "recipient up to $142.35 a week more. Part-dollars over $284.70 are "
+    "recipient up to $142.50 a week more. Part-dollars over $284.70 are "
     "dropped, as MSD does. Counting them would take off less than $1 a week "
     "more. Two adults linked in one benefit unit are a couple when either one "
     "has has_partner.\n\n"
@@ -94,26 +95,21 @@ PAYMENT_NOTES = (
     "winter_energy_payment_dependent_child_status and "
     "accommodation_supplement_dependent_children only choose which rate holds "
     "for the whole year. Supported Living Payment reads the last one too.\n\n"
+    "A teenager with has_partner is not single, so Schedule 2 counts them as no "
+    "child. The benefits still count one whose own payment is $0 or covers no "
+    "more than half of those days. Working for Families and the rates rebate "
+    "don't.\n\n"
     "For a period before 1 April 2026, enter the payment itself. From 1 April "
     "2022 an entered amount is taxed and counts for other help as a "
     "calculated one does, but the Accommodation Supplement then also needs "
     "accommodation_supplement_assessed_weekly_base_rate. An amount entered for "
-    "one person sets the payment "
-    "of everybody else in the run to $0, so enter it for everybody."
+    "one person replaces only their own payment."
 )
-
-
-def _has_recorded_explicit_input(person, name: str, period) -> bool:
-    """Check explicit input while recording a store_history dependency for branches."""
-    store_history = getattr(person.simulation, "_store_history", None)
-    if store_history is not None:
-        store_history.record_store(name, period, next_sequence_number())
-    return has_explicit_input(person, name, period)
 
 
 def _period_only_values(person, name: str, period, default):
     """Read an input only if explicitly supplied for `period` (no auto carry-over)."""
-    if not _has_recorded_explicit_input(person, name, period):
+    if not has_explicit_input(person, name, period):
         return np.full(person.count, default)
     return entity_values(person, name, period)
 
@@ -169,7 +165,7 @@ class youth_payment_weeks_payable(Variable):
     documentation = (
         "Weeks of the tax year, from 0 to 52, for which the granted Youth "
         "Payment or Young Parent Payment is payable, before the income test. "
-        "One day is a seventh of a week. -1 means that no weeks are given. The "
+        "One day is a seventh of a week. 52 stands for the whole year. -1 means that no weeks are given. The "
         "payment is then for 52 weeks, and a person above the highest age (17 "
         "for the Youth Payment, 19 for the Young Parent Payment) raises an "
         "error, because the model can't know whether their payment stopped on "
@@ -286,13 +282,14 @@ class young_parent_payment_childcare_disregard_allowed(Variable):
     unit = NZD
 
 
-def _entered_payment(person, period, name: str) -> np.ndarray:
-    """Return True for people with an entered positive amount of the payment."""
-    if not _has_recorded_explicit_input(person, name, period):
-        return np.zeros(person.count, dtype=bool)
-    amounts = calculation_amount(entity_values(person, name, period))
-    with np.errstate(invalid="ignore"):
-        return np.isfinite(amounts) & (amounts > 0.0)
+def _entered_payment(person, period) -> np.ndarray:
+    """Return True for people with an entered positive amount of either payment."""
+    held = np.zeros(person.count, dtype=bool)
+    for name in AMOUNTS:
+        entered, amounts = entered_amounts(person, name, period)
+        with np.errstate(invalid="ignore"):
+            held |= entered & np.isfinite(amounts) & (amounts > 0.0)
+    return held
 
 
 def _grants(person, period) -> tuple[np.ndarray, np.ndarray]:
@@ -500,47 +497,33 @@ def _covers_most_days_at_16_or_17(person, period, want_ypp: bool) -> np.ndarray:
         np.clip(add_months(birth, months), first, end)
         for months in (SIXTEEN_YEARS, EIGHTEEN_YEARS)
     )
-    weeks = calculation_amount(
-        _period_only_values(person, "youth_payment_weeks_payable", period, -1.0)
-    )
-    days = 7 * np.where(weeks == -1.0, WEEKS_IN_YEAR, weeks)
+    weeks = _period_only_values(person, "youth_payment_weeks_payable", period, -1.0)
+    with np.errstate(invalid="ignore"):
+        # Core stores the weeks in 32 bits, so 16 days can come back as a little
+        # more than 16.
+        days = 7 * weeks.astype(np.float64)
+        whole = np.round(days)
+        days = np.where(np.abs(days - whole) <= 7 * np.spacing(weeks), whole, days)
+        # No weeks given, or all 52, stand for the whole year.
+        whole_year = (weeks == -1.0) | (weeks >= WEEKS_IN_YEAR)
+    days = np.where(whole_year, (end - first).astype(int), days)
     if want_ypp:
         days = days - (end - eighteenth).astype(int)
     return 2 * days > (eighteenth - sixteenth).astype(int)
 
 
-def youth_payment_makes_independent(person, period):
-    """Whether a child-role member's own youth payment ends their dependency.
+def _paid_for_most_days(person, period, payments) -> np.ndarray:
+    """Whether an amount of the two payments makes a person of 16 or 17 independent.
 
-    Under Schedule 2, a person of 16 or 17 who is receiving a main benefit is no
-    child. For a whole year, the payment has to be above $0 and to cover more
-    than half of the days on which they are 16 or 17. Somebody who turned 18 in
-    the year was no child before the birthday either.
-
-    This can't read youth_payment or young_parent_payment, because their
-    formulas ask whether the recipient's own linked children are independent.
-    So it works out the payments of the child-role members alone. An entered
-    amount replaces the calculated one.
+    For a whole year, it has to be above $0 and to cover more than half of the
+    days on which they are 16 or 17. Somebody who turned 18 in the year was no
+    child before the birthday either.
     """
+    of_age = entity_values(person, "age", period) >= INDEPENDENCE_AGE
     independent = np.zeros(person.count, dtype=bool)
-    parameters = person.simulation.tax_benefit_system.parameters
-    for want_ypp, name in ((False, "youth_payment"), (True, "young_parent_payment")):
-        if _has_recorded_explicit_input(person, name, period):
-            paid = _entered_payment(person, period, name)
-        elif period.start.date < FIRST_RATES:
-            continue
-        else:
-            paid = (
-                _yp_ypp_payment(
-                    person, period, parameters, want_ypp, child_role_only=True
-                )
-                > 0
-            )
-        paid = (
-            paid
-            & person.has_role(BenefitUnit.CHILD)
-            & (entity_values(person, "age", period) >= INDEPENDENCE_AGE)
-        )
+    for want_ypp, amounts in zip((False, True), payments):
+        with np.errstate(invalid="ignore"):
+            paid = of_age & (amounts > 0)
         if np.any(paid):
             independent |= paid & _covers_most_days_at_16_or_17(
                 person, period, want_ypp
@@ -549,31 +532,49 @@ def youth_payment_makes_independent(person, period):
 
 
 def financially_independent(person, period):
-    """Return who is financially independent: as entered, or by a youth payment.
+    """Whether a member of a family is independent for Working for Families.
 
-    Independence matters only from the 16th birthday. Working for Families
-    counts the days before it itself. The benefits ask independent_from_16.
+    That is as entered, or by their own youth payment. Working for Families
+    itself counts the days before the 16th birthday.
     """
+    payments = [entity_values(person, name, period) for name in AMOUNTS]
     return entity_values(
         person, "is_financially_independent", period
-    ) | youth_payment_makes_independent(person, period)
+    ) | _paid_for_most_days(person, period, payments)
 
 
-def independent_from_16(person, period):
-    """Schedule 2 "child" (a) leaves out only an independent person of 16 or 17.
+def independent_from_16(person, period, who=None):
+    """Whether a child is independent under Schedule 2 "child" (a), at 16 or 17.
 
-    The callers leave out everybody of 18 or more themselves.
+    That is as entered, or by their own youth payment. The callers leave out
+    everybody of 18 or more themselves.
+
+    This can't read youth_payment or young_parent_payment, because their
+    formulas ask whether the recipient's own linked children are independent.
+    So it works out the payments of the people in ``who``, by default the
+    child-role members. Nobody in ``who`` may have a linked partner or child.
+    An entered amount replaces the calculated one, but not the checks.
     """
-    return (
-        entity_values(person, "age", period) >= INDEPENDENCE_AGE
-    ) & financially_independent(person, period)
+    if who is None:
+        who = person.has_role(BenefitUnit.CHILD)
+    parameters = person.simulation.tax_benefit_system.parameters
+    payments = []
+    for want_ypp, name in zip((False, True), AMOUNTS):
+        computed = np.zeros(person.count, dtype=np.float64)
+        if period.start.date >= FIRST_RATES:
+            computed = _yp_ypp_payment(
+                person, period, parameters, want_ypp, who, _own_context
+            )
+        entered, amounts = entered_amounts(person, name, period)
+        payments.append(np.where(entered, amounts, computed))
+    marked = entity_values(person, "is_financially_independent", period)
+    of_age = entity_values(person, "age", period) >= INDEPENDENCE_AGE
+    return (marked & of_age) | _paid_for_most_days(person, period, payments)
 
 
 def youth_payment_grant_mask(person, period, parameters) -> np.ndarray:
     """Main benefit for the year, before the income test, for a partner's rate."""
-    held = _entered_payment(person, period, "youth_payment") | _entered_payment(
-        person, period, "young_parent_payment"
-    )
+    held = _entered_payment(person, period)
     if period.start.date < FIRST_RATES:
         return held
     yp, ypp = _grants(person, period)
@@ -612,41 +613,48 @@ def youth_payment_regulation_17_weekly_rate(person, period, parameters, partnere
     return rate
 
 
-def _exact_annual_decimals(person, names, period) -> list[Decimal | None]:
-    """Add up each person's named annual incomes above 0 in exact Decimal."""
-    sources = [calculation_amount(entity_values(person, n, period)) for n in names]
+def _exact_annual_decimals(sources) -> list[Decimal | None]:
+    """Add up each person's annual incomes above 0 in exact Decimal."""
     out: list[Decimal | None] = []
-    for i in range(person.count):
-        total = Decimal("0")
-        finite = True
-        for arr in sources:
-            v = float(arr[i])
-            if not np.isfinite(v):
-                finite = False
-                break
-            if v > 0.0:
-                total += Decimal(str(v))
-        out.append(total if finite else None)
+    for amounts in zip(*sources):
+        if np.all(np.isfinite(amounts)):
+            out.append(
+                sum((Decimal(str(float(v))) for v in amounts if v > 0), Decimal(0))
+            )
+        else:
+            out.append(None)
     return out
 
 
-def _yp_ypp_payment(
-    person, period, parameters, want_ypp: bool, child_role_only: bool = False
-) -> np.ndarray:
-    """Compute the year's Youth Payment or Young Parent Payment.
+def _parental_leave(person, period, who) -> np.ndarray:
+    """Return the parental leave payments of the people in ``who``.
 
-    ``child_role_only`` leaves out the adults, and with them every question
-    about linked partners and children.
+    The formula of paid_parental_leave refuses a period from 1 April, so it is
+    read only when it has to work out an amount for somebody in ``who``.
+    """
+    entered, amounts = entered_amounts(person, "paid_parental_leave", period)
+    eligible = _period_only_values(
+        person, "paid_parental_leave_eligible", period, False
+    )
+    if np.any(who & eligible & ~entered):
+        return calculation_amount(entity_values(person, "paid_parental_leave", period))
+    return amounts
+
+
+def _yp_ypp_payment(
+    person, period, parameters, want_ypp: bool, who, context
+) -> np.ndarray:
+    """Compute the year's Youth Payment or Young Parent Payment of the people in ``who``.
+
+    ``context`` is _family_context, or _own_context when nobody in ``who`` has a
+    linked partner or child.
     """
     p = parameters(period).gov.msd.youth_payment.payment_rates
-    flag = _grants(person, period)[int(want_ypp)]
-    if child_role_only:
-        flag = flag & person.has_role(BenefitUnit.CHILD)
+    flag = _grants(person, period)[int(want_ypp)] & who
     if not np.any(flag):
         return np.zeros(person.count, dtype=np.float64)
 
     weeks_payable = _checked_weeks(person, period, p, flag, want_ypp)
-    context = _own_context if child_role_only else _family_context
     ctx = context(person, period)
 
     raw_inc = calculation_amount(
@@ -702,17 +710,16 @@ def _yp_ypp_payment(
             "the couple's total weekly income before tax, or 0 if they have none."
         )
 
-    earnings = ("employment_income", "self_employment_income")
-    sources = (*earnings, "investment_income")
-    # Schedule 3 clause 6(e) counts parental leave payments. They are read only
-    # if they are given, because their formula refuses a period from 1 April.
-    if any(
-        _has_recorded_explicit_input(person, name, period)
-        for name in ("paid_parental_leave_eligible", "paid_parental_leave")
-    ):
-        sources += ("paid_parental_leave",)
-    own_decimals = _exact_annual_decimals(person, sources, period)
-    own_earnings = _exact_annual_decimals(person, earnings, period)
+    earnings, business, investments = (
+        calculation_amount(entity_values(person, name, period))
+        for name in ("employment_income", "self_employment_income", "investment_income")
+    )
+    # Schedule 3 clause 6(e) counts parental leave payments.
+    derived = eligible & inc_sent
+    couple = with_partner & person.benefit_unit.any(derived, role=BenefitUnit.ADULT)
+    leave = _parental_leave(person, period, derived | couple)
+    own_earnings = _exact_annual_decimals((earnings, business))
+    own_decimals = _exact_annual_decimals((earnings, business, investments, leave))
     rates = _maximum_weekly_rate(person, period, p, ctx, partnered, want_ypp)
     it = p.income_test
     zero = Decimal("0")
@@ -808,6 +815,45 @@ def _yp_ypp_payment(
     return weekly_out * weeks_payable
 
 
+def _annual_payment(person, period, parameters, want_ypp: bool) -> np.ndarray:
+    """Compute the payment of everybody who has no entered amount."""
+    entered, amounts = entered_amounts(person, AMOUNTS[int(want_ypp)], period)
+    computed = _yp_ypp_payment(
+        person, period, parameters, want_ypp, ~entered, _family_context
+    )
+    return np.where(entered, amounts, computed)
+
+
+class youth_payment_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for youth_payment"
+    unit = NZD
+
+
+class youth_payment_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether youth_payment has a partial per-person override"
+
+
+class young_parent_payment_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for young_parent_payment"
+    unit = NZD
+
+
+class young_parent_payment_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether young_parent_payment has a partial per-person override"
+
+
 class youth_payment(Variable):
     value_type = float
     entity = Person
@@ -822,7 +868,9 @@ class youth_payment(Variable):
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
-        return _yp_ypp_payment(person, period, parameters, want_ypp=False)
+        return _annual_payment(person, period, parameters, want_ypp=False)
+
+    formula_2026_04_01._supports_partial_override_relocation = True
 
 
 class young_parent_payment(Variable):
@@ -841,4 +889,6 @@ class young_parent_payment(Variable):
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
-        return _yp_ypp_payment(person, period, parameters, want_ypp=True)
+        return _annual_payment(person, period, parameters, want_ypp=True)
+
+    formula_2026_04_01._supports_partial_override_relocation = True

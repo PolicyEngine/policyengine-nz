@@ -7,9 +7,9 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    independent_from_16,
     partnered_with_youth_grant,
     youth_payment_grant_mask,
-    youth_payment_makes_independent,
 )
 from policyengine_nz.working_for_families import (
     entity_values,
@@ -23,13 +23,14 @@ MINIMUM_AGE = 16
 
 def _children_under(person, period, age_limit):
     """Count the child-role members of each person's benefit unit under an age,
-    excluding children paid Orphan's Benefit or Unsupported Child's Benefit
-    (Social Security Act 2018 Schedule 4 Part 1 clause 7)."""
+    excluding a financially independent person of 16 or 17 (Social Security Act
+    2018 Schedule 2) and children paid Orphan's Benefit or Unsupported Child's
+    Benefit (Schedule 4 Part 1 clause 7)."""
     ob_ucb_paid = orphans_or_unsupported_child_paid(person, period)
     return person.benefit_unit.sum(
         (entity_values(person, "age", period) < age_limit)
         & ~ob_ucb_paid
-        & ~youth_payment_makes_independent(person, period),
+        & ~independent_from_16(person, period),
         role=BenefitUnit.CHILD,
     )
 
@@ -121,11 +122,11 @@ class jobseeker_dependent_child_status(Variable):
         "counts the members in the child role of an adult's benefit unit aged under "
         "18, treating unset age as 0. It excludes children for whom the model "
         "pays Orphan's Benefit or Unsupported Child's Benefit, and a 16- or "
-        "17-year-old whose own Youth Payment or Young Parent Payment is above $0 "
-        "and covers more than half of the year's days at those ages. It doesn't "
-        "read is_financially_independent. Override it for "
-        "other exceptions, such as another financially independent 16 "
-        "or 17 year old. A value set for one person classifies that person only. "
+        "17-year-old who is financially independent: marked "
+        "is_financially_independent, or with an own Youth Payment or Young "
+        "Parent Payment above $0 that covers more than half of the year's days "
+        "at those ages. Override it for other exceptions. "
+        "A value set for one person classifies that person only. "
         "For a couple, a dependent child of either partner counts, so either "
         "partner's value can change what both receive."
     )
