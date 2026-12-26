@@ -8,6 +8,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
 from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support_tax import (
     grossed_up_tax,
 )
+from policyengine_nz.working_for_families import entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
 REFERENCE = (
@@ -31,7 +32,7 @@ NOTES = (
 
 
 def _tax_on(person, payment, period, parameters):
-    benefit = person(payment, period)
+    benefit = entity_values(person, payment, period)
     schedule = parameters(period).gov.ird.income_tax.schedule
     if not isinstance(schedule, MarginalRateTaxScale):
         raise TypeError(

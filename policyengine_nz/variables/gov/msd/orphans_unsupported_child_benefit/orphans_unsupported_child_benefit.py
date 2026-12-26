@@ -167,6 +167,7 @@ def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarr
     """Apply the annual income test before prorating by payable weeks."""
     ob, ucb = _resolved_grant_flags(person, period)
     flag_mask = ob if orphan else ucb
+    fin_indep = independent_from_16(person, period)
     if not np.any(flag_mask):
         return np.zeros(person.count, dtype=np.float64)
     p = parameters(period).gov.msd.orphans_unsupported_child_benefit.payment_rates
@@ -204,9 +205,6 @@ def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarr
     )
     unit = person.benefit_unit
     adult_role = person.has_role(BenefitUnit.ADULT)
-    # Without an explicit unit, everybody is an adult with nobody linked.
-    unlinked = flag_mask & (person.has_role(BenefitUnit.CHILD) | ~explicit_bu)
-    fin_indep = independent_from_16(person, period, unlinked)
     with np.errstate(invalid="ignore"):
         eligible_adult = (
             adult_role & ~(ob | ucb) & np.isfinite(age) & (age >= min_cg_age)

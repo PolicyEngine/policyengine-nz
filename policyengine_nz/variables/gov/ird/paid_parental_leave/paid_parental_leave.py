@@ -10,7 +10,6 @@ from policyengine_core.variables import QuantityType
 from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
-    entered_amounts,
     has_explicit_input,
     partner_value,
 )
@@ -169,15 +168,6 @@ def _input(person, name, period):
     return np.full(person.count, variable.default_value)
 
 
-def _claims(person, name, period):
-    """Return who is paid by the formula of ``name``, and the entered amounts."""
-    entered, amounts = entered_amounts(person, name, period)
-    eligible = _input(person, "paid_parental_leave_eligible", period) & ~entered
-    if eligible.any() or not entered.any():
-        _check_period(period)
-    return eligible, entered, amounts
-
-
 def _checked(name, values, who, optional=False):
     """Return the amounts of the people in `who`, and which of them are given."""
     amounts = where(who, calculation_amount(values), 0)
@@ -217,36 +207,6 @@ def _weekly_rate(person, period, rates, who):
     )
 
 
-class paid_parental_leave_weekly_rate_partial_override(Variable):
-    value_type = float
-    entity = Person
-    definition_period = YEAR
-    label = "Partial override value for paid_parental_leave_weekly_rate"
-    unit = NZD
-
-
-class paid_parental_leave_weekly_rate_has_partial_override(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether paid_parental_leave_weekly_rate has a partial per-person override"
-
-
-class paid_parental_leave_partial_override(Variable):
-    value_type = float
-    entity = Person
-    definition_period = YEAR
-    label = "Partial override value for paid_parental_leave"
-    unit = NZD
-
-
-class paid_parental_leave_has_partial_override(Variable):
-    value_type = bool
-    entity = Person
-    definition_period = YEAR
-    label = "Whether paid_parental_leave has a partial per-person override"
-
-
 class paid_parental_leave_weekly_rate(Variable):
     value_type = float
     entity = Person
@@ -263,7 +223,8 @@ class paid_parental_leave_weekly_rate(Variable):
         "add, because section 2AD(2) treats the two kinds of work separately. "
         "The other reading adds the two incomes first: $300 of pay and a "
         "business loss would then give $300 a week and not $539.50 (2026-27). "
-        "A rate entered for one person replaces only their rate. The first period with an "
+        "If you enter a rate for one person, enter it for everybody paid in "
+        "that simulation, because the others get 0. The first period with an "
         "amount is 2024 (April 2023 to March 2024). Earlier periods give 0 "
         "because the model has no rates for them. From 1 July 2027 the model "
         "keeps the last published rates until new ones are added."
@@ -271,12 +232,10 @@ class paid_parental_leave_weekly_rate(Variable):
     reference = [SECTION_71M, SECTION_2AD, SECTION_71N]
 
     def formula_2023_04_01(person, period, parameters):
-        name = "paid_parental_leave_weekly_rate"
-        eligible, entered, amounts = _claims(person, name, period)
+        _check_period(period)
+        eligible = _input(person, "paid_parental_leave_eligible", period)
         rates = parameters(period).gov.ird.paid_parental_leave.rates
-        return where(entered, amounts, _weekly_rate(person, period, rates, eligible))
-
-    formula_2023_04_01._supports_partial_override_relocation = True
+        return _weekly_rate(person, period, rates, eligible)
 
 
 class paid_parental_leave(Variable):
@@ -293,10 +252,9 @@ class paid_parental_leave(Variable):
         "the rate in force in that week, because section 71N adjusts the rate "
         "each 1 July. The other reading keeps the rate of the first day for "
         "all the weeks. "
-        "The amount is before tax. Only the income test of the Youth Payment "
-        "and Young Parent Payment reads it. "
+        "The amount is before tax, and nothing else in the model reads it. "
         "Income tax, family scheme income, Working for Families (Best Start "
-        "and hours of work too), student loan repayments and all other payments "
+        "and hours of work too), student loan repayments and other payments "
         "are worked out as if it were not there. In 2026-27, somebody with "
         "$28,600 of wages and $21,087.30 of paid leave has income_tax of "
         "$3,913.00. The law taxes both, $7,603.28, which is $3,690.28 more. "
@@ -316,9 +274,8 @@ class paid_parental_leave(Variable):
     reference = [SECTION_71M, SECTION_71J, SECTION_71N]
 
     def formula_2023_04_01(person, period, parameters):
-        eligible, entered, amounts = _claims(person, "paid_parental_leave", period)
-        if not eligible.any():
-            return amounts
+        _check_period(period)
+        eligible = _input(person, "paid_parental_leave_eligible", period)
 
         def weeks(name, optional=False):
             return _checked(name, _input(person, name, period), eligible, optional)
@@ -358,6 +315,4 @@ class paid_parental_leave(Variable):
             payment += before_july * _weekly_rate(
                 person, period, june.gov.ird.paid_parental_leave.rates, before_july > 0
             )
-        return where(entered, amounts, payment)
-
-    formula_2023_04_01._supports_partial_override_relocation = True
+        return payment

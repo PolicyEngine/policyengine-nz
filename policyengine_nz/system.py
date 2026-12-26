@@ -139,8 +139,6 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "youth_payment_tax",
                     "young_parent_payment",
                     "young_parent_payment_tax",
-                    "paid_parental_leave",
-                    "paid_parental_leave_weekly_rate",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(
@@ -356,7 +354,12 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
             partial_periods = {
                 ckey: explicit_ids
                 for ckey, explicit_ids in explicit_by_period.items()
-                if 0 < len(explicit_ids) < len(person_ids)
+                # The youth payments' formulas also check the grants of people
+                # with an entered amount, so they run when everybody has one.
+                if (
+                    len(explicit_ids) < len(person_ids)
+                    or var_name.startswith(("youth_payment", "young_parent_payment"))
+                )
                 and (
                     getattr(var, "end", None) is None
                     or periods.period(ckey).start.date <= var.end

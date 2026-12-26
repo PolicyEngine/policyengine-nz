@@ -1150,7 +1150,7 @@ TO_14_JUNE = (1_627.60, 1_475, 4_629.62)
         ({"age": 18, YP: True, WEEKS: 52}, NO_DAYS),
         ({"age": 18, **_born("2008-06-15")}, TO_14_JUNE),
         # 290 days follow the birthday. 41 weeks are 287 days, so none is taken
-        # to be before it. 52 weeks are 364 days: 74 of the 75 before it.
+        # to be before it. 52 weeks are the whole year, with all 75 before it.
         ({"age": 18, YPP: True, WEEKS: 41, **_born("2008-06-15")}, TO_14_JUNE),
         ({"age": 18, YPP: True, WEEKS: 52, **_born("2008-06-15")}, NO_DAYS),
         # 18 on 2 or 3 April. 51 weeks fit after the birthday, which leaves 1 or 2
@@ -1352,118 +1352,358 @@ def test_the_young_parent_payment_wins_over_a_youth_payment(system):
     )
 
 
-# Inputs of other families that used to switch something for the whole run.
-OTHERS = {
-    "an entered amount": _family({"age": 17, "youth_payment": 5_000}),
-    "an entered $0": _family({"age": 19, YPP: True, "young_parent_payment": 0}),
+def _members(family):
+    return (*family["adults"], *family["children"])
+
+
+def _columns(simulation, families, period):
+    """Enter every number again as a column of one value for each person."""
+    given = {n for f in families.values() for p in _members(f) for n in p}
+    parts = ("_partial_override", "_has_partial_override")
+    given |= {name + part for name in given for part in parts}
+    for name in given & set(simulation.tax_benefit_system.variables):
+        holder = simulation.get_holder(name)
+        if core_period(period) in holder.get_input_periods("default"):
+            values = holder.get_array(core_period(period))
+            if values.dtype.kind in "bif":
+                simulation.set_input(name, period, values.reshape(-1, 1))
+
+
+ON_LEAVE = {
+    "paid_parental_leave_eligible": True,
+    "paid_parental_leave_ordinary_weekly_pay": 600,
+    "paid_parental_leave_weeks_taken": 26,
+}
+APART = {"age": 17, YP: True, "has_partner": True}
+CARE = "receiving_unsupported_childs_benefit"
+
+
+def _with_parent(**teen):
+    return _family(SLP_PARENT, children=[{"age": 17, **teen}])
+
+
+# Paid parental leave is entered for nobody: on main, too, one person's entered
+# leave sets everybody else's to $0.
+HOUSEHOLDS = {
+    "Youth Payment": _with_parent(**{YP: True}),
+    "Young Parent Payment": _family({"age": 19, YPP: True}, children=[CHILD]),
+    "26 weeks, a parent who works": _family(
+        {"age": 45, "employment_income": 14_000, "work_hours_per_week": 20},
+        children=[{"age": 17, YP: True, WEEKS: 26}],
+    ),
+    "a jobseeker's teenager": _family(
+        {"age": 45, "receiving_jobseeker_support": True},
+        children=[{"age": 16, YP: True, WEEKS: 14}],
+    ),
+    "entered": _with_parent(youth_payment=5_000),
+    "entered $0": _with_parent(**{YP: True, "youth_payment": 0}),
+    "entered, nobody else": _family({"age": 19, "young_parent_payment": 9_000}),
     "entered taxes": _family(
         {"age": 17, "youth_payment_tax": 100, "young_parent_payment_tax": 100}
     ),
-    "no parental leave": _family({"age": 30, "paid_parental_leave_eligible": False}),
-    "entered leave": _family({"age": 30, "paid_parental_leave": 9_000}),
-    "entered rate": _family({"age": 30, "paid_parental_leave_weekly_rate": 500}),
-    "income not finite": _family({"age": 17, YP: True, "employment_income": -np.inf}),
-    "no income": _family({"age": 40}, children=[{"age": 17}]),
-}
-
-
-@pytest.mark.parametrize("period", [2027, "year:2026-04"])
-@pytest.mark.parametrize(
-    "other",
-    [
-        {},
-        OTHERS,
-        # Alone, because entered leave spares the formula that refuses April.
-        {"no parental leave": OTHERS["no parental leave"]},
-        {
-            "on leave": _family(
-                {
-                    "age": 30,
-                    "paid_parental_leave_eligible": True,
-                    "paid_parental_leave_ordinary_weekly_pay": 600,
-                    "paid_parental_leave_weeks_taken": 26,
-                }
-            )
-        },
-    ],
-)
-def test_other_families_inputs_change_nothing(system, period, other):
-    # A teenager's 52 x 324.50 and its tax, an entered $5,000 and an entered $0
-    # with a grant. Part 3 clause 1(b), (b) and (c) for the parents.
-    def parent(**teen):
-        return _family(SLP_PARENT, children=[{"age": 17, **teen}])
-
-    slp = "supported_living_payment"
-    nothing = {name: (family, {}) for name, family in other.items()}
-    cases = {
-        **nothing,
-        "calculated": (parent(**{YP: True}), {slp: [22_079.20]}),
-        "entered": (parent(youth_payment=5_000), {slp: [22_079.20]}),
-        "entered 0": (parent(**{YP: True, "youth_payment": 0}), {slp: [30_261.92]}),
-        "alone": (
-            _family({"age": 17, YP: True}),
-            {"youth_payment": [16_874], "youth_payment_tax": [2_255.70]},
-        ),
-        # 52 x 521.52 and its tax: 1,638 + (31,547.93 - 15,600) x .175.
-        "young parent": (
-            _family({"age": 19, YPP: True}),
+    "entered tax of $0": _family({"age": 17, YP: True, "youth_payment_tax": 0}),
+    "no weekly income": _with_parent(**APART),
+    "no weekly income, entered": _with_parent(**APART, youth_payment=5_000),
+    "no weekly income, entered $0, alone": _family({**APART, "youth_payment": 0}),
+    "a care benefit": _family({"age": 45}, children=[{"age": 15, CARE: True}]),
+    "a care benefit and a grant": _family(
+        {"age": 45}, children=[{"age": 17, YP: True, CARE: True}]
+    ),
+    "marked": _with_parent(**{MARKED: True}),
+    "marked, 15": _family(SLP_PARENT, children=[{"age": 15, MARKED: True}]),
+    "a birth date and no age": _family(
+        {"age": 45, "employment_income": 14_000, "work_hours_per_week": 20},
+        children=[{"child_birth_date": {"ETERNITY": "2009-04-01"}, YP: True}],
+    ),
+    "18 on 1 April": _family(
+        {"age": 45, "employment_income": 14_000, "work_hours_per_week": 20},
+        children=[
             {
-                "young_parent_payment": [27_119.04],
-                "young_parent_payment_tax": [4_428.89],
-            },
-        ),
-        # Tax on 5,000 after tax: 5,000 x .105 / .895.
-        "alone, entered": (
-            _family({"age": 17, "youth_payment": 5_000}),
-            {"youth_payment": [5_000], "youth_payment_tax": [586.59]},
-        ),
+                "age": 18,
+                "child_birth_date": {"ETERNITY": "2008-04-01"},
+                "wff_qualifying_18_year_old": True,
+                YPP: True,
+                WEEKS: 52,
+            }
+        ],
+    ),
+    "a couple": _family(
+        {"age": 19, YPP: True, CHILD_SUPPORT: 100},
+        {"age": 20, "has_partner": True, "employment_income": 15_600},
+        children=[CHILD],
+    ),
+    "a couple, child support below $0": _family(
+        {"age": 19, YPP: True}, {"age": 20, "has_partner": True, CHILD_SUPPORT: -100}
+    ),
+    "53 weeks": _with_parent(**{YP: True, WEEKS: 53}),
+    "18, no weeks": _family({"age": 18, YP: True}),
+    "on leave": _family({"age": 19, YPP: True, **ON_LEAVE}),
+    "on leave, no grant": _family({"age": 30, **ON_LEAVE}),
+    "not on leave": _family({"age": 30, "paid_parental_leave_eligible": False}),
+    "income not finite": _family({"age": 17, YP: True, "employment_income": -np.inf}),
+}
+STOPPED = {
+    "no weekly income",
+    "no weekly income, entered",
+    "no weekly income, entered $0, alone",
+    "a couple, child support below $0",
+    "53 weeks",
+    "18, no weeks",
+}
+# These two formulas refuse a period from 1 April on main.
+STOPPED_FROM_APRIL = STOPPED | {"on leave", "a care benefit"}
+SEEN_FROM_APRIL = (
+    *AMOUNTS,
+    "youth_payment_tax",
+    "young_parent_payment_tax",
+    "taxable_income",
+    "family_scheme_income",
+    "income_tax",
+    "supported_living_payment",
+    "jobseeker_support",
+    "unsupported_childs_benefit",
+)
+SEEN = (
+    *SEEN_FROM_APRIL,
+    "paid_parental_leave",
+    "winter_energy_payment",
+    "accommodation_supplement",
+    "independent_earner_tax_credit",
+    "family_tax_credit",
+    "in_work_tax_credit",
+    "minimum_family_tax_credit",
+)
+
+
+def _outcomes(system, families, period, units, columns):
+    """Return each family's amounts, with the error of a result that stops the run."""
+    simulation = _simulate(system, families, period, units)
+    if columns:
+        _columns(simulation, families, period)
+    people = [f for f, family in families.items() for _ in _members(family)]
+    outcomes = {f: {} for f in families}
+    for name in SEEN if period == 2027 else SEEN_FROM_APRIL:
+        try:
+            amounts = simulation.calculate(name, period).reshape(-1)
+        except ValueError as error:
+            for f in families:
+                outcomes[f][name] = str(error)
+            continue
+        owners = np.array(people if len(amounts) == len(people) else list(families))
+        for f in families:
+            outcomes[f][name] = amounts[owners == f].tolist()
+    return outcomes
+
+
+@pytest.mark.parametrize("columns", [False, True])
+@pytest.mark.parametrize("units", [True, False])
+@pytest.mark.parametrize(
+    "period, stopped", [(2027, STOPPED), ("year:2026-04", STOPPED_FROM_APRIL)]
+)
+def test_a_household_is_the_same_alone_and_beside_others(
+    system, period, stopped, units, columns
+):
+    # Without benefit units, main looks for a partner among everybody in the run.
+    households = {
+        name: family
+        for name, family in HOUSEHOLDS.items()
+        if units or len(family["adults"]) == 1
     }
-    _assert_run(system, cases, period)
+    alone = {
+        name: _outcomes(system, {name: family}, period, units, False)[name]
+        for name, family in households.items()
+    }
+    stops = {
+        name
+        for name, outcome in alone.items()
+        if any(isinstance(result, str) for result in outcome.values())
+    }
+    assert stops == stopped & set(households)
+    others = {name: f for name, f in households.items() if name not in stops}
+    together = _outcomes(system, others, period, units, columns)
+    # A wrong input stops the whole run, so each such household has one of its own.
+    for name in stops:
+        run = {**others, name: households[name]}
+        together[name] = _outcomes(system, run, period, units, columns)[name]
+    for name in households:
+        for variable, result in alone[name].items():
+            got = together[name][variable]
+            if not isinstance(result, str):
+                result = pytest.approx(result, abs=0.005)
+            assert got == result, (name, variable)
 
 
-def test_an_amount_of_leave_replaces_one_persons_only(system):
+@pytest.mark.parametrize("columns", [False, True])
+@pytest.mark.parametrize("period", [2027, "year:2026-04"])
+def test_entered_amounts_beside_calculated_ones(system, period, columns):
+    # 52 x 324.50 = 16,874, and its tax: 1,638 + (19,129.70 - 15,600) x .175 =
+    # 2,255.70. 52 x 521.52 = 27,119.04 and 1,638 + (31,547.93 - 15,600) x .175 =
+    # 4,428.89. 5,000 x .105 / .895 = 586.59. Income is the payment and its tax.
+    def one(payment, amount, tax, person):
+        income = [amount + tax]
+        expected = {
+            payment: [amount],
+            f"{payment}_tax": [tax],
+            "taxable_income": income,
+            "family_scheme_income": income,
+        }
+        return _family({"age": 17, **person}), expected
+
+    yp, ypp = AMOUNTS
+    cases = {
+        "calculated": one(yp, 16_874, 2_255.70, {YP: True}),
+        "calculated, young parent": one(ypp, 27_119.04, 4_428.89, {YPP: True}),
+        "entered": one(yp, 16_874, 2_255.70, {yp: 16_874}),
+        "entered, young parent": one(ypp, 5_000, 586.59, {YPP: True, ypp: 5_000}),
+        "entered $0": one(yp, 0, 0, {YP: True, yp: 0}),
+        "entered $0, young parent": one(ypp, 0, 0, {YPP: True, ypp: 0}),
+        "entered tax": one(yp, 0, 100, {f"{yp}_tax": 100}),
+        "entered tax, young parent": one(ypp, 0, 100, {f"{ypp}_tax": 100}),
+        "entered tax of $0": one(yp, 16_874, 0, {YP: True, f"{yp}_tax": 0}),
+        "entered tax of $0, young parent": one(
+            ypp, 27_119.04, 0, {YPP: True, f"{ypp}_tax": 0}
+        ),
+        "nothing": one(yp, 0, 0, {}),
+    }
+    families = {name: family for name, (family, _) in cases.items()}
+    simulation = _simulate(system, families, period)
+    if columns:
+        _columns(simulation, families, period)
+    for name, (_, expected) in cases.items():
+        for variable, amount in expected.items():
+            got = _by_family(simulation, families, variable, period)[name]
+            assert got == pytest.approx(amount, abs=0.02), (name, variable)
+
+
+@pytest.mark.parametrize("payment", AMOUNTS)
+def test_payments_entered_for_everybody_as_a_column(system, payment):
+    # The taxes of 16,874 and 0, one for each person.
+    families = {"a": _family({"age": 17}), "b": _family({"age": 17})}
+    simulation = _simulate(system, families)
+    simulation.set_input(payment, 2027, np.array([[16_874.0], [0.0]]))
+    tax = simulation.calculate(f"{payment}_tax", 2027)
+    assert tax == pytest.approx(np.array([2_255.70, 0]), abs=0.02)
+    income = simulation.calculate("taxable_income", 2027)
+    assert income == pytest.approx(np.array([19_129.70, 0]), abs=0.02)
+
+
+def test_the_leave_that_the_income_test_reads(system):
     # 26 weeks at $600 are $300 a week over the year, however they are given: 15
     # whole dollars over 284.70, so 52 x 506.52. Without leave, 52 x 521.52.
-    claim = {
-        "age": 19,
-        YPP: True,
-        "paid_parental_leave_eligible": True,
-        "paid_parental_leave_weeks_taken": 26,
-    }
-    pay = {"paid_parental_leave_ordinary_weekly_pay": 600}
-    leave, payment = "paid_parental_leave", "young_parent_payment"
-    cases = {
-        "calculated": ({**claim, **pay}, 15_600, 26_339.04),
-        "entered rate": (
-            {**claim, "paid_parental_leave_weekly_rate": 600},
-            15_600,
-            26_339.04,
-        ),
-        "entered amount": ({"age": 19, YPP: True, leave: 15_600}, 15_600, 26_339.04),
-        "entered $0": ({**claim, **pay, leave: 0}, 0, 27_119.04),
-        "none": ({"age": 19, YPP: True}, 0, 27_119.04),
-    }
-    _assert_run(
-        system,
-        {
-            name: (_family(person), {leave: [amount], payment: [paid]})
-            for name, (person, amount, paid) in cases.items()
-        },
+    mother, leave = {"age": 19, YPP: True}, "paid_parental_leave"
+    rate = {**ON_LEAVE, "paid_parental_leave_weekly_rate": 600}
+    del rate["paid_parental_leave_ordinary_weekly_pay"]
+    for given, amount, paid in (
+        (ON_LEAVE, 15_600, 26_339.04),
+        (rate, 15_600, 26_339.04),
+        ({leave: 15_600}, 15_600, 26_339.04),
+        ({**ON_LEAVE, leave: 0}, 0, 27_119.04),
+    ):
+        expected = {leave: [amount], "young_parent_payment": [paid]}
+        _assert_results(system, _family({**mother, **given}), expected)
+    # From 1 April its formula refuses the period, but an entered amount counts.
+    entered = _family({**mother, leave: 15_600})
+    expected = {"young_parent_payment": [26_339.04]}
+    _assert_results(system, entered, expected, "year:2026-04")
+
+
+def test_a_care_benefit_elsewhere_in_a_period_from_1_april(system):
+    # Its formula refuses the period, and a recipient without a linked child
+    # doesn't need it. 52 x 324.50 and 52 x 521.52.
+    care = _family({"age": 40}, children=[{"age": 15, CARE: True}])
+    teen, mother = (
+        {"age": 17, YP: True},
+        _family({"age": 19, YPP: True}, children=[CHILD]),
     )
+    expected = {"youth_payment": [16_874]}
+    run = {"a": (_family(teen), expected), "b": (care, {})}
+    _assert_run(system, run, "year:2026-04")
+    expected = {"young_parent_payment": [27_119.04]}
+    _assert_results(system, mother, expected, "year:2026-04")
+    # Beside a linked child it is read, and main refuses it.
+    simulation = _simulate(system, {"a": mother, "b": care}, "year:2026-04")
+    with pytest.raises(ValueError, match="start on 1 January"):
+        simulation.calculate("young_parent_payment", "year:2026-04")
 
 
-def test_an_entered_amount_of_leave_in_a_period_from_1_april(system):
-    # The formula of paid_parental_leave refuses the period, and isn't needed.
-    leave, payment = "paid_parental_leave", "young_parent_payment"
-    mother = {"age": 19, YPP: True}
+@pytest.mark.parametrize("first", ["recipient", "partner"])
+def test_a_partners_child_support_below_0_raises(system, first):
+    # At 384.70 a week the couple's Youth Payment is 52 x (316.97 - 50). Taking
+    # 100 off the income would pay 52 x 316.97.
+    def couple(support):
+        pair = [{**APART, INCOME: 384.70}, {"age": 20, CHILD_SUPPORT: support}]
+        return _family(*(pair if first == "recipient" else pair[::-1]))
+
+    paid = [13_882.44, 0] if first == "recipient" else [0, 13_882.44]
+    _assert_results(system, couple(0), {"youth_payment": paid})
+    simulation = _simulate(system, {"a": couple(-100)})
+    with pytest.raises(ValueError, match=f"{CHILD_SUPPORT} must be non-negative"):
+        simulation.calculate("youth_payment", 2027)
+
+
+@pytest.mark.parametrize("units", [True, False])
+def test_a_birth_date_gives_the_age(system, units):
+    # 17 on every day of the year. Clause 1: 52 x 324.50.
+    born = _born("2009-04-01")
     cases = {
-        "entered": (
-            _family({**mother, leave: 15_600}),
-            {leave: [15_600], payment: [26_339.04]},
-        ),
-        "none": (_family(mother), {leave: [0], payment: [27_119.04]}),
+        "entered": ({"youth_payment": 16_874}, NO_DAYS, 16_874),
+        "granted": ({YP: True}, NO_DAYS, 16_874),
+        "marked": ({MARKED: True}, NO_DAYS, 0),
+        "neither": ({}, ALL_YEAR, 0),
     }
-    _assert_run(system, cases, "year:2026-04")
+    families = {
+        name: _family(WORKING_PARENT, children=[{**born, **teen}])
+        for name, (teen, _, _) in cases.items()
+    }
+    simulation = _simulate(system, families, units=units)
+    paid = simulation.calculate("youth_payment", 2027)[1::2]
+    assert list(paid) == pytest.approx([paid for _, _, paid in cases.values()])
+    for i, name in enumerate(CREDITS):
+        got = _by_family(simulation, families, name)
+        for case, (_, credits, _) in cases.items():
+            assert got[case] == pytest.approx(credits[i], abs=0.02), (case, name)
+
+
+@pytest.mark.parametrize(
+    "teen, expected",
+    [
+        ({YP: True}, 22_079.20),
+        ({MARKED: True}, 22_079.20),
+        ({"youth_payment": 5_000}, 22_079.20),
+        ({}, 30_261.92),
+    ],
+)
+def test_a_birth_date_gives_the_age_for_a_parents_benefit(system, teen, expected):
+    # 16 on 1 April 2026. Part 3 clause 1(b) and (c): 52 x 424.60 and 52 x 581.96.
+    family = _family(SLP_PARENT, children=[{**_born("2010-04-01"), **teen}])
+    _assert_results(system, family, {"supported_living_payment": [expected]})
+
+
+@pytest.mark.parametrize("grant", [YP, YPP])
+@pytest.mark.parametrize("born", ["2008-04-01", "2008-03-20"])
+@pytest.mark.parametrize("weeks, days", [(52, 0), (0, 275)])
+def test_a_full_year_at_18(system, grant, born, weeks, days):
+    # Income Tax Act section MC 9(1)(a): a pupil of 18 counts to 31 December, 275
+    # days and 39 weeks, unless they are financially independent.
+    # 7,921 x 275 / 365. 147.50 x 39. 24,074 x 39 / 52. Without the payment, the
+    # Orphan's Benefit is 39 of the 52 weeks of 350.58.
+    pupil = {"age": 18, grant: True, WEEKS: weeks, **_born(born)}
+    credits = (5_967.88, 5_752.50, 18_055.50) if days else NO_DAYS
+    school = {"wff_qualifying_18_year_old": True}
+    _assert_results(
+        system,
+        _family(WORKING_PARENT, children=[{**pupil, **school}]),
+        dict(zip(CREDITS, credits)),
+    )
+    care = {
+        "receiving_orphans_benefit": True,
+        "orphans_unsupported_child_approved_18_year_old": True,
+    }
+    simulation = _simulate(
+        system, {"a": _family({"age": 45}, children=[{**pupil, **care}])}
+    )
+    paid = simulation.calculate("orphans_benefit", 2027)[1]
+    assert paid == pytest.approx(13_672.62 if days else 0, abs=0.02)
 
 
 def test_an_entered_care_amount_for_an_independent_teenager(system):
