@@ -8,6 +8,7 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
+    entered_amounts,
     partly_entered_amounts,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
@@ -167,12 +168,17 @@ def _resolved_grant_flags(person, period) -> tuple[np.ndarray, np.ndarray]:
 def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarray:
     """Apply the annual income test before prorating by payable weeks.
 
-    An amount entered for a child stands, and only the others are worked out.
+    An amount entered for a child stands, and only the others are worked out. A
+    child with an entered amount of the other benefit above $0 gets none of this.
     """
-    name = "orphans_benefit" if orphan else "unsupported_childs_benefit"
+    names = ("orphans_benefit", "unsupported_childs_benefit")
+    name, other = names if orphan else reversed(names)
     entered, amounts = partly_entered_amounts(person, name, period)
+    _, other_amounts = entered_amounts(person, other, period)
     ob, ucb = _resolved_grant_flags(person, period)
-    flag_mask = (ob if orphan else ucb) & ~entered
+    flag_mask = (ob if orphan else ucb) & ~entered & ~(other_amounts > 0)
+    if entered.any() and not flag_mask.any():
+        return amounts
     fin_indep = independent_from_16(person, period)
     if not np.any(flag_mask):
         return amounts

@@ -1,5 +1,6 @@
 """An amount entered for one person leaves everybody else's worked out."""
 
+import numpy as np
 import pytest
 from policyengine_core.simulations import Simulation
 
@@ -62,8 +63,14 @@ def test_entered_leave_needs_no_other_inputs(system):
         assert simulation.calculate(LEAVE, period).tolist() == [5_000, 0]
     # The person's own weeks and pay aren't checked, and the others' still are.
     bare = {"age": 30, "paid_parental_leave_eligible": True}
-    people = {"a": {**bare, LEAVE: 5_000}, "b": ON_LEAVE}
-    assert _simulate(system, people).calculate(LEAVE, 2027).tolist() == [5_000, 15_600]
+    loss = {"paid_parental_leave_self_employed_average_weekly_income": -500}
+    for given in (bare, {**bare, **loss}, {**ON_LEAVE, **loss}):
+        people = {"a": {**given, LEAVE: 5_000}, "b": ON_LEAVE}
+        results = _simulate(system, people).calculate(LEAVE, 2027)
+        assert results.tolist() == [5_000, 15_600]
+    # A rate asked for on its own still uses the person's valid pay.
+    people = {"a": {**ON_LEAVE, LEAVE: 5_000}, "b": {"age": 40}}
+    assert _simulate(system, people).calculate(RATE, 2027).tolist() == [600, 0]
     with pytest.raises(ValueError, match="needs paid_parental_leave_weeks_taken"):
         _simulate(system, {"a": ON_LEAVE | {LEAVE: 5_000}, "b": bare}).calculate(
             LEAVE, 2027
@@ -121,3 +128,91 @@ def test_entered_leave_in_the_income_test_of_a_young_parent(system):
     }
     results = _simulate(system, people).calculate("young_parent_payment", 2027)
     assert results == pytest.approx([26_339.04, 26_339.04, 27_119.04])
+
+
+def test_two_young_parents_of_whom_one_has_entered_leave(system):
+    # Nobody is marked as on leave, so only the entered amount is there to read.
+    mother = {"age": 19, "receiving_young_parent_payment": True}
+    people = {"a": {**mother, LEAVE: 15_600}, "b": mother}
+    for period in ("2027", "year:2026-04"):
+        simulation = _simulate(system, people, period=period)
+        results = simulation.calculate("young_parent_payment", period)
+        assert results == pytest.approx([26_339.04, 27_119.04])
+
+
+@pytest.mark.parametrize("entered, weeks, fits", [(9_000, 15, 11), (9_000, 30, 0)])
+def test_a_couples_26_weeks_count_an_entered_payment(system, entered, weeks, fits):
+    units = {"u": {"adults": ["a", "b"], "children": []}}
+    taken = "paid_parental_leave_weeks_taken"
+
+    def leave(other, amount=entered, **a):
+        people = {
+            "a": {"age": 30, LEAVE: amount, **a},
+            "b": {**ON_LEAVE, taken: other},
+        }
+        return _simulate(system, people, units).calculate(LEAVE, 2027).tolist()
+
+    assert leave(fits, **{taken: weeks}) == [entered, 600 * fits]
+    with pytest.raises(ValueError, match="more than 26 weeks for two partners"):
+        leave(fits + 1, **{taken: weeks})
+    # Without weeks, or with a payment of $0, nothing comes off the partner's.
+    assert leave(26) == [entered, 15_600]
+    assert leave(26, amount=0, **{taken: weeks}) == [0, 15_600]
+
+
+@pytest.mark.parametrize(
+    "entered, granted", [(ORPHANS, UNSUPPORTED), (UNSUPPORTED, ORPHANS)]
+)
+def test_a_child_has_one_care_benefit(system, entered, granted):
+    # An amount above $0 of one benefit rules out a grant of the other.
+    alone = _simulate(system, {"a": _child(granted)}).calculate(granted, 2027)[0]
+    for amount, expected in ((9_000, 0), (0, alone)):
+        a = _child(granted, **{entered: amount})
+        for others in ({}, {"b": {"age": 8, granted: 5_000}}):
+            simulation = _simulate(system, {"a": a, **others})
+            assert simulation.calculate(entered, 2027)[0] == amount
+            assert simulation.calculate(granted, 2027)[0] == expected
+
+
+def test_an_entered_care_benefit_asks_nothing_about_others(system):
+    # On its own, the grant without weeks at 18 stops the run.
+    teenager = {"age": 18, "receiving_youth_payment": True}
+    with pytest.raises(ValueError):
+        _simulate(system, {"b": teenager}).calculate(ORPHANS, 2027)
+    people = {"a": {"age": 8, ORPHANS: 9_000}, "b": teenager}
+    for period in ("2027", "year:2026-04"):
+        simulation = _simulate(system, people, period=period)
+        assert simulation.calculate(ORPHANS, period).tolist() == [9_000, 0]
+
+
+def test_amounts_for_several_years_and_for_everybody(system):
+    alone = _simulate(system, {"b": _child(ORPHANS)}).calculate(ORPHANS, 2027)[0]
+    grant = {"age": {"2027": 8, "2028": 9}}
+    grant["receiving_orphans_benefit"] = {"2027": True, "2028": True}
+    people = {
+        "a": {**grant, ORPHANS: {"2027": 9_000, "2028": None}},
+        "b": {**grant, ORPHANS: {"2028": 0}},
+    }
+    simulation = Simulation(tax_benefit_system=system, situation={"people": people})
+    assert simulation.calculate(ORPHANS, 2027).tolist() == [9_000, alone]
+    later = simulation.calculate(ORPHANS, 2028)
+    assert later[0] > 10_000 and later[1] == 0
+    simulation = _simulate(system, {"a": _child(ORPHANS), "b": _child(ORPHANS)})
+    simulation.set_input(ORPHANS, 2027, np.array([1_000.0, 2_000.0]))
+    assert simulation.calculate(ORPHANS, 2027).tolist() == [1_000, 2_000]
+
+
+def test_an_axis_over_one_persons_amount(system):
+    axis = {"name": ORPHANS, "min": 0, "max": 9_000, "count": 2, "period": "2027"}
+    people = {"a": _child(ORPHANS), "b": _child(ORPHANS)}
+    simulation = _simulate(system, people)
+    alone = simulation.calculate(ORPHANS, 2027)[1]
+    situation = {
+        "people": {
+            k: {n: {"2027": v} for n, v in p.items()} for k, p in people.items()
+        },
+        "axes": [[axis]],
+    }
+    simulation = Simulation(tax_benefit_system=system, situation=situation)
+    results = simulation.calculate(ORPHANS, 2027).reshape(2, 2)
+    assert results.tolist() == [[0, alone], [9_000, alone]]

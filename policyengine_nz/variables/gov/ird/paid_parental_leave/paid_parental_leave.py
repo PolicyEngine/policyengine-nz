@@ -186,11 +186,16 @@ def _checked(name, values, who, optional=False):
 def _weekly_rate(person, period, rates, who, needs_none=False):
     """Return the section 71M rate of the people in `who`, at the given rates.
 
-    The people in `needs_none` may leave out their pay. Their rate is then 0.
+    The pay of the people in `needs_none` may be missing or wrong. It then
+    counts as not given, and without any pay their rate is 0.
     """
 
     def pay(name):
-        return _checked(name, _input(person, name, period), who, optional=True)
+        amounts = calculation_amount(_input(person, name, period))
+        with np.errstate(invalid="ignore"):
+            wrong = needs_none & ~(np.isfinite(amounts) & (amounts >= 0))
+        amounts = where(wrong, NOT_GIVEN, amounts)
+        return _checked(name, amounts, who, optional=True)
 
     ordinary, has_ordinary = pay("paid_parental_leave_ordinary_weekly_pay")
     average, has_average = pay("paid_parental_leave_average_weekly_earnings")
@@ -296,7 +301,8 @@ class paid_parental_leave(Variable):
         "the rate in force in that week, because section 71N adjusts the rate "
         "each 1 July. The other reading keeps the rate of the first day for "
         "all the weeks. "
-        "The amount is before tax, and nothing else in the model reads it. "
+        "The amount is before tax. In the rest of the model only the income "
+        "test of the Youth Payment and Young Parent Payment reads it. "
         "Income tax, family scheme income, Working for Families (Best Start "
         "and hours of work too), student loan repayments and other payments "
         "are worked out as if it were not there. In 2026-27, somebody with "
@@ -308,7 +314,8 @@ class paid_parental_leave(Variable):
         "tax year, and so does a couple. Payments for two different children "
         "in one tax year are not modelled. "
         "When the caller gives a benefit unit with two adults, their weeks "
-        "together cannot be more than 26. Without a given unit the model does "
+        "together cannot be more than 26. The weeks of a person with an entered "
+        "payment above $0 count too, if the caller gives them. Without a given unit the model does "
         "not know who the partner is and checks nothing. "
         "The first period with an amount is 2024 (April 2023 to March 2024). "
         "Earlier periods give 0 because the model has no rates for them, not "
@@ -345,8 +352,15 @@ class paid_parental_leave(Variable):
         rates = parameters(period).gov.ird.paid_parental_leave.rates
         taken = min_(taken, rates.entitlement_weeks)
         unit_given = entity_values(person, "benefit_unit_is_explicit", ETERNITY)
-        together = taken + partner_value(person, taken)
-        if (unit_given & (together > rates.entitlement_weeks + WEEKS_TOLERANCE)).any():
+        # An entered payment uses up the couple's weeks as well, if they are given.
+        name = "paid_parental_leave_weeks_taken"
+        own = calculation_amount(_input(person, name, period))
+        with np.errstate(invalid="ignore"):
+            known = entered & (amounts > 0) & (own > 0) & np.isfinite(own)
+        used = where(known, min_(own, rates.entitlement_weeks), taken)
+        together = used + partner_value(person, used)
+        over = together > rates.entitlement_weeks + WEEKS_TOLERANCE
+        if (unit_given & eligible & over).any():
             raise ValueError(
                 "paid_parental_leave_weeks_taken is more than "
                 f"{rates.entitlement_weeks:g} weeks for two partners together. "
