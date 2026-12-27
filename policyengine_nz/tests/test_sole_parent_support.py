@@ -909,3 +909,53 @@ def test_sps_jobseeker_isolation_sole_parent_child_evidence_as_equivalence_and_2
     assert sim_omitted_hh.calculate("jobseeker_support", 2027)[0] == pytest.approx(
         316.97 * 52.0, abs=0.01
     )
+
+
+def _support(inputs):
+    parent = {"age": 30, "receiving_sole_parent_support": True, **inputs}
+    sim = _sim(
+        {"people": {"parent": {k: {"2027": v} for k, v in parent.items()}}},
+    )
+    return sim.calculate("sole_parent_support", 2027)[0]
+
+
+@pytest.mark.parametrize(
+    "wages, annual",
+    [
+        (19_551, 21_129.34),
+        (38_000.75, 8_215.04),
+        (45_000, 3_315.04),
+        (49_735, 0.54),
+        (49_735.99, 0.54),
+        (49_736, 0),
+        (49_763.48, 0),
+    ],
+)
+def test_sps_drops_cents_once_from_the_years_income(wages, annual):
+    # 27,119.04 - 0.30 x (13,000 - 8,320) - 0.70 x (whole dollars - 13,000)
+    assert _support({"employment_income": wages}) == pytest.approx(annual, abs=0.005)
+
+
+@pytest.mark.parametrize(
+    "weekly, childcare, annual",
+    [
+        # 160.99 x 52 = 8,371.48, so 51 whole dollars over 8,320 at 30 cents.
+        (160.99, 0, 27_103.74),
+        # (300.50 - 10.75) x 52 = 15,067 exactly.
+        (300.50, 10.75, 24_268.14),
+        # 256.02 - 10.02 is 245.99999999999997 in 64 bits; 246 x 52 = 12,792.
+        (256.02, 10.02, 25_777.44),
+        # A year of $33,000 given by the week: 32-bit storage makes it 32,999.9985.
+        (33_000 / 52, 0, 11_715.04),
+        (956, 0, 16.64),
+        (957, 0, 0),
+    ],
+)
+def test_sps_counts_weekly_inputs_over_52_weeks(weekly, childcare, annual):
+    payment = _support(
+        {
+            "sole_parent_support_weekly_assessable_income": weekly,
+            "sole_parent_support_childcare_earnings_weekly": childcare,
+        }
+    )
+    assert payment == pytest.approx(annual, abs=0.005)

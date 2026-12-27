@@ -1,0 +1,9 @@
+description: Minimum average weekly hours for full-time employment for Jobseeker Support.
+metadata:
+  label: Jobseeker Support full-time hours
+  unit: hour
+  reference:
+    - title: Social Security Act 2018, Schedule 2, full employment or full-time employment
+      href: https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/DLM6784375/
+values:
+  2018-11-26: 30

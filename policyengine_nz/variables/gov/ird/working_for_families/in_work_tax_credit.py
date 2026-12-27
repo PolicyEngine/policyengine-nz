@@ -30,7 +30,9 @@ class work_hours_per_week(Variable):
         "Average hours worked per week. Section MD 9 sets no hours test for "
         "the In-Work Tax Credit; this input is used as the default weekly "
         "PAYE hours for the full-time earner test of the Minimum Family Tax "
-        "Credit (section MA 7) when mftc_paye_hours_per_week is unset."
+        "Credit (section MA 7) when mftc_paye_hours_per_week is unset. "
+        "It also supplies the Jobseeker Support full-time test when "
+        "jobseeker_weekly_work_hours is negative or unset."
     )
     reference = ACT + "DLM1518419.html"
 
@@ -98,11 +100,14 @@ class in_work_tax_credit_excluded_payment(Variable):
     definition_period = YEAR
     label = "Receives a payment that section MD 8 excludes"
     documentation = (
-        "Whether the person receives a main benefit other than the Jobseeker "
-        "Support that receiving_jobseeker_support records (section MD 8(a)), "
+        "Whether the person receives a main benefit that the model doesn't "
+        "read for itself (section MD 8(a)), "
         "or a student basic grant and independent circumstances grant (section "
         "MD 8(b)). It blocks only the In-Work Tax Credit, for the person and "
-        "their partner."
+        "their partner. The model reads receiving_jobseeker_support and any "
+        "amount of sole_parent_support, supported_living_payment, youth_payment "
+        "or young_parent_payment. It calculates the last three from 1 April "
+        "2026, so they no longer need to be entered here from then on."
     )
     reference = ACT + "DLM1518530.html"
 
@@ -219,12 +224,34 @@ class in_work_tax_credit_eligible(Variable):
             else sps_paid
             | entity_values(members, "receiving_sole_parent_support", period)
         )
+        slp_paid = entity_values(members, "supported_living_payment", period) > 0
+        slp_excluded = (
+            slp_paid
+            if period.start.date >= date(2026, 4, 1)
+            else slp_paid
+            | entity_values(members, "receiving_supported_living_payment", period)
+        )
+        youth_support_paid = (entity_values(members, "youth_payment", period) > 0) | (
+            entity_values(members, "young_parent_payment", period) > 0
+        )
         excluded = family_any(
             family,
             caregiver
             & (
-                entity_values(members, "receiving_jobseeker_support", period)
+                (
+                    entity_values(members, "receiving_jobseeker_support", period)
+                    & (
+                        ~entity_values(
+                            members, "jobseeker_support_ended_by_full_time_work", period
+                        )
+                        | entity_values(
+                            members, "jobseeker_partner_has_main_benefit", period
+                        )
+                    )
+                )
                 | sps_excluded
+                | slp_excluded
+                | youth_support_paid
                 | entity_values(members, "in_work_tax_credit_excluded_payment", period)
             ),
         )

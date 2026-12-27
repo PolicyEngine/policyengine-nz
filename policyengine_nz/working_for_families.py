@@ -443,6 +443,20 @@ def daily_counts(family_index, n_families, start, end, n_days):
     return np.cumsum(changes, axis=1, dtype=np.int32)[:, :n_days]
 
 
+def orphans_or_unsupported_child_paid(person, period):
+    """Return which children have a positive basic payment after abatement."""
+    return (entity_values(person, "orphans_benefit", period) > 0) | (
+        entity_values(person, "unsupported_childs_benefit", period) > 0
+    )
+
+
+def care_payment_children(members, period):
+    """Include both modelled payments and care payments supplied by the caller."""
+    return orphans_or_unsupported_child_paid(members, period) | entity_values(
+        members, "wff_care_payment_child", period
+    )
+
+
 def child_counts(family, period, n_days, exclude=None):
     """Count each family's children on each day of the tax year."""
     start = entity_values(family.members, "wff_child_start_day", period)

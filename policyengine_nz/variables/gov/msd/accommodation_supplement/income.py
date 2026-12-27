@@ -26,12 +26,23 @@ def calculation_amount(values):
     return where(matched, cents, amounts)
 
 
+def dependent_child_age_and_status(person, period):
+    """Schedule 2, before the separate exclusions for care payments."""
+    from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+        independent_from_16,
+    )
+
+    return (entity_values(person, "age", period) < 18) & ~independent_from_16(
+        person, period
+    )
+
+
 def total_dependent_children(person, period):
     """Count dependent children from explicit inputs or linked under-18 child roles."""
     linked = where(
         person.has_role(BenefitUnit.ADULT),
         person.benefit_unit.sum(
-            entity_values(person, "age", period) < 18, role=BenefitUnit.CHILD
+            dependent_child_age_and_status(person, period), role=BenefitUnit.CHILD
         ),
         0,
     )
@@ -44,6 +55,10 @@ def total_dependent_children(person, period):
 def _partner_sps_sole_parent(person, period):
     """Whether a linked partnered adult receives Sole Parent Support as a sole parent."""
     from policyengine_core.errors import ParameterNotFoundError
+    from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+        partnered_with_youth_grant,
+        youth_payment_grant_mask,
+    )
 
     try:
         sps_min_age = person.simulation.tax_benefit_system.parameters(
@@ -69,7 +84,14 @@ def _partner_sps_sole_parent(person, period):
     sps_sole_parent = receiving_sps & np.asarray(
         entity_values(person, "is_sole_parent", period), dtype=bool
     )
-    has_partner = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+    if not np.any(sps_sole_parent):
+        return sps_sole_parent
+    # The same couple as accommodation_supplement_is_partnered takes by default.
+    # A supplement-only override doesn't establish a link to a partner on Sole
+    # Parent Support.
+    parameters = person.simulation.tax_benefit_system.parameters
+    youth = youth_payment_grant_mask(person, period, parameters)
+    has_partner = partnered_with_youth_grant(person, period, youth)
     partnered_pair = has_partner & (partner_value(person, has_partner.astype(int)) > 0)
     return partnered_pair & (partner_value(person, sps_sole_parent.astype(int)) > 0)
 
@@ -158,6 +180,23 @@ def has_explicit_input(person, variable_name: str, period) -> bool:
     return period in holder.get_input_periods(branch)
 
 
+def entered_amounts(person, name, period):
+    """Return for whom an amount of ``name`` was entered, and the amounts.
+
+    An amount entered for everybody is in ``name`` itself. The system moves one
+    entered for some people to ``<name>_partial_override``, so that the formula
+    of ``name`` still works out the others.
+    """
+    if has_explicit_input(person, name, period):
+        entered = np.ones(person.count, dtype=bool)
+        return entered, calculation_amount(entity_values(person, name, period))
+    if has_explicit_input(person, f"{name}_has_partial_override", period):
+        entered = entity_values(person, f"{name}_has_partial_override", period)
+        amounts = entity_values(person, f"{name}_partial_override", period)
+        return entered, calculation_amount(amounts)
+    return np.zeros(person.count, dtype=bool), np.zeros(person.count)
+
+
 def _calculated_person_weekly_income(person, period):
     assessed = entity_values(
         person, "accommodation_supplement_assessed_weekly_income", period
@@ -231,10 +270,19 @@ def partner_jobseeker_awards(person, period, parameters):
         entity_values(person, "receiving_sole_parent_support", period)
         & (age >= sps_min_age)
     ) | direct_sps
+    from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+        slp_eligible_grant_mask,
+    )
+    from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+        youth_payment_grant_mask,
+    )
+
+    youth = youth_payment_grant_mask(person, period, parameters)
+    slp = slp_eligible_grant_mask(person, period, parameters)
     super_or_pension = (
         entity_values(person, "receiving_nz_super", period) & (age >= super_age)
     ) | entity_values(person, "receiving_veterans_pension", period)
-    linked_main = partner_value(person, (jobseeker | sps).astype(int)) > 0
+    linked_main = partner_value(person, (jobseeker | sps | slp | youth).astype(int)) > 0
     linked_super = partner_value(person, super_or_pension.astype(int)) > 0
     partner_main = linked_main | (
         entity_values(person, "jobseeker_partner_has_main_benefit", period)
@@ -282,8 +330,8 @@ class accommodation_supplement_weekly_assessable_income(Variable):
         "variable directly for an entire run) when income varies within the "
         "year or includes other income or disregards such as board and "
         "accommodation income under clause 8. Leave out statutory payments "
-        "under clause 8(1)(a), including Jobseeker Support, NZ Super and "
-        "veteran's pension. Report the applicant and any partner as the two "
+        "under clause 8(1)(a), including Jobseeker Support, Youth Payment, NZ "
+        "Super and veteran's pension. Report the applicant and any partner as the two "
         "adults of a benefit unit. Core stores each numeric input in 32 bits, "
         "preserving whole cents between -$131,072 and $131,072; larger annual "
         "inputs can lose a cent or more before recovery, so supply "
