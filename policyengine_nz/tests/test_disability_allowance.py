@@ -1006,6 +1006,21 @@ def test_a_teenagers_own_benefit_or_work(teen, income, limit, parent, own):
     assert sim.calculate("disability_allowance", 2027) == pytest.approx([parent, own])
 
 
+@pytest.mark.parametrize("hours,limits", [(30, [870, 870]), (29, [971.51, 971.51])])
+def test_an_18_year_old_in_education_who_works(hours, limits):
+    # 720 and 800 a week are under every limit here.
+    dependent = {"disability_allowance_dependent_18_year_old": True, HOURS: hours}
+    people = {
+        "parent": _claim(45, employment_income=41600),
+        "teen": _claim(18, employment_income=37440, **dependent),
+    }
+    units = {"u": {"adults": ["parent"], "children": ["teen"]}}
+    sim = _sim({"people": people, "benefit_units": units})
+    results = sim.calculate("disability_allowance_weekly_income_limit", 2027)
+    assert results == pytest.approx(limits)
+    assert sim.calculate("disability_allowance", 2027).tolist() == [2600, 2600]
+
+
 def _pair(**teenager):
     """A worker of 20 with 1,350 a week, over the couple's 1,295.11, and a partner of 17."""
     return {
@@ -1063,10 +1078,16 @@ def test_an_allowance_entered_for_one_person(name, claim, paid, entered):
     people = {"a": {**claim, name: {"2027": entered}}, "b": claim, "c": _claim(35, 0)}
     results = _sim({"people": people}).calculate(name, 2027)
     assert results == pytest.approx([entered, paid, 0])
-    # The person's own inputs aren't checked.
+    # The person's own costs, count and place in a family aren't checked.
     count = {"child_disability_allowance_qualifying_children": {"2027": 1}}
     excluded = {"child_disability_allowance_excluded_s83": {"2027": True}}
     unlinked_child = {**_claim(8), **count, **excluded}
+    negative = {
+        **_claim(35, -1),
+        "child_disability_allowance_qualifying_children": {"2027": -1},
+    }
+    sim = _sim({"people": {"a": {**negative, name: {"2027": entered}}, "b": claim}})
+    assert sim.calculate(name, 2027) == pytest.approx([entered, paid])
     for given in (unlinked_child, {**unlinked_child, name: {"2027": entered}}):
         sim = _sim({"people": {"a": given, "b": claim}})
         if name not in given:

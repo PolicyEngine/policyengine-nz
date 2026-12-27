@@ -295,7 +295,7 @@ def _child_masks(person, period):
             )
         )
     in_child_role = child_role & age_ok & ~fin_indep
-    needs_parent = age_ok & (~fin_indep | (age >= DEPENDENT_CHILD_AGE_LIMIT))
+    needs_parent = age_ok & ~fin_indep
     return in_child_role, needs_parent
 
 
@@ -571,6 +571,11 @@ class disability_allowance(Variable):
                 person, "disability_allowance_section_87_weekly_reduction", period, 0.0
             )
         )
+        # Nobody checks the costs of a person whose allowance is entered.
+        expenses, insurance, other_assist, s87_red = (
+            np.where(entered, 0.0, cost)
+            for cost in (expenses, insurance, other_assist, s87_red)
+        )
         _validate_nonneg_weekly(expenses, "disability_allowance_weekly_expenses")
         _validate_nonneg_weekly(
             insurance, "disability_allowance_weekly_insurance_reduction"
@@ -842,7 +847,7 @@ class child_disability_allowance(Variable):
             ),
             dtype=np.int64,
         )
-        if np.any(raw_count < 0):
+        if np.any((raw_count < 0) & ~entered):
             raise ValueError(
                 "child_disability_allowance_qualifying_children must be non-negative."
             )
