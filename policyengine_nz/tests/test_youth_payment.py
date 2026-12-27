@@ -1405,8 +1405,6 @@ def _with_parent(**teen):
     return _family(SLP_PARENT, children=[{"age": 17, **teen}])
 
 
-# Paid parental leave is entered for nobody: on main, too, one person's entered
-# leave sets everybody else's to $0.
 HOUSEHOLDS = {
     "Youth Payment": _with_parent(**{YP: True}),
     "Young Parent Payment": _family({"age": 19, YPP: True}, children=[CHILD]),

@@ -11,6 +11,8 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
+    entered_amounts,
+    partly_entered_amounts,
     partner_value,
 )
 from policyengine_nz.working_for_families import entity_values
@@ -182,16 +184,25 @@ def _checked(name, values, who, optional=False):
     return where(given, amounts, 0), given
 
 
-def _weekly_rate(person, period, rates, who):
-    """Return the section 71M rate of the people in `who`, at the given rates."""
+def _weekly_rate(person, period, rates, who, needs_none=False):
+    """Return the section 71M rate of the people in `who`, at the given rates.
+
+    The pay of the people in `needs_none` may be missing or wrong. It then
+    counts as not given, and without any pay their rate is 0.
+    """
 
     def pay(name):
-        return _checked(name, _input(person, name, period), who, optional=True)
+        amounts = calculation_amount(_input(person, name, period))
+        with np.errstate(invalid="ignore"):
+            wrong = needs_none & ~(np.isfinite(amounts) & (amounts >= 0))
+        amounts = where(wrong, NOT_GIVEN, amounts)
+        return _checked(name, amounts, who, optional=True)
 
     ordinary, has_ordinary = pay("paid_parental_leave_ordinary_weekly_pay")
     average, has_average = pay("paid_parental_leave_average_weekly_earnings")
     net, self_employed = pay("paid_parental_leave_self_employed_average_weekly_income")
-    if (who & ~(has_ordinary | has_average | self_employed)).any():
+    given = has_ordinary | has_average | self_employed | needs_none
+    if (who & ~given).any():
         raise ValueError(
             "An eligible person needs at least one of "
             "paid_parental_leave_ordinary_weekly_pay, "
@@ -205,6 +216,21 @@ def _weekly_rate(person, period, rates, who):
     return where(
         who, min_(as_employee + as_self_employed, rates.maximum_weekly_rate), 0
     )
+
+
+class paid_parental_leave_weekly_rate_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for paid_parental_leave_weekly_rate"
+    unit = NZD
+
+
+class paid_parental_leave_weekly_rate_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether paid_parental_leave_weekly_rate has a partial per-person override"
 
 
 class paid_parental_leave_weekly_rate(Variable):
@@ -223,8 +249,8 @@ class paid_parental_leave_weekly_rate(Variable):
         "add, because section 2AD(2) treats the two kinds of work separately. "
         "The other reading adds the two incomes first: $300 of pay and a "
         "business loss would then give $300 a week and not $539.50 (2026-27). "
-        "If you enter a rate for one person, enter it for everybody paid in "
-        "that simulation, because the others get 0. The first period with an "
+        "A rate that you enter for one person stands for that person, and the "
+        "model works out everybody else's. The first period with an "
         "amount is 2024 (April 2023 to March 2024). Earlier periods give 0 "
         "because the model has no rates for them. From 1 July 2027 the model "
         "keeps the last published rates until new ones are added."
@@ -232,10 +258,34 @@ class paid_parental_leave_weekly_rate(Variable):
     reference = [SECTION_71M, SECTION_2AD, SECTION_71N]
 
     def formula_2023_04_01(person, period, parameters):
+        name = "paid_parental_leave_weekly_rate"
+        entered, amounts = partly_entered_amounts(person, name, period)
+        eligible = _input(person, "paid_parental_leave_eligible", period) & ~entered
+        if entered.any() and not eligible.any():
+            return amounts
         _check_period(period)
-        eligible = _input(person, "paid_parental_leave_eligible", period)
         rates = parameters(period).gov.ird.paid_parental_leave.rates
-        return _weekly_rate(person, period, rates, eligible)
+        # Somebody whose leave is entered needs no rate.
+        whole, _ = entered_amounts(person, "paid_parental_leave", period)
+        rate = _weekly_rate(person, period, rates, eligible, whole)
+        return where(entered, amounts, rate)
+
+    formula_2023_04_01._supports_partial_override_relocation = True
+
+
+class paid_parental_leave_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for paid_parental_leave"
+    unit = NZD
+
+
+class paid_parental_leave_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether paid_parental_leave has a partial per-person override"
 
 
 class paid_parental_leave(Variable):
@@ -252,10 +302,11 @@ class paid_parental_leave(Variable):
         "the rate in force in that week, because section 71N adjusts the rate "
         "each 1 July. The other reading keeps the rate of the first day for "
         "all the weeks. "
-        "The amount is before tax, and nothing else in the model reads it. "
+        "The amount is before tax. In the rest of the model only the income "
+        "test of the Youth Payment and Young Parent Payment reads it. "
         "Income tax, family scheme income, Working for Families (Best Start "
         "and hours of work too), student loan repayments and other payments "
-        "are worked out as if it were not there. In 2026-27, somebody with "
+        "leave it out, and change only if one of those two payments does. In 2026-27, somebody with "
         "$28,600 of wages and $21,087.30 of paid leave has income_tax of "
         "$3,913.00. The law taxes both, $7,603.28, which is $3,690.28 more. "
         "Only ordinary parental leave payments are modelled. Preterm baby "
@@ -264,7 +315,10 @@ class paid_parental_leave(Variable):
         "tax year, and so does a couple. Payments for two different children "
         "in one tax year are not modelled. "
         "When the caller gives a benefit unit with two adults, their weeks "
-        "together cannot be more than 26. Without a given unit the model does "
+        "together cannot be more than 26. The model checks that when it works "
+        "out the payment of at least one of them. The weeks of a partner with an "
+        "entered payment above $0 count too, if the caller gives them. Two "
+        "entered payments stand without this check. Without a given unit the model does "
         "not know who the partner is and checks nothing. "
         "The first period with an amount is 2024 (April 2023 to March 2024). "
         "Earlier periods give 0 because the model has no rates for them, not "
@@ -274,8 +328,12 @@ class paid_parental_leave(Variable):
     reference = [SECTION_71M, SECTION_71J, SECTION_71N]
 
     def formula_2023_04_01(person, period, parameters):
+        name = "paid_parental_leave"
+        entered, amounts = partly_entered_amounts(person, name, period)
+        eligible = _input(person, "paid_parental_leave_eligible", period) & ~entered
+        if entered.any() and not eligible.any():
+            return amounts
         _check_period(period)
-        eligible = _input(person, "paid_parental_leave_eligible", period)
 
         def weeks(name, optional=False):
             return _checked(name, _input(person, name, period), eligible, optional)
@@ -297,8 +355,15 @@ class paid_parental_leave(Variable):
         rates = parameters(period).gov.ird.paid_parental_leave.rates
         taken = min_(taken, rates.entitlement_weeks)
         unit_given = entity_values(person, "benefit_unit_is_explicit", ETERNITY)
-        together = taken + partner_value(person, taken)
-        if (unit_given & (together > rates.entitlement_weeks + WEEKS_TOLERANCE)).any():
+        # An entered payment uses up the couple's weeks as well, if they are given.
+        name = "paid_parental_leave_weeks_taken"
+        own = calculation_amount(_input(person, name, period))
+        with np.errstate(invalid="ignore"):
+            known = entered & (amounts > 0) & (own > 0) & np.isfinite(own)
+        used = where(known, min_(own, rates.entitlement_weeks), taken)
+        together = used + partner_value(person, used)
+        over = together > rates.entitlement_weeks + WEEKS_TOLERANCE
+        if (unit_given & eligible & over).any():
             raise ValueError(
                 "paid_parental_leave_weeks_taken is more than "
                 f"{rates.entitlement_weeks:g} weeks for two partners together. "
@@ -315,4 +380,6 @@ class paid_parental_leave(Variable):
             payment += before_july * _weekly_rate(
                 person, period, june.gov.ird.paid_parental_leave.rates, before_july > 0
             )
-        return payment
+        return where(entered, amounts, payment)
+
+    formula_2023_04_01._supports_partial_override_relocation = True
