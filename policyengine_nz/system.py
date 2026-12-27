@@ -140,6 +140,8 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "youth_payment_tax",
                     "young_parent_payment",
                     "young_parent_payment_tax",
+                    "disability_allowance",
+                    "child_disability_allowance",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(

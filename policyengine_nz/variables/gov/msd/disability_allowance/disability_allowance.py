@@ -8,11 +8,15 @@ from policyengine_core.variables import QuantityType
 from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    entered_amounts,
     has_explicit_input,
 )
+from policyengine_nz.variables.gov.msd.jobseeker.jobseeker_support import _full_time
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
     AMOUNTS as YOUTH_PAYMENTS,
     independent_from_16,
+    partnered_with_youth_grant,
+    youth_payment_grant_mask,
 )
 from policyengine_nz.working_for_families import entity_values
 
@@ -127,8 +131,10 @@ class disability_allowance_section_87_weekly_reduction(Variable):
     label = "Weekly section 87 reduction for overlapping disability entitlement"
     documentation = (
         "Discretionary weekly reduction under section 87 where the person "
-        "receives ACC, Veteran's Support disablement pension, or an analogous "
-        "overseas payment for the same disability. Period-specific."
+        "receives an entitlement under the Accident Compensation Act 2001, a "
+        "disablement pension or an entitlement under Part 3 or 4 of the "
+        "Veterans' Support Act 2014, or an analogous overseas payment for the "
+        "same disability. Period-specific."
     )
     reference = SSA + "DLM6783283.html"
     unit = NZD
@@ -140,8 +146,10 @@ class disability_allowance_expenses_excluded_s86(Variable):
     definition_period = YEAR
     label = "Disability expenses excluded under section 86"
     documentation = (
-        "Whether the claimed costs are excluded under section 86 (contracted "
-        "residential care or Pae Ora Act funded residential care costs). "
+        "Whether the claimed costs are excluded under section 86: contracted "
+        "residential care, or residential care costs of a person whose care or "
+        "accommodation has funding under the Healthy Futures (Pae Ora) Act 2022 "
+        "or, from 4 September 2026, the Disability Support Services Act 2026. "
         "Period-specific."
     )
     reference = SSA + "DLM6783282.html"
@@ -181,7 +189,7 @@ class disability_allowance_dependent_children(Variable):
         "to exclude them. Schedule 2 limits that exclusion to specific parts "
         "of Schedule 4. Exclude children with section 363 payments under the "
         "Oranga Tamariki Act 1989 by keeping them out of the child role or "
-        "entering the count here."
+        "entering the count here. Period-specific."
     )
     reference = SCH5_PT3
 
@@ -262,12 +270,13 @@ def _child_masks(person, period):
     child_role = person.has_role(BenefitUnit.CHILD)
     # As marked, or by a youth payment, as for the other benefits.
     fin_indep = np.asarray(independent_from_16(person, period), dtype=bool)
-    # Schedule 2 "financially independent": receiving a main benefit, or in the
-    # full-time work that ended a Jobseeker Support grant.
-    ended = entity_values(person, "jobseeker_support_ended_by_full_time_work", period)
+    # Schedule 2 "financially independent": receiving a main benefit, or in full
+    # employment, by the hours that Jobseeker Support reads.
+    msd = person.simulation.tax_benefit_system.parameters(period).gov.msd
+    full_time = _full_time(person, period, msd)
     with np.errstate(invalid="ignore"):
         fin_indep = fin_indep | (
-            (_receives_adult_main_benefit(person, period) | ended)
+            (_receives_adult_main_benefit(person, period) | full_time)
             & (age >= FINANCIAL_INDEPENDENCE_MINIMUM_AGE)
         )
     dep_18 = np.asarray(
@@ -288,6 +297,14 @@ def _child_masks(person, period):
     in_child_role = child_role & age_ok & ~fin_indep
     needs_parent = age_ok & (~fin_indep | (age >= DEPENDENT_CHILD_AGE_LIMIT))
     return in_child_role, needs_parent
+
+
+def _partnered(person, period):
+    """Whether each person has a partner. In a couple with a youth grant it is
+    enough that one of them says so, as for the other benefits."""
+    parameters = person.simulation.tax_benefit_system.parameters
+    youth = youth_payment_grant_mask(person, period, parameters)
+    return np.asarray(partnered_with_youth_grant(person, period, youth), dtype=bool)
 
 
 def _family_roles(person, period, partnered, explicit_bu, adult, bu_adult_count):
@@ -316,10 +333,12 @@ def _weekly_income_limit_f64(person, period, parameters) -> np.ndarray:
     lim = parameters(period).gov.msd.disability_allowance.payment_rates.income_limits
     age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
 
-    partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+    partnered = _partnered(person, period)
 
     raw_children = np.asarray(
-        entity_values(person, "disability_allowance_dependent_children", period),
+        _period_only_values(
+            person, "disability_allowance_dependent_children", period, -1
+        ),
         dtype=np.int64,
     )
     if np.any(raw_children < -1):
@@ -482,6 +501,21 @@ class disability_allowance_weekly_income_limit(Variable):
         return _weekly_income_limit_f64(person, period, parameters)
 
 
+class disability_allowance_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for disability_allowance"
+    unit = NZD
+
+
+class disability_allowance_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether disability_allowance has a partial per-person override"
+
+
 class disability_allowance(Variable):
     value_type = float
     entity = Person
@@ -514,6 +548,8 @@ class disability_allowance(Variable):
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
+        # An entered amount stands, and only the others are worked out.
+        entered, amounts = entered_amounts(person, "disability_allowance", period)
         p = parameters(period).gov.msd.disability_allowance.payment_rates
         expenses = calculation_amount(
             _period_only_values(
@@ -575,11 +611,12 @@ class disability_allowance(Variable):
         with np.errstate(invalid="ignore"):
             finite_costs = np.isfinite(unmet) & np.isfinite(s87_red)
             active = eligible_med & ~excluded_s86 & finite_costs & (unmet > 0.0)
+        active &= ~entered
         if not np.any(active):
-            return np.zeros(person.count, dtype=np.float64)
+            return amounts
 
         on_main = _receives_main_benefit(person, period)
-        partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
+        partnered = _partnered(person, period)
         explicit_bu = np.asarray(
             entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool
         )
@@ -711,7 +748,9 @@ class disability_allowance(Variable):
                 np.fmax(0.0, before_s87 - s87_red),
                 0.0,
             )
-        return weekly * WEEKS_IN_YEAR
+        return np.where(entered, amounts, weekly * WEEKS_IN_YEAR)
+
+    formula_2026_04_01._supports_partial_override_relocation = True
 
 
 class receiving_child_disability_allowance(Variable):
@@ -762,6 +801,21 @@ class child_disability_allowance_excluded_s83(Variable):
     reference = SSA + "DLM6783276.html"
 
 
+class child_disability_allowance_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for child_disability_allowance"
+    unit = NZD
+
+
+class child_disability_allowance_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether child_disability_allowance has a partial per-person override"
+
+
 class child_disability_allowance(Variable):
     value_type = float
     entity = Person
@@ -779,6 +833,8 @@ class child_disability_allowance(Variable):
     unit = NZD
 
     def formula_2026_04_01(person, period, parameters):
+        name = "child_disability_allowance"
+        entered, amounts = entered_amounts(person, name, period)
         p = parameters(period).gov.msd.disability_allowance.payment_rates
         raw_count = np.asarray(
             _period_only_values(
@@ -802,7 +858,7 @@ class child_disability_allowance(Variable):
             ),
             dtype=bool,
         )
-        if np.any((raw_count > 0) & excluded):
+        if np.any((raw_count > 0) & excluded & ~entered):
             raise ValueError(
                 "child_disability_allowance_qualifying_children already excludes "
                 "ineligible children. Omit child_disability_allowance_excluded_s83."
@@ -811,4 +867,7 @@ class child_disability_allowance(Variable):
             excluded, 0, np.where(raw_count > 0, raw_count, flag.astype(np.int64))
         )
         rate = float(p.rates.child_disability_allowance_weekly)
-        return n_qualifying.astype(np.float64) * rate * WEEKS_IN_YEAR
+        payment = n_qualifying.astype(np.float64) * rate * WEEKS_IN_YEAR
+        return np.where(entered, amounts, payment)
+
+    formula_2026_04_01._supports_partial_override_relocation = True

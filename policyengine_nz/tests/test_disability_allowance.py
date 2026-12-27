@@ -6,6 +6,8 @@ from policyengine_core.simulations import Simulation
 
 from policyengine_nz.system import NewZealandTaxBenefitSystem
 
+HOURS = "work_hours_per_week"
+
 
 def _sim(situation: dict) -> Simulation:
     return Simulation(
@@ -957,6 +959,19 @@ def test_insurance_and_total_income():
             2600,
             2600,
         ),
+        # Over 971.51 the parent gets nothing, and the payment still waives the
+        # child's own test.
+        (
+            {
+                "age": 17,
+                "receiving_youth_payment": True,
+                "youth_payment_weeks_payable": 14,
+            },
+            52000,
+            971.51,
+            0,
+            2600,
+        ),
         # Income stops the payment, so the parent's 1,000 a week counts.
         (
             {"age": 17, "receiving_youth_payment": True, "employment_income": 17500},
@@ -968,9 +983,15 @@ def test_insurance_and_total_income():
         # The mark ends a child's place at 16 only.
         ({"age": 16, "is_financially_independent": True}, 46800, 870, 0, 2600),
         ({"age": 15, "is_financially_independent": True}, 46800, 971.51, 2600, 2600),
+        # So does work of 30 hours a week, with no grant of any benefit. The
+        # teenager's 720 a week is over 696.60, and the parent's 900 over 870. At 29
+        # hours the parent's 800 counts for both.
+        ({"age": 17, "employment_income": 37440, HOURS: 30}, 46800, 870, 0, 0),
+        ({"age": 17, "employment_income": 37440, HOURS: 29}, 41600, 971.51, 2600, 2600),
+        ({"age": 15, HOURS: 30}, 46800, 971.51, 2600, 2600),
     ],
 )
-def test_a_teenagers_own_youth_payment(teen, income, limit, parent, own):
+def test_a_teenagers_own_benefit_or_work(teen, income, limit, parent, own):
     sim = _sim(
         {
             "people": {
@@ -983,6 +1004,76 @@ def test_a_teenagers_own_youth_payment(teen, income, limit, parent, own):
     limits = sim.calculate("disability_allowance_weekly_income_limit", 2027)
     assert limits[0] == pytest.approx(limit)
     assert sim.calculate("disability_allowance", 2027) == pytest.approx([parent, own])
+
+
+def _pair(**teenager):
+    """A worker of 20 with 1,350 a week, over the couple's 1,295.11, and a partner of 17."""
+    return {
+        "worker": _claim(20, employment_income=70200),
+        "teen": _claim(17, 0, has_partner=True, **teenager),
+    }
+
+
+def test_a_youth_couple_that_only_the_teenager_reports():
+    # The other benefits take a couple with a youth grant from either partner.
+    grant = {
+        "receiving_youth_payment": True,
+        "youth_payment_weeks_payable": 4,
+        "youth_payment_weekly_income_excluding_child_support": 0,
+    }
+    for given, limit, expected in ((grant, 1295.11, 2600), ({}, 870, 0)):
+        units = {"u": {"adults": ["worker", "teen"]}}
+        homes = {"h": {"members": ["worker", "teen"]}}
+        sim = _sim(
+            {"people": _pair(**given), "benefit_units": units, "households": homes}
+        )
+        limits = sim.calculate("disability_allowance_weekly_income_limit", 2027)
+        assert limits[0] == pytest.approx(limit)
+        assert sim.calculate("disability_allowance", 2027)[0] == expected
+
+
+def test_a_child_count_holds_for_its_own_year_whoever_else_enters_one():
+    # 900 a week is over 870. A count of 2027 would give 971.51 in 2028.
+    count = "disability_allowance_dependent_children"
+    claim = {
+        "disability_allowance_eligible_disability": True,
+        "disability_allowance_weekly_expenses": 100,
+        "disability_allowance_weekly_assessable_income": 900,
+    }
+    a = {"age": {"2028": 35}, count: {"2027": 1}}
+    a |= {name: {"2028": value} for name, value in claim.items()}
+    b = {"age": {"2028": 35}, count: {"2028": 1}}
+    for people in ({"a": a}, {"a": a, "b": b}):
+        assert _sim({"people": people}).calculate("disability_allowance", 2028)[0] == 0
+
+
+@pytest.mark.parametrize("entered", [0, 1000])
+@pytest.mark.parametrize(
+    "name,claim,paid",
+    [
+        ("disability_allowance", _claim(35), 2600),
+        (
+            "child_disability_allowance",
+            {"age": {"2027": 35}, "receiving_child_disability_allowance": {"2027": 1}},
+            3246.36,
+        ),
+    ],
+)
+def test_an_allowance_entered_for_one_person(name, claim, paid, entered):
+    people = {"a": {**claim, name: {"2027": entered}}, "b": claim, "c": _claim(35, 0)}
+    results = _sim({"people": people}).calculate(name, 2027)
+    assert results == pytest.approx([entered, paid, 0])
+    # The person's own inputs aren't checked.
+    count = {"child_disability_allowance_qualifying_children": {"2027": 1}}
+    excluded = {"child_disability_allowance_excluded_s83": {"2027": True}}
+    unlinked_child = {**_claim(8), **count, **excluded}
+    for given in (unlinked_child, {**unlinked_child, name: {"2027": entered}}):
+        sim = _sim({"people": {"a": given, "b": claim}})
+        if name not in given:
+            with pytest.raises(ValueError):
+                sim.calculate(name, 2027)
+    results = sim.calculate(name, 2027)
+    assert results == pytest.approx([entered, paid])
 
 
 def test_a_young_parent_payment_waives_the_income_test():
