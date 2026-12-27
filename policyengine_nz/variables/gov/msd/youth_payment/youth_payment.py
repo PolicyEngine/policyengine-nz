@@ -579,6 +579,19 @@ def independent_from_16(person, period):
     )
 
 
+def has_young_parent_payment(person, period) -> np.ndarray:
+    """Whether each person's Young Parent Payment is above $0.
+
+    It is calculated only if somebody has that grant without an entered amount.
+    """
+    name = "young_parent_payment"
+    entered, amounts = entered_amounts(person, name, period)
+    granted = _period_only_values(person, f"receiving_{name}", period, False)
+    if np.any(granted & ~entered):
+        return entity_values(person, name, period) > 0
+    return entered & (amounts > 0)
+
+
 def youth_payment_grant_mask(person, period, parameters) -> np.ndarray:
     """Main benefit for the year, before the income test, for a partner's rate."""
     held = np.zeros(person.count, dtype=bool)

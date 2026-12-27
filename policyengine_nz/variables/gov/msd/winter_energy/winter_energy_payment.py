@@ -11,6 +11,7 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    has_young_parent_payment,
     independent_from_16,
 )
 from policyengine_nz.working_for_families import entity_values
@@ -81,7 +82,7 @@ class WinterEnergyQualifyingBenefitStatus(Enum):
 class WinterEnergyDependentChildStatus(Enum):
     AUTOMATIC = (
         "Inferred from non-independent benefit unit children under 18 in the "
-        "same household or is_sole_parent"
+        "same household, is_sole_parent or a Young Parent Payment above $0"
     )
     HAS_CHILDREN = "Has one or more dependent children"
     NO_CHILDREN = "Has no dependent children"
@@ -137,8 +138,9 @@ class winter_energy_payment_dependent_child_status(Variable):
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
         "Part 8 clause 1(b). AUTOMATIC treats an adult in a benefit unit with "
-        "a child-role member aged under 18 in the same household, or anyone with "
-        "is_sole_parent=True, as having dependent children. It leaves out a "
+        "a child-role member aged under 18 in the same household, and anyone with "
+        "is_sole_parent=True or a Young Parent Payment above $0, as having "
+        "dependent children. It leaves out a "
         "member of 16 or 17 who is financially independent, as entered or by "
         "their own youth payment."
     )
@@ -363,7 +365,7 @@ class winter_energy_payment_has_dependent_children(Variable):
         )
         # Section 56 grants a Young Parent Payment only to somebody with a
         # dependent child, whether or not the child is in the run.
-        young_parent = entity_values(person, "young_parent_payment", period) > 0
+        young_parent = has_young_parent_payment(person, period)
         auto = (adult & has_same_bu_hh_dep_child) | sole_parent | young_parent
         status = entity_values(
             person, "winter_energy_payment_dependent_child_status", period
