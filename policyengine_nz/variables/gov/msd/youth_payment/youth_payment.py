@@ -583,14 +583,16 @@ def has_young_parent_payment(person, period) -> np.ndarray:
     """Whether each person has a Young Parent Payment, as granted or as entered.
 
     Section 56 grants one only to somebody with a dependent child, so this
-    answers that question without working out the payment.
+    answers that question without working out the payment. As for the payment, a
+    grant counts from 1 April 2026.
     """
     entered, amounts = entered_amounts(person, "young_parent_payment", period)
     granted = _period_only_values(
         person, "receiving_young_parent_payment", period, False
     )
     weeks = _period_only_values(person, "youth_payment_weeks_payable", period, -1.0)
-    return (granted & (weeks != 0)) | (entered & (amounts > 0))
+    counts = granted & (weeks != 0) & (period.start.date >= FIRST_RATES)
+    return counts | (entered & (amounts > 0))
 
 
 def youth_payment_grant_mask(person, period, parameters) -> np.ndarray:

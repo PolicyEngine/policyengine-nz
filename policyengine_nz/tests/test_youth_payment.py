@@ -764,6 +764,25 @@ def test_an_earlier_period_reads_an_entered_amount_and_not_a_grant(system):
         assert granted["in_work_tax_credit"] > 0
 
 
+@pytest.mark.parametrize(
+    "year, income, payment, rate",
+    [(2025, 0, 0, 450), (2027, 0, 27_119.04, 700), (2027, 52 * 335, 0, 700)],
+)
+def test_the_winter_rate_of_a_young_parent_on_another_benefit(
+    system, year, income, payment, rate
+):
+    # Part 8, with 22 x ceil_cent(rate / 22). A grant counts from April 2026, and
+    # then also when income takes the whole payment.
+    young = {"age": 19, YPP: True, "employment_income": income}
+    young["winter_energy_payment_receiving_other_qualifying_benefit"] = True
+    expected = {
+        "young_parent_payment": [payment],
+        "winter_energy_payment_rate": [rate],
+        "winter_energy_payment": [{450: 450.12, 700: 700.04}[rate]],
+    }
+    _assert_results(system, _family(young), expected, year)
+
+
 def test_a_grant_and_weeks_hold_for_their_own_year_only(system):
     families = {
         "grant": _family({"age": {"2027": 17, "2028": 17}, YP: True}),
@@ -1633,8 +1652,9 @@ def test_a_care_benefit_elsewhere_in_a_period_from_1_april(system):
         simulation.calculate("young_parent_payment", "year:2026-04")
 
 
-def test_the_winter_rate_needs_no_payment_worked_out(system):
-    # Part 8: 700 for a couple or with a child. The grant itself stands for one.
+def test_the_winter_rate_does_not_read_care_benefits_for_a_youth_grant(system):
+    # Part 8: 700 for a couple or with a child. A Young Parent Payment grant
+    # stands for one, unless it has no weeks.
     orphan = {"age": 1, "receiving_orphans_benefit": True}
     entitled = {"winter_energy_payment_payable": True}
     teen = {"age": 17, YP: True, **entitled}
