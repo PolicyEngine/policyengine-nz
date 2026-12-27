@@ -701,6 +701,52 @@ def test_supported_living_payment_before_its_first_year_needs_an_amount():
     assert _rebates(home)[0] == pytest.approx(628)
 
 
+YOUTH_GRANT = "receiving_youth_payment"
+PARENT_GRANT = "receiving_young_parent_payment"
+
+
+def test_the_youth_payments_count_with_their_tax():
+    # 14,000 + 27,119.04 + tax of 4,428.89 = 45,547.93: a cut of 1,542.
+    parent = _claimant(
+        2_560,
+        2028,
+        age={"2027": 19, "2028": 20},
+        employment_income={"2027": 14_000},
+        **{PARENT_GRANT: {"2027": True}},
+    )
+    # 14,800 + 16,874.00 + tax of 2,255.70 = 33,929.70: a cut of 89.
+    youth = _claimant(
+        1_360,
+        2028,
+        age={"2027": 17, "2028": 18},
+        employment_income={"2027": 14_800},
+        **{YOUTH_GRANT: {"2027": True}},
+    )
+    assert _rebates({"people": {"p": parent, "y": youth}}, 2028) == _approx(58, 711)
+
+
+@pytest.mark.parametrize("amount", ["youth_payment", "young_parent_payment"])
+def test_an_earlier_youth_payment_counts_when_its_amount_is_entered(amount):
+    # 30,000 + 10,000 + tax of 1,173.18 = 41,173.18: a cut of 995.
+    entered = {amount: {"2026": 10_000}, "employment_income": {"2026": 30_000}}
+    person = _claimant(2_560, age=_ages(19), **entered)
+    assert _rebates({"people": {"p": person}}) == _approx(605)
+
+
+@pytest.mark.parametrize("grant", [YOUTH_GRANT, PARENT_GRANT])
+def test_a_youth_grant_is_income_of_its_own_year_only(grant):
+    def rebate(year, grant_year):
+        ages = {str(y): 17 for y in (2026, 2027, 2028)}
+        person = _claimant(1_360, year, age=ages, **{grant: {grant_year: True}})
+        return _rebates({"people": {"p": person}}, year)
+
+    # Below the threshold with 16,874.00 or 27,119.04 and the tax.
+    assert rebate(2028, "2027") == _approx(800)
+    for year, grant_year in ((2028, "2026"), (2027, "2026"), (2028, "2028")):
+        with pytest.raises(ValueError, match=f"income of {year - 1}, and none was"):
+            rebate(year, grant_year)
+
+
 def test_a_partner_in_care_brings_the_ratepayer_a_payment():
     # 52 x 424.60 less 30% x (10,000 - 8,320) = 21,575.20, and tax of 3,252.92.
     # With 10,000 invested: 34,828.12, a cut of 202.
@@ -935,3 +981,78 @@ def test_orphans_benefit_is_not_the_carers_income():
     assert sim.calculate("rates_rebate", 2028)[0] == pytest.approx(704)
     assert sim.calculate("orphans_benefit", 2027)[1] == pytest.approx(15_788.24)
     assert sim.calculate("in_work_tax_credit", 2027)[0] == pytest.approx(7_670)
+
+
+@pytest.mark.parametrize("grant", [YOUTH_GRANT, PARENT_GRANT])
+@pytest.mark.parametrize("year", [2027, 2028])
+def test_an_ignored_grant_does_not_require_a_prior_age(grant, year):
+    # Section 3. (1,360 - 160) x 2/3 - floor((35,000 - 33,210) / 8)
+    # = 800 - 223 = 577. No rates for 2026 and no carry-over into 2027.
+    wages = {"employment_income": {str(year - 1): 35_000}}
+    for given in ({}, {grant: {"2026": True}}):
+        claimant = _claimant(1_360, year, **wages, **given)
+        assert _rebates({"people": {"p": claimant}}, year) == _approx(577)
+
+
+@pytest.mark.parametrize(
+    "teen, expected",
+    [
+        ({"age": 17}, 800),
+        ({"age": 17, YOUTH_GRANT: True}, 800),
+        ({"age": 17, YOUTH_GRANT: True, "youth_payment_weeks_payable": 10}, 800),
+        ({"age": 17, PARENT_GRANT: True}, 800),
+        # 18 since 1 October, so 17 on 1 July.
+        ({"age": 18, YOUTH_GRANT: True, "youth_payment_weeks_payable": 52}, 800),
+        ({"age": 17, "is_financially_independent": True}, 738),
+        # The mark counts at 16 and 17 on 1 July only.
+        ({"age": 15, "is_financially_independent": True}, 800),
+        (
+            {
+                "age": 16,
+                "is_financially_independent": True,
+                "child_birth_date": "2010-07-01",
+            },
+            738,
+        ),
+        (
+            {
+                "age": 16,
+                "is_financially_independent": True,
+                "child_birth_date": "2010-07-02",
+            },
+            800,
+        ),
+    ],
+)
+def test_a_youth_payment_leaves_a_dependant(teen, expected):
+    # Section 2(1) "dependant" counts (a) a financially dependent child and (b)
+    # another relative who receives a benefit. One dependant adds 500 to 33,210,
+    # so an income of 33,710 takes nothing off (1,360 - 160) x 2/3 = 800.
+    # Without one, 500 // 8 = 62 comes off: 738.
+    parent = _claimant(1_360, **{INCOME: 33_710})
+    home = _home({"p": parent}, {"t": _person(**teen)})
+    assert _rebates(home) == _approx(expected, 0)
+
+
+@pytest.mark.parametrize("status", ["is_financially_independent", "has_partner"])
+@pytest.mark.parametrize("entered, expected", [({}, 738), ({DEPENDANTS: 1}, 800)])
+def test_a_relative_with_a_benefit_can_need_the_number_entered(
+    status, entered, expected
+):
+    # Section 2(1) "dependant" (b) counts the teenager, and the count leaves out a
+    # marked or partnered one. The same 800 and 800 - 62 as above.
+    parent = _claimant(1_360, **{INCOME: 33_710}, **entered)
+    teen = _person(age=17, **{YOUTH_GRANT: True, status: True})
+    assert _rebates(_home({"p": parent}, {"t": teen})) == _approx(expected, 0)
+
+
+@pytest.mark.parametrize(
+    "youth", [{YOUTH_GRANT: {"2027": True}}, {"youth_payment": {"2027": 5_000}}]
+)
+def test_a_youth_payment_is_no_income_of_another_claimant(youth):
+    # The recipient has less than 33,210, so (1,360 - 160) x 2/3 = 800.
+    recipient = _claimant(1_360, 2028, age={"2027": 17, "2028": 18}, **youth)
+    assert _rebates({"people": {"r": recipient}}, 2028) == _approx(800)
+    other = _claimant(1_360, 2028, age={"2027": 40, "2028": 41})
+    with pytest.raises(ValueError, match="income of 2027, and none was"):
+        _rebates({"people": {"r": recipient, "o": other}}, 2028)

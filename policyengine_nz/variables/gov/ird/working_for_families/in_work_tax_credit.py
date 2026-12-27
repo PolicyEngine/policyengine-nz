@@ -100,11 +100,14 @@ class in_work_tax_credit_excluded_payment(Variable):
     definition_period = YEAR
     label = "Receives a payment that section MD 8 excludes"
     documentation = (
-        "Whether the person receives a main benefit other than the Jobseeker "
-        "Support that receiving_jobseeker_support records (section MD 8(a)), "
+        "Whether the person receives a main benefit that the model doesn't "
+        "read for itself (section MD 8(a)), "
         "or a student basic grant and independent circumstances grant (section "
         "MD 8(b)). It blocks only the In-Work Tax Credit, for the person and "
-        "their partner."
+        "their partner. The model reads receiving_jobseeker_support and any "
+        "amount of sole_parent_support, supported_living_payment, youth_payment "
+        "or young_parent_payment. It calculates the last three from 1 April "
+        "2026, so they no longer need to be entered here from then on."
     )
     reference = ACT + "DLM1518530.html"
 
@@ -228,6 +231,9 @@ class in_work_tax_credit_eligible(Variable):
             else slp_paid
             | entity_values(members, "receiving_supported_living_payment", period)
         )
+        youth_support_paid = (entity_values(members, "youth_payment", period) > 0) | (
+            entity_values(members, "young_parent_payment", period) > 0
+        )
         excluded = family_any(
             family,
             caregiver
@@ -245,6 +251,7 @@ class in_work_tax_credit_eligible(Variable):
                 )
                 | sps_excluded
                 | slp_excluded
+                | youth_support_paid
                 | entity_values(members, "in_work_tax_credit_excluded_payment", period)
             ),
         )

@@ -198,6 +198,8 @@ def _validated_s4_salary_or_wages(person, period):
         ("jobseeker_support", "jobseeker_support_tax"),
         ("sole_parent_support", "sole_parent_support_tax"),
         ("supported_living_payment", "supported_living_payment_tax"),
+        ("youth_payment", "youth_payment_tax"),
+        ("young_parent_payment", "young_parent_payment_tax"),
     ):
         b_net = _exact_float64_variable(person, net_name, period)
         b_tax = _exact_float64_variable(person, tax_name, period)

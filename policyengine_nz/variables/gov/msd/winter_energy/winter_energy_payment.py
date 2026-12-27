@@ -10,6 +10,10 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    has_young_parent_payment,
+    independent_from_16,
+)
 from policyengine_nz.working_for_families import entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
@@ -78,7 +82,7 @@ class WinterEnergyQualifyingBenefitStatus(Enum):
 class WinterEnergyDependentChildStatus(Enum):
     AUTOMATIC = (
         "Inferred from non-independent benefit unit children under 18 in the "
-        "same household or is_sole_parent"
+        "same household, is_sole_parent or a Young Parent Payment"
     )
     HAS_CHILDREN = "Has one or more dependent children"
     NO_CHILDREN = "Has no dependent children"
@@ -92,8 +96,10 @@ class winter_energy_payment_receiving_other_qualifying_benefit(Variable):
     documentation = (
         "Whether the person receives a payable qualifying main benefit not yet "
         "individually modelled in policyengine-nz (such as "
-        "Youth Payment, Young Parent Payment, or "
-        "Emergency Benefit) under section 71 and section 72(1)."
+        "an emergency benefit) under section 71 and "
+        "section 72(1). Until 1 April 2026 that includes the Youth Payment and "
+        "Young Parent Payment, unless their amount is entered for a period from "
+        "1 April 2022. From 1 April 2026 the model calculates both."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
 
@@ -108,8 +114,9 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
     documentation = (
         "Whether the person receives a qualifying benefit that is payable "
         "(section 72(1)). From 1 April 2022, AUTOMATIC checks for a positive "
-        "amount of nz_superannuation, jobseeker_support or sole_parent_support, "
-        "and of supported_living_payment. For earlier periods it checks "
+        "amount of nz_superannuation, jobseeker_support, sole_parent_support, "
+        "supported_living_payment, youth_payment or young_parent_payment. For "
+        "earlier periods it checks "
         "receiving_nz_super, receiving_jobseeker_support, "
         "receiving_sole_parent_support or receiving_supported_living_payment. "
         "Supported Living Payment rates start on 1 April 2026, so from 1 April "
@@ -131,9 +138,11 @@ class winter_energy_payment_dependent_child_status(Variable):
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
         "Part 8 clause 1(b). AUTOMATIC treats an adult in a benefit unit with "
-        "a child-role member aged under 18 in the same household who is not "
-        "marked is_financially_independent, or anyone with "
-        "is_sole_parent=True, as having dependent children."
+        "a child-role member aged under 18 in the same household, and anyone with "
+        "is_sole_parent=True or a Young Parent Payment, as having dependent "
+        "children. It leaves out a "
+        "member of 16 or 17 who is financially independent, as entered or by "
+        "their own youth payment."
     )
     reference = SCH4_PT8
 
@@ -328,15 +337,14 @@ class winter_energy_payment_has_dependent_children(Variable):
     label = "Has dependent children for Winter Energy Payment"
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
-        "Part 8. Set winter_energy_payment_dependent_child_status to override."
+        "Part 8. A person with a Young Parent Payment has one. Set "
+        "winter_energy_payment_dependent_child_status to override."
     )
     reference = SCH4_PT8
 
     def formula(person, period, parameters):
         age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-        fin_indep = np.asarray(
-            entity_values(person, "is_financially_independent", period), dtype=bool
-        )
+        fin_indep = np.asarray(independent_from_16(person, period), dtype=bool)
         adult = person.has_role(BenefitUnit.ADULT)
         child_role = person.has_role(BenefitUnit.CHILD)
         with np.errstate(invalid="ignore"):
@@ -355,7 +363,10 @@ class winter_energy_payment_has_dependent_children(Variable):
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
-        auto = (adult & has_same_bu_hh_dep_child) | sole_parent
+        # Section 56 grants a Young Parent Payment only to somebody with a
+        # dependent child, whether or not the child is in the run.
+        young_parent = has_young_parent_payment(person, period)
+        auto = (adult & has_same_bu_hh_dep_child) | sole_parent | young_parent
         status = entity_values(
             person, "winter_energy_payment_dependent_child_status", period
         )
@@ -532,6 +543,12 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         sps = np.asarray(
             entity_values(person, "sole_parent_support", period), dtype=np.float64
         )
+        yp = np.asarray(
+            entity_values(person, "youth_payment", period), dtype=np.float64
+        )
+        ypp = np.asarray(
+            entity_values(person, "young_parent_payment", period), dtype=np.float64
+        )
         if period.start.date >= date(2026, 4, 1):
             slp = np.asarray(
                 entity_values(person, "supported_living_payment", period),
@@ -555,7 +572,15 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
                 with np.errstate(invalid="ignore"):
                     slp_qual = (slp_direct > 0.0) | slp_flag
         with np.errstate(invalid="ignore"):
-            auto = (js > 0.0) | (sps > 0.0) | slp_qual | pension | other
+            auto = (
+                (js > 0.0)
+                | (sps > 0.0)
+                | slp_qual
+                | (yp > 0.0)
+                | (ypp > 0.0)
+                | pension
+                | other
+            )
     else:
         js_flag = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
