@@ -1633,19 +1633,26 @@ def test_a_care_benefit_elsewhere_in_a_period_from_1_april(system):
         simulation.calculate("young_parent_payment", "year:2026-04")
 
 
-def test_the_winter_rate_reads_a_care_benefit_only_for_a_young_parent(system):
-    # Part 8: 700 for a couple. Only a Young Parent Payment asks about the child.
+def test_the_winter_rate_needs_no_payment_worked_out(system):
+    # Part 8: 700 for a couple or with a child. The grant itself stands for one.
     orphan = {"age": 1, "receiving_orphans_benefit": True}
     entitled = {"winter_energy_payment_payable": True}
     teen = {"age": 17, YP: True, **entitled}
     partner = {"age": 20, "has_partner": True, **entitled}
     entered = _family({"age": 19, "young_parent_payment": 9_000}, children=[orphan])
-    families = {"a": _family(teen, partner, children=[orphan]), "b": entered}
+    mother = {"age": 19, YPP: True}
+    families = {
+        "a": _family(teen, partner, children=[orphan]),
+        "b": entered,
+        "no weeks": _family({**mother, WEEKS: 0}),
+        "52 weeks": _family({**mother, WEEKS: 52}),
+    }
     simulation = _simulate(system, families, "year:2026-04")
     name = "winter_energy_payment_rate"
     rates = _by_family(simulation, families, name, "year:2026-04")
     assert rates["a"][:2] == pytest.approx([700, 700])
-    assert rates["b"][0] == pytest.approx(700)
+    assert rates["b"][0] == rates["52 weeks"][0] == pytest.approx(700)
+    assert rates["no weeks"] == pytest.approx([450])
 
 
 @pytest.mark.parametrize("first", ["recipient", "partner"])

@@ -82,7 +82,7 @@ class WinterEnergyQualifyingBenefitStatus(Enum):
 class WinterEnergyDependentChildStatus(Enum):
     AUTOMATIC = (
         "Inferred from non-independent benefit unit children under 18 in the "
-        "same household, is_sole_parent or a Young Parent Payment above $0"
+        "same household, is_sole_parent or a Young Parent Payment"
     )
     HAS_CHILDREN = "Has one or more dependent children"
     NO_CHILDREN = "Has no dependent children"
@@ -139,8 +139,8 @@ class winter_energy_payment_dependent_child_status(Variable):
         "Whether the person has one or more dependent children for Schedule 4 "
         "Part 8 clause 1(b). AUTOMATIC treats an adult in a benefit unit with "
         "a child-role member aged under 18 in the same household, and anyone with "
-        "is_sole_parent=True or a Young Parent Payment above $0, as having "
-        "dependent children. It leaves out a "
+        "is_sole_parent=True or a Young Parent Payment, as having dependent "
+        "children. It leaves out a "
         "member of 16 or 17 who is financially independent, as entered or by "
         "their own youth payment."
     )
@@ -337,7 +337,7 @@ class winter_energy_payment_has_dependent_children(Variable):
     label = "Has dependent children for Winter Energy Payment"
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
-        "Part 8. A person with a Young Parent Payment above $0 has one. Set "
+        "Part 8. A person with a Young Parent Payment has one. Set "
         "winter_energy_payment_dependent_child_status to override."
     )
     reference = SCH4_PT8
