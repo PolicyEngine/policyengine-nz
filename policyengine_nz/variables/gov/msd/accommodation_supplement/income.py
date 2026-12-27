@@ -385,7 +385,12 @@ class accommodation_supplement_weekly_income_level(Variable):
         "sole parents. Regulation 18(3)(c) retains Income Test 1 for a partnered "
         "person assessed at a sole-parent rate under Schedule 4 Part 1 clause 6. "
         "The formula uses the dated Schedule 4 Part 1 rates available from April "
-        "2022."
+        "2022. Regulation 18(3) does not name community spouses. We use the "
+        "single or sole-parent level under (a) or (b), consistent with the "
+        "single base rate in regulation 17(2)(i) and own income in 18(2A). "
+        "Reading (c) as retaining the couple rate because they remain partnered "
+        "could pay up to $93.25 more per week in 2027 ($52.75 with a child) "
+        "before rounding."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96265/"
 
@@ -396,6 +401,7 @@ class accommodation_supplement_weekly_income_level(Variable):
         partnered = entity_values(
             person, "accommodation_supplement_is_partnered", period
         )
+        partnered = partnered & ~regulation_community_spouse(person, period, parameters)
         has_children = schedule_4_included_children(person, period) > 0
         clause_6 = partnered & sole_parent & has_children
         youngest_14 = entity_values(
