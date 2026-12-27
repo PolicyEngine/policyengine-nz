@@ -101,19 +101,26 @@ class family_scheme_income(Variable):
     documentation = (
         "Employment income, plus self-employment and investment income each "
         "floored at zero, plus (from 1 April 2022) NZ Superannuation (section "
-        "CF 1(1)(e)), Jobseeker Support, Sole Parent Support and Supported "
-        "Living Payment (section CF 1(1)(c)) together with jobseeker_support_tax, "
-        "sole_parent_support_tax and supported_living_payment_tax "
-        "(Social Security Act 2018 section 351(b)(iv)), "
-        "each rounded to the nearest cent and added in whole cents. Section "
+        "CF 1(1)(e)), Jobseeker Support, Sole Parent Support, Supported Living "
+        "Payment, Youth Payment and Young Parent Payment (section CF 1(1)(c)), "
+        "each together with the income tax the model assumes MSD pays on it: "
+        "jobseeker_support_tax, sole_parent_support_tax, "
+        "supported_living_payment_tax, youth_payment_tax and "
+        "young_parent_payment_tax (Social Security Act 2018 section "
+        "351(b)(iv)). "
+        "Each amount is rounded to the nearest cent and added in whole cents. Section "
         "MB 3(2) ignores an activity that makes a net loss, so a loss cannot "
         "offset other income or a partner's income. The model treats a "
         "person's self-employment as one activity and their investments as "
         "another, unless self_employment_activity_losses or "
         "investment_activity_losses gives the losses of separate activities. "
         "Before 1 April 2022 the model excludes benefits and raises for "
-        "flagged recipients. From then until 1 April 2026 each flagged "
+        "people that the inputs of NZ Superannuation, Jobseeker Support, Sole "
+        "Parent Support and Supported Living Payment mark as recipients. From "
+        "then until 1 April 2026 each flagged "
         "Supported Living Payment recipient needs a positive entered payment. "
+        "A flag for the Youth Payment or Young Parent Payment raises nothing: "
+        "before 1 April 2026 it pays $0 unless an amount is entered. "
         "Protected months (sections MD 14 and MG 4) "
         "are not modelled. Other unmodelled main benefits and section MB "
         "adjustments are not yet included."
@@ -172,6 +179,10 @@ class family_scheme_income(Variable):
         sole_parent_tax = amount("sole_parent_support_tax")
         slp = amount("supported_living_payment")
         slp_tax = amount("supported_living_payment_tax")
+        youth = amount("youth_payment")
+        youth_tax = amount("youth_payment_tax")
+        young_parent = amount("young_parent_payment")
+        young_parent_tax = amount("young_parent_payment_tax")
         return stored(
             add_cents(
                 employment,
@@ -184,6 +195,10 @@ class family_scheme_income(Variable):
                 sole_parent_tax,
                 slp,
                 slp_tax,
+                youth,
+                youth_tax,
+                young_parent,
+                young_parent_tax,
             ),
             100,
         )

@@ -6,6 +6,11 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     has_explicit_input,
 )
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    independent_from_16,
+    partnered_with_youth_grant,
+    youth_payment_grant_mask,
+)
 from policyengine_nz.working_for_families import (
     entity_values,
     orphans_or_unsupported_child_paid,
@@ -18,11 +23,14 @@ MINIMUM_AGE = 16
 
 def _children_under(person, period, age_limit):
     """Count the child-role members of each person's benefit unit under an age,
-    excluding children paid Orphan's Benefit or Unsupported Child's Benefit
-    (Social Security Act 2018 Schedule 4 Part 1 clause 7)."""
+    excluding a financially independent person of 16 or 17 (Social Security Act
+    2018 Schedule 2) and children paid Orphan's Benefit or Unsupported Child's
+    Benefit (Schedule 4 Part 1 clause 7)."""
     ob_ucb_paid = orphans_or_unsupported_child_paid(person, period)
     return person.benefit_unit.sum(
-        (entity_values(person, "age", period) < age_limit) & ~ob_ucb_paid,
+        (entity_values(person, "age", period) < age_limit)
+        & ~ob_ucb_paid
+        & ~independent_from_16(person, period),
         role=BenefitUnit.CHILD,
     )
 
@@ -113,9 +121,12 @@ class jobseeker_dependent_child_status(Variable):
         "whether the youngest is at least 14 (clause 1(e)). AUTOMATIC, the default, "
         "counts the members in the child role of an adult's benefit unit aged under "
         "18, treating unset age as 0. It excludes children for whom the model "
-        "pays Orphan's Benefit or Unsupported Child's Benefit. Override it for "
-        "other exceptions, such as a financially independent 16 "
-        "or 17 year old. A value set for one person classifies that person only. "
+        "pays Orphan's Benefit or Unsupported Child's Benefit, and a 16- or "
+        "17-year-old who is financially independent: marked "
+        "is_financially_independent, or with an own Youth Payment or Young "
+        "Parent Payment above $0 that covers more than half of the year's days "
+        "at those ages. Override it for other exceptions. "
+        "A value set for one person classifies that person only. "
         "For a couple, a dependent child of either partner counts, so either "
         "partner's value can change what both receive."
     )
@@ -171,8 +182,9 @@ class jobseeker_partner_has_main_benefit(Variable):
         "Whether the person's partner has a main benefit in their own right "
         "(Schedule 4 Part 1 clause 1(g)). Set it for a partner outside the benefit "
         "unit or on a benefit the model does not compute. A partner linked in the "
-        "same benefit unit who receives Jobseeker Support or Supported Living "
-        "Payment counts without it, and a linked partner who receives NZ "
+        "same benefit unit who receives Jobseeker Support, Supported Living "
+        "Payment, Youth Payment or Young Parent Payment counts without it, and a "
+        "linked partner who receives NZ "
         "Superannuation counts under clause 1(h) "
         "whatever this input says, since section 18 bars both in their own right. "
         "A linked partner set to receive both counts under clause 1(g). "
@@ -473,9 +485,8 @@ class jobseeker_support(Variable):
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
-        has_partner = np.asarray(
-            entity_values(person, "has_partner", period), dtype=bool
-        )
+        receiving_youth = youth_payment_grant_mask(person, period, parameters)
+        has_partner = partnered_with_youth_grant(person, period, receiving_youth)
         partnered = has_partner & ~sole_parent
 
         # Link partners only in a benefit unit of exactly two adults, both
@@ -549,7 +560,10 @@ class jobseeker_support(Variable):
         # another benefit can take over a grant that full-time work ends.
         partner_jobseeker = with_partner & (partner_sum(receiving) > 0)
         partner_slp = with_partner & (partner_sum(receiving_slp.astype(int)) > 0)
-        linked_benefit = partner_jobseeker | with_sps_partner | partner_slp
+        partner_youth = with_partner & (partner_sum(receiving_youth.astype(int)) > 0)
+        linked_benefit = (
+            partner_jobseeker | with_sps_partner | partner_slp | partner_youth
+        )
         linked_super = with_partner & (partner_sum(receiving_super) > 0)
         # A linked partner's award decides before either input. Section 18 bars a
         # main benefit together with NZ Superannuation or a veteran's pension.

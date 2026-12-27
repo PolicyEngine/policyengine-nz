@@ -11,10 +11,15 @@ from policyengine_nz.variables.gov.ird.income_tax.taxable_income import (
 )
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    entered_amounts,
     has_explicit_input,
+)
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    FIRST_RATES,
 )
 from policyengine_nz.working_for_families import (
     EIGHTEEN_YEARS,
+    SIXTEEN_YEARS,
     add_cents,
     add_months,
     birth_dates,
@@ -48,6 +53,15 @@ BENEFITS = {
     "receiving_supported_living_payment": (
         "supported_living_payment",
         "supported_living_payment_tax",
+    ),
+}
+# These grants hold for the year they are given for and no other. Before
+# FIRST_RATES they pay nothing, so only an entered amount counts.
+YOUTH_BENEFITS = {
+    "receiving_youth_payment": ("youth_payment", "youth_payment_tax"),
+    "receiving_young_parent_payment": (
+        "young_parent_payment",
+        "young_parent_payment_tax",
     ),
 }
 # The Supported Living Payment flag counts from this day. For an earlier year
@@ -97,6 +111,15 @@ def _amount_was_entered(person, name, year) -> bool:
     )
 
 
+def _grant_applies(person, flag, year):
+    """Only youth grants need rates and an input for this exact year."""
+    if flag not in person.simulation.tax_benefit_system.variables:
+        return False
+    return flag not in YOUTH_BENEFITS or (
+        year.start.date >= FIRST_RATES and has_explicit_input(person, flag, year)
+    )
+
+
 def _income_was_entered(person, year) -> bool:
     """Whether the run has an income input that counts for the tax year.
 
@@ -114,6 +137,18 @@ def _income_was_entered(person, year) -> bool:
         if name in variables
         for given in person.get_holder(name).get_input_periods(simulation.branch_name)
     )
+
+
+def _has_youth_income(person, year):
+    """Whether each person has a youth grant or an entered youth payment."""
+    held = np.zeros(person.count, dtype=bool)
+    for flag, payments in YOUTH_BENEFITS.items():
+        if _grant_applies(person, flag, year):
+            held |= entity_values(person, flag, year)
+        for name in payments:
+            entered, amounts = entered_amounts(person, name, year)
+            held |= entered & (amounts > 0)
+    return held
 
 
 def _received_cents(population, name, year):
@@ -155,11 +190,11 @@ def _own_income_cents(person, year, needed):
                 "rates_rebate_household_income_override."
             )
         names = list(TAXABLE_INCOMES)
-        for flag, payments in BENEFITS.items():
+        for flag, payments in (BENEFITS | YOUTH_BENEFITS).items():
             payments = [name for name in payments if name in variables]
             if not payments:
                 continue
-            flag_counts = flag in variables and (
+            flag_counts = _grant_applies(person, flag, year) and (
                 flag != "receiving_supported_living_payment"
                 or year.start.date >= SUPPORTED_LIVING_PAYMENT_START
             )
@@ -217,11 +252,10 @@ def _beside_an_undated_newborn(person, period, year):
 
 def _check_ages(person, year, needed, credit_couple):
     """Raise when a missing age would remove a benefit or a family's credits."""
-    variables = person.simulation.tax_benefit_system.variables
     child = person.has_role(BenefitUnit.CHILD)
     age_matters = person.benefit_unit.any(child, role=BenefitUnit.CHILD) | credit_couple
-    for flag in BENEFITS:
-        if flag in variables:
+    for flag in BENEFITS | YOUTH_BENEFITS:
+        if _grant_applies(person, flag, year):
             age_matters = age_matters | entity_values(person, flag, year)
     if np.any(needed & (entity_values(person, "age", year) == 0) & age_matters):
         raise ValueError(
@@ -249,13 +283,6 @@ def _derived_income_cents(person, period, claims):
             "Partnered Rates Rebate without a linked partner requires an "
             "explicit rates_rebate_household_income_override."
         )
-    if not _income_was_entered(person, year):
-        raise ValueError(
-            f"The rates rebate for {period} reads the income of {year}, and none "
-            f"was entered. Enter the income of {year}, or "
-            "rates_rebate_household_income_override (0 if there was none)."
-        )
-
     # A partner who lives elsewhere doesn't count. One of the two may have
     # has_partner alone.
     couple = (
@@ -266,6 +293,15 @@ def _derived_income_cents(person, period, claims):
     rows = np.arange(person.count)
     partner = where(couple, of_partner(rows), rows).astype(int)
     needed = claims | claims[partner]
+
+    youth_income = _has_youth_income(person, year)
+    unknown = claims & ~(youth_income | youth_income[partner])
+    if np.any(unknown) and not _income_was_entered(person, year):
+        raise ValueError(
+            f"The rates rebate for {period} reads the income of {year}, and none "
+            f"was entered. Enter the income of {year}, or "
+            "rates_rebate_household_income_override (0 if there was none)."
+        )
 
     has_credits = _credit_families(person, year)
     _check_ages(person, year, needed, has_credits | has_credits[partner])
@@ -302,10 +338,16 @@ def _resident_children(person, period):
         year_start,
     )
     explicit_unit = entity_values(person, "benefit_unit_is_explicit", ETERNITY)
+    # A child is independent at 16 and 17 only. Section 2(1) "dependant" (b)
+    # counts a relative who receives a benefit, so a youth payment doesn't take
+    # a teenager out of this count.
+    independent = entity_values(person, "is_financially_independent", period) & (
+        add_months(birth, SIXTEEN_YEARS) <= july_1
+    )
     child = (
         explicit_unit
         & person.has_role(BenefitUnit.CHILD)
-        & ~entity_values(person, "is_financially_independent", period)
+        & ~independent
         & ~entity_values(person, "has_partner", period)
         & (birth <= july_1)
         & (add_months(birth, EIGHTEEN_YEARS) > july_1)
@@ -406,10 +448,16 @@ class rates_rebate_dependants(Variable):
         "Each dependant raises the income threshold by $500, which is worth $62 "
         "or $63 below the maximum. -1 counts only the children in the "
         "ratepayer's benefit unit and household who are born by 1 July and under "
-        "18 on that day, without a partner and not financially independent. A "
+        "18 on that day, without a partner. A child who is 16 or 17 on that day "
+        "and marked is_financially_independent doesn't count. A "
         "child without child_birth_date is taken as born on 1 October of the "
-        "year that age implies. Enter the whole number when a relative with a "
-        "benefit other than NZ Superannuation lives there (add one for each), or "
+        "year that age implies. Section 2(1) also counts a relative with a "
+        "benefit other than NZ Superannuation who lives there. So a child with "
+        "a Youth Payment or Young Parent Payment counts, unless that mark or "
+        "has_partner is set. With one of the two, enter the whole number and "
+        "count the child: with $1,360 of rates and an income of $33,710, one "
+        "dependant gives $800, and none gives $738. Enter the whole number also "
+        "when another relative with such a benefit lives there (add one for each), or "
         "when a child has payments under section 363 of the Oranga Tamariki Act "
         "1989 (leave the child out). wff_care_payment_child covers other "
         "payments too, so the model doesn't use it here. Give all birth dates in "
@@ -433,9 +481,10 @@ class rates_rebate_household_income_override(Variable):
         "2027 that is the year from April 2025 to March 2026. -1 adds what the "
         "model holds for the ratepayer and a resident partner in that year: "
         "wages, business and investment income, each without losses; NZ "
-        "Superannuation, Jobseeker Support, Sole Parent Support and Supported "
-        "Living Payment before tax (the last from the year to March 2027; for an "
-        "earlier year enter its amount); "
+        "Superannuation, Jobseeker Support, Sole Parent Support, Supported "
+        "Living Payment, Youth Payment and Young Parent Payment before tax (the "
+        "last three from the year to March 2027; for an earlier year enter their "
+        "amounts); "
         "the Accommodation Supplement; and the In-Work Tax Credit, the Minimum "
         "Family Tax Credit and Best Start. An entered taxable_income replaces "
         "the wages, business, investments and benefits only. If some people in a "
@@ -446,7 +495,8 @@ class rates_rebate_household_income_override(Variable):
         "Give child_birth_date for a child born after the year before. An amount "
         "of a benefit, supplement or credit entered for one person or family "
         "counts as 0 for the others in the run, so enter it for all of them "
-        "(Supported Living Payment from the year to March 2027 is still worked "
+        "(from the year to March 2027 Supported Living Payment, the Youth "
+        "Payment, the Young Parent Payment and the tax on them are still worked "
         "out for the others). "
         "An entered total replaces everything and includes "
         "the Working for Families payments received, except the Family Tax "
