@@ -139,6 +139,10 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "youth_payment_tax",
                     "young_parent_payment",
                     "young_parent_payment_tax",
+                    "paid_parental_leave",
+                    "paid_parental_leave_weekly_rate",
+                    "orphans_benefit",
+                    "unsupported_childs_benefit",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(

@@ -190,10 +190,16 @@ def entered_amounts(person, name, period):
     if has_explicit_input(person, name, period):
         entered = np.ones(person.count, dtype=bool)
         return entered, calculation_amount(entity_values(person, name, period))
+    return partly_entered_amounts(person, name, period)
+
+
+def partly_entered_amounts(person, name, period):
+    """Return the same for the formula of ``name``, which runs only when the
+    amount wasn't entered for everybody."""
     if has_explicit_input(person, f"{name}_has_partial_override", period):
         entered = entity_values(person, f"{name}_has_partial_override", period)
         amounts = entity_values(person, f"{name}_partial_override", period)
-        return entered, calculation_amount(amounts)
+        return entered, where(entered, calculation_amount(amounts), 0.0)
     return np.zeros(person.count, dtype=bool), np.zeros(person.count)
 
 

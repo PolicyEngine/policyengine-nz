@@ -8,6 +8,7 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
+    partly_entered_amounts,
 )
 from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
     independent_from_16,
@@ -164,12 +165,17 @@ def _resolved_grant_flags(person, period) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarray:
-    """Apply the annual income test before prorating by payable weeks."""
+    """Apply the annual income test before prorating by payable weeks.
+
+    An amount entered for a child stands, and only the others are worked out.
+    """
+    name = "orphans_benefit" if orphan else "unsupported_childs_benefit"
+    entered, amounts = partly_entered_amounts(person, name, period)
     ob, ucb = _resolved_grant_flags(person, period)
-    flag_mask = ob if orphan else ucb
+    flag_mask = (ob if orphan else ucb) & ~entered
     fin_indep = independent_from_16(person, period)
     if not np.any(flag_mask):
-        return np.zeros(person.count, dtype=np.float64)
+        return amounts
     p = parameters(period).gov.msd.orphans_unsupported_child_benefit.payment_rates
     raw_inc = calculation_amount(
         _period_only_values(
@@ -217,7 +223,7 @@ def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarr
     with np.errstate(invalid="ignore"):
         child_ok = flag_mask & np.isfinite(age) & (age >= 0) & ~fin_indep & caregiver_ok
     if not np.any(child_ok):
-        return np.zeros(person.count, dtype=np.float64)
+        return amounts
 
     # Apply ss 103E-F throughout 2026-27, including before 4 September.
     # The week containing the last payable day counts, even on a Monday.
@@ -259,8 +265,23 @@ def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarr
         return np.where(
             child_ok & np.isfinite(reduction),
             np.fmax(0.0, annual_rate - reduction) * weeks / WEEKS_IN_YEAR,
-            0.0,
+            amounts,
         )
+
+
+class orphans_benefit_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for orphans_benefit"
+    unit = NZD
+
+
+class orphans_benefit_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether orphans_benefit has a partial per-person override"
 
 
 class orphans_benefit(Variable):
@@ -283,6 +304,23 @@ class orphans_benefit(Variable):
     def formula_2026_04_01(person, period, parameters):
         return _ocb_annual_payment(person, period, parameters, orphan=True)
 
+    formula_2026_04_01._supports_partial_override_relocation = True
+
+
+class unsupported_childs_benefit_partial_override(Variable):
+    value_type = float
+    entity = Person
+    definition_period = YEAR
+    label = "Partial override value for unsupported_childs_benefit"
+    unit = NZD
+
+
+class unsupported_childs_benefit_has_partial_override(Variable):
+    value_type = bool
+    entity = Person
+    definition_period = YEAR
+    label = "Whether unsupported_childs_benefit has a partial per-person override"
+
 
 class unsupported_childs_benefit(Variable):
     value_type = float
@@ -303,3 +341,5 @@ class unsupported_childs_benefit(Variable):
 
     def formula_2026_04_01(person, period, parameters):
         return _ocb_annual_payment(person, period, parameters, orphan=False)
+
+    formula_2026_04_01._supports_partial_override_relocation = True

@@ -464,11 +464,10 @@ def _parental_leave(person, period, who):
     on_leave = _period_only_values(
         person, "paid_parental_leave_eligible", period, False
     )
-    if np.any(who & on_leave) or has_explicit_input(
-        person, "paid_parental_leave", period
-    ):
+    entered, amounts = entered_amounts(person, "paid_parental_leave", period)
+    if np.any(who & on_leave & ~entered):
         return entity_values(person, "paid_parental_leave", period)
-    return np.zeros(person.count)
+    return amounts
 
 
 def _after_income(person, period, parameters, grants):

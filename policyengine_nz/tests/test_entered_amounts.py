@@ -1,0 +1,123 @@
+"""An amount entered for one person leaves everybody else's worked out."""
+
+import pytest
+from policyengine_core.simulations import Simulation
+
+from policyengine_nz.system import NewZealandTaxBenefitSystem
+
+LEAVE, RATE = "paid_parental_leave", "paid_parental_leave_weekly_rate"
+ORPHANS, UNSUPPORTED = "orphans_benefit", "unsupported_childs_benefit"
+# 26 weeks at $600 are $15,600.
+ON_LEAVE = {
+    "age": 30,
+    "paid_parental_leave_eligible": True,
+    "paid_parental_leave_ordinary_weekly_pay": 600,
+    "paid_parental_leave_weeks_taken": 26,
+}
+
+
+@pytest.fixture(scope="module")
+def system():
+    return NewZealandTaxBenefitSystem()
+
+
+def _simulate(system, people, families=None, period="2027"):
+    situation = {
+        "people": {
+            name: {key: {period: value} for key, value in person.items()}
+            for name, person in people.items()
+        }
+    }
+    if families:
+        situation["benefit_units"] = families
+        situation["families"] = {
+            key: {"parents": unit["adults"], "children": unit["children"]}
+            for key, unit in families.items()
+        }
+    return Simulation(tax_benefit_system=system, situation=situation)
+
+
+def _child(benefit, **inputs):
+    return {"age": 8, f"receiving_{benefit}": True, **inputs}
+
+
+@pytest.mark.parametrize("entered", [0, 9_000])
+@pytest.mark.parametrize("name", [LEAVE, RATE])
+def test_leave_entered_for_one_person(system, name, entered):
+    people = {"a": {**ON_LEAVE, name: entered}, "b": ON_LEAVE, "c": {"age": 40}}
+    results = _simulate(system, people).calculate(name, 2027)
+    assert results.tolist() == [entered, 15_600 if name == LEAVE else 600, 0]
+
+
+def test_a_rate_entered_for_one_person_sets_only_their_leave(system):
+    people = {"a": {**ON_LEAVE, RATE: 700}, "b": ON_LEAVE}
+    assert _simulate(system, people).calculate(LEAVE, 2027).tolist() == [18_200, 15_600]
+
+
+def test_entered_leave_needs_no_other_inputs(system):
+    # Nobody else's leave needs working out, so the formula asks for nothing.
+    people = {"a": {"age": 30, LEAVE: 5_000}, "b": {"age": 40}}
+    for period in ("2027", "year:2026-04"):
+        simulation = _simulate(system, people, period=period)
+        assert simulation.calculate(LEAVE, period).tolist() == [5_000, 0]
+    # The person's own weeks and pay aren't checked, and the others' still are.
+    bare = {"age": 30, "paid_parental_leave_eligible": True}
+    people = {"a": {**bare, LEAVE: 5_000}, "b": ON_LEAVE}
+    assert _simulate(system, people).calculate(LEAVE, 2027).tolist() == [5_000, 15_600]
+    with pytest.raises(ValueError, match="needs paid_parental_leave_weeks_taken"):
+        _simulate(system, {"a": ON_LEAVE | {LEAVE: 5_000}, "b": bare}).calculate(
+            LEAVE, 2027
+        )
+
+
+@pytest.mark.parametrize("entered", [0, 9_000])
+@pytest.mark.parametrize("benefit", [ORPHANS, UNSUPPORTED])
+def test_a_care_benefit_entered_for_one_child(system, benefit, entered):
+    alone = _simulate(system, {"b": _child(benefit)}).calculate(benefit, 2027)[0]
+    assert alone > 10_000
+    people = {
+        "a": _child(benefit, **{benefit: entered}),
+        "b": _child(benefit),
+        "c": {"age": 8},
+    }
+    results = _simulate(system, people).calculate(benefit, 2027)
+    assert results.tolist() == [entered, alone, 0]
+
+
+def test_a_care_benefit_entered_for_every_child_that_has_one(system):
+    people = {"a": _child(ORPHANS, **{ORPHANS: 9_000}), "c": {"age": 8}}
+    assert _simulate(system, people).calculate(ORPHANS, 2027).tolist() == [9_000, 0]
+
+
+@pytest.mark.parametrize("period", ["2023", "2026"])
+def test_a_care_benefit_entered_before_the_model_has_rates(system, period):
+    people = {"a": {"age": 8, ORPHANS: 9_000}, "b": _child(ORPHANS)}
+    simulation = _simulate(system, people, period=period)
+    assert simulation.calculate(ORPHANS, period).tolist() == [9_000, 0]
+
+
+def test_an_entered_care_benefit_leaves_other_families_alone(system):
+    # Another family's child with an entered amount must not bring back the
+    # Family Tax Credit for a child whose care benefit the model works out.
+    carer, child = {"age": 45}, _child(UNSUPPORTED)
+    families = {"u": {"adults": ["carer"], "children": ["child"]}}
+    family = {"carer": carer, "child": child}
+    credit = "family_tax_credit"
+    alone = _simulate(system, family, families).calculate(credit, 2027)[0]
+    assert alone == 0
+    people = {**family, "other": {"age": 45}, "ward": {"age": 8, UNSUPPORTED: 9_000}}
+    families = {**families, "v": {"adults": ["other"], "children": ["ward"]}}
+    simulation = _simulate(system, people, families)
+    assert simulation.calculate(credit, 2027).tolist() == [0, 0]
+
+
+def test_entered_leave_in_the_income_test_of_a_young_parent(system):
+    # $15,600 is $300 a week, 15 whole dollars over 284.70: 52 x 506.52.
+    mother = {"age": 19, "receiving_young_parent_payment": True}
+    people = {
+        "entered": {**mother, LEAVE: 15_600},
+        "worked out": {**mother, **ON_LEAVE, "age": 19},
+        "none": mother,
+    }
+    results = _simulate(system, people).calculate("young_parent_payment", 2027)
+    assert results == pytest.approx([26_339.04, 26_339.04, 27_119.04])
