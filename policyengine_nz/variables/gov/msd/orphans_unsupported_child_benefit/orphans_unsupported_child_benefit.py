@@ -168,8 +168,9 @@ def _resolved_grant_flags(person, period) -> tuple[np.ndarray, np.ndarray]:
 def _ocb_annual_payment(person, period, parameters, *, orphan: bool) -> np.ndarray:
     """Apply the annual income test before prorating by payable weeks.
 
-    An amount entered for a child stands, and only the others are worked out. A
-    child with an entered amount of the other benefit above $0 gets none of this.
+    An amount entered for a child stands, and only the others are worked out. An
+    entered amount of the other benefit above $0 rules out a payment worked out
+    here. If the caller enters both, both stand.
     """
     names = ("orphans_benefit", "unsupported_childs_benefit")
     name, other = names if orphan else reversed(names)
@@ -338,7 +339,8 @@ class unsupported_childs_benefit(Variable):
         "qualifying dependent child under sections 46-48 and Schedule 4 Part "
         "5 of the Social Security Act 2018 (effective from 1 April 2026 "
         "under SL 2026/36), after Schedule 4 Part 5 clause 2 child-income "
-        "diminution. Mutually exclusive with Orphan's Benefit. Non-taxable "
+        "diminution. The model works out no payment for a child with an "
+        "Orphan's Benefit. If the caller enters both amounts, both stand. Non-taxable "
         "under Income Tax Act 2007 section CW 33. Earlier periods return 0."
     )
     documentation += BASIC_RATE_LIMITS

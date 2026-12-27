@@ -68,6 +68,12 @@ def test_entered_leave_needs_no_other_inputs(system):
         people = {"a": {**given, LEAVE: 5_000}, "b": ON_LEAVE}
         results = _simulate(system, people).calculate(LEAVE, 2027)
         assert results.tolist() == [5_000, 15_600]
+    # That holds for a rate when everybody's leave is entered too.
+    first = {**bare, LEAVE: 7_000, RATE: 700}
+    people = {"a": first, "b": {**bare, LEAVE: 9_600}}
+    for others in ({}, {"c": {"age": 5}}):
+        rates = _simulate(system, {**people, **others}).calculate(RATE, 2027)
+        assert rates.tolist() == [700, 0, 0][: len(rates)]
     # A rate asked for on its own still uses the person's valid pay.
     people = {"a": {**ON_LEAVE, LEAVE: 5_000}, "b": {"age": 40}}
     assert _simulate(system, people).calculate(RATE, 2027).tolist() == [600, 0]

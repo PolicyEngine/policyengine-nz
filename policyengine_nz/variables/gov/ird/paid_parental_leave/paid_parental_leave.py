@@ -11,6 +11,7 @@ from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
+    entered_amounts,
     partly_entered_amounts,
     partner_value,
 )
@@ -265,7 +266,7 @@ class paid_parental_leave_weekly_rate(Variable):
         _check_period(period)
         rates = parameters(period).gov.ird.paid_parental_leave.rates
         # Somebody whose leave is entered needs no rate.
-        whole, _ = partly_entered_amounts(person, "paid_parental_leave", period)
+        whole, _ = entered_amounts(person, "paid_parental_leave", period)
         rate = _weekly_rate(person, period, rates, eligible, whole)
         return where(entered, amounts, rate)
 
@@ -305,7 +306,7 @@ class paid_parental_leave(Variable):
         "test of the Youth Payment and Young Parent Payment reads it. "
         "Income tax, family scheme income, Working for Families (Best Start "
         "and hours of work too), student loan repayments and other payments "
-        "are worked out as if it were not there. In 2026-27, somebody with "
+        "leave it out, and change only if one of those two payments does. In 2026-27, somebody with "
         "$28,600 of wages and $21,087.30 of paid leave has income_tax of "
         "$3,913.00. The law taxes both, $7,603.28, which is $3,690.28 more. "
         "Only ordinary parental leave payments are modelled. Preterm baby "
@@ -314,8 +315,10 @@ class paid_parental_leave(Variable):
         "tax year, and so does a couple. Payments for two different children "
         "in one tax year are not modelled. "
         "When the caller gives a benefit unit with two adults, their weeks "
-        "together cannot be more than 26. The weeks of a person with an entered "
-        "payment above $0 count too, if the caller gives them. Without a given unit the model does "
+        "together cannot be more than 26. The model checks that when it works "
+        "out the payment of at least one of them. The weeks of a partner with an "
+        "entered payment above $0 count too, if the caller gives them. Two "
+        "entered payments stand without this check. Without a given unit the model does "
         "not know who the partner is and checks nothing. "
         "The first period with an amount is 2024 (April 2023 to March 2024). "
         "Earlier periods give 0 because the model has no rates for them, not "
