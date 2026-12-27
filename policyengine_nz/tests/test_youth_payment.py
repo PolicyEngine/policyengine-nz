@@ -1777,6 +1777,28 @@ def test_a_care_benefit_for_a_marked_child_of_15_changes_the_carers_help(system)
     )
 
 
+@pytest.mark.parametrize(
+    "young, payment, winter",
+    [
+        # 22 x ceil_cent(700 / 22) = 700.04: section 56 needs a dependent child.
+        ({YPP: True, "youth_payment_has_dependent_child": True}, 27_119.04, 700.04),
+        ({YPP: True}, 27_119.04, 700.04),
+        # An income of 335 a week pays nothing, so no winter payment either.
+        ({YPP: True, "employment_income": 52 * 335}, 0, 0),
+        # 22 x ceil_cent(450 / 22) without a child. 52 x 324.50.
+        ({"age": 17, YP: True}, 0, 450.12),
+    ],
+)
+def test_winter_for_a_young_parent_without_a_linked_child(
+    system, young, payment, winter
+):
+    _assert_results(
+        system,
+        _family({"age": 19, **young}),
+        {"young_parent_payment": [payment], "winter_energy_payment": [winter]},
+    )
+
+
 @pytest.mark.parametrize("age, each", [(15, 19_680.44), (16, 18_757.44)])
 def test_a_couple_with_a_marked_child(system, age, each):
     # Part 3 clause 1(g), half each. 52 x 756.94 / 2 and 52 x 721.44 / 2.

@@ -23,7 +23,7 @@ NOTES = (
     "person's income under the Income Tax Act 2007. Following "
     "jobseeker_support_tax, the model grosses up the year's payment on the "
     "personal income tax schedule, apart from the person's other income. For "
-    "part of a year that is too low, because MSD works out the tax on each "
+    "part of a year that can be too low, because MSD works out the tax on each "
     "payment: 26 weeks at $521.52 give $1,590.78, and MSD's weekly rate before "
     "tax, $606.69, gives $2,214.42. An amount entered for a period that starts "
     "from 1 April 2022 is grossed up too. A period that starts earlier gives 0. "

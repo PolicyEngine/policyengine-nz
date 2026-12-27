@@ -335,7 +335,8 @@ class winter_energy_payment_has_dependent_children(Variable):
     label = "Has dependent children for Winter Energy Payment"
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
-        "Part 8. Set winter_energy_payment_dependent_child_status to override."
+        "Part 8. A person with a Young Parent Payment above $0 has one. Set "
+        "winter_energy_payment_dependent_child_status to override."
     )
     reference = SCH4_PT8
 
@@ -360,7 +361,10 @@ class winter_energy_payment_has_dependent_children(Variable):
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
-        auto = (adult & has_same_bu_hh_dep_child) | sole_parent
+        # Section 56 grants a Young Parent Payment only to somebody with a
+        # dependent child, whether or not the child is in the run.
+        young_parent = entity_values(person, "young_parent_payment", period) > 0
+        auto = (adult & has_same_bu_hh_dep_child) | sole_parent | young_parent
         status = entity_values(
             person, "winter_energy_payment_dependent_child_status", period
         )
