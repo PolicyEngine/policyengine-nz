@@ -1914,10 +1914,10 @@ def test_a_teenager_with_a_partner_elsewhere_needs_the_couples_income(system):
     [
         # 800 a week is over 740.81, the limit without a child.
         (41_600, {MARKED: True}, 0),
-        # It is under 898.96, the limit with one child. The base rate is 595.57
-        # + 7,921 / 52. 52 x ceil(.70 x (400 - 747.90 / 4) = 149.12).
-        (41_600, {}, 7_800),
-        # 700 a week. .70 x (400 - 595.57 / 4) = 175.78, over the Area 1
+        # It is under 898.96, the limit with one child. The base rate is 512.45
+        # after tax + 7,921 / 52. 52 x ceil(.70 x (400 - 664.78 / 4) = 163.66).
+        (41_600, {}, 8_528),
+        # 700 a week. .70 x (400 - 512.45 / 4) = 190.32, over the Area 1
         # maximum for a single person: 52 x 165.
         (36_400, {MARKED: True}, 8_580),
     ],

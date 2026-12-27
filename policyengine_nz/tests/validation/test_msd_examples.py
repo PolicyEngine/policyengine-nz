@@ -298,14 +298,6 @@ with_jobseeker = household(
             150,
             8,
             id="26-alone",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "Model $0. The base rate counts NZ Super before tax, so the "
-                    "threshold is $161.84. MSD's $139 matches the rate after tax."
-                ),
-            ),
         ),
         pytest.param(working_partner, 1, 250, 0, id="27-partner"),
         pytest.param(
@@ -314,15 +306,6 @@ with_jobseeker = household(
             220,
             12,
             id="28-saved",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "Model $0. The base rate counts twice the ordinary couple rate "
-                    "before tax, so the threshold is $246.07. MSD's $203 matches "
-                    "the saved couple rate after tax."
-                ),
-            ),
         ),
         pytest.param(
             with_jobseeker,
@@ -330,15 +313,6 @@ with_jobseeker = household(
             400,
             150,
             id="29-mixed",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "Model $139. The base rate adds NZ Super before tax to Jobseeker "
-                    "Support after tax, so the threshold is $202.28. MSD's $186 "
-                    "matches both rates after tax."
-                ),
-            ),
         ),
     ],
 )
