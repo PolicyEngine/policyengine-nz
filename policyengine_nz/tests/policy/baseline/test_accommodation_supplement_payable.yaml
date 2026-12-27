@@ -342,8 +342,8 @@
     accommodation_supplement_weekly_base_rate: [826.84, 826.84, 372.55]
     accommodation_supplement: [3432, 0, 0]
 
-# Regulation 18(2A) counts only the community spouse's income. The partnered
-# 18(3)(c) cut-out uses clause 1(j)(i), while regulation 17(2)(i) uses (g).
+# Apply the single level to the community spouse’s own income under regulation
+# 18. The $76.75 reduction exceeds the $74.80375 weekly supplement.
 - name: Payable Accommodation Supplement for a non-beneficiary community spouse
   period: 2027
   absolute_error_margin: 0.001
@@ -361,9 +361,9 @@
         adults: [applicant, partner]
   output:
     accommodation_supplement_weekly_base_rate: [372.55, 372.55]
-    accommodation_supplement_weekly_income_level: [1066, 693]
-    accommodation_supplement_weekly_income_reduction: [0, 0]
-    accommodation_supplement: [3900, 0]
+    accommodation_supplement_weekly_income_level: [693, 693]
+    accommodation_supplement_weekly_income_reduction: [76.75, 0]
+    accommodation_supplement: [0, 0]
 
 # Section 67(e) and Schedule 5 Part 2 clauses 5, 8 and 9, including veteran's
 # pension receipt. A caller supplies the assessed regulation 17 base rate.
