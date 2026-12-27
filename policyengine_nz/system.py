@@ -20,6 +20,7 @@ COUNTRY_DIR = Path(__file__).parent
 class NewZealandTaxBenefitSystem(TaxBenefitSystem):
     """
     The New Zealand tax and benefit system.
+    Its rules include Disability Allowance and Child Disability Allowance.
 
     This class holds the model's rules: income tax, the independent earner
     tax credit, FamilyBoost, student loan repayments, the ACC Earners' Levy,
@@ -139,6 +140,8 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "youth_payment_tax",
                     "young_parent_payment",
                     "young_parent_payment_tax",
+                    "disability_allowance",
+                    "child_disability_allowance",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(
