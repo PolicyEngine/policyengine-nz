@@ -1,4 +1,4 @@
-- name: Single Jobseeker Support recipient receives $450 Winter Energy Payment
+- name: Single Jobseeker Support recipient receives $450.12 Winter Energy Payment
   period: 2027
   absolute_error_margin: 0.01
   input:
@@ -9,11 +9,11 @@
   output:
     entitled_to_winter_energy_payment: true
     winter_energy_payment_payable: true
-    winter_energy_payment: 450
+    winter_energy_payment: 450.12
     winter_energy_payment_weekly_instalment: 20.46
     winter_energy_payment_fortnightly_instalment: 40.91
 
-- name: Single NZ Super recipient with dependent child receives $700 Winter Energy Payment
+- name: Single NZ Super recipient with dependent child receives $700.04 Winter Energy Payment
   period: 2027
   absolute_error_margin: 0.01
   input:
@@ -28,11 +28,11 @@
         adults: [parent]
         children: [child]
   output:
-    winter_energy_payment: [700, 0]
+    winter_energy_payment: [700.04, 0]
     winter_energy_payment_weekly_instalment: [31.82, 0]
     winter_energy_payment_fortnightly_instalment: [63.64, 0]
 
-- name: Partnered NZ Super couple receives one $700 Winter Energy Payment
+- name: Partnered NZ Super couple receives one $700.04 Winter Energy Payment
   period: 2027
   absolute_error_margin: 0.01
   input:
@@ -52,7 +52,7 @@
       hh:
         members: [partner_a, partner_b]
   output:
-    winter_energy_payment: [700, 0]
+    winter_energy_payment: [700.04, 0]
 
 - name: Non-beneficiary receives $0 Winter Energy Payment
   period: 2027
@@ -66,7 +66,7 @@
     entitled_to_winter_energy_payment: false
     winter_energy_payment: 0
 
-- name: Temporary 2020 COVID doubling pays $900 single and $1400 couple
+- name: Temporary 2020 COVID doubling pays $900.02 single and $1400.08 couple
   period: 2021
   absolute_error_margin: 0.01
   input:
@@ -89,4 +89,4 @@
       hh2:
         members: [partnered_vp]
   output:
-    winter_energy_payment: [900, 1400]
+    winter_energy_payment: [900.02, 1400.08]

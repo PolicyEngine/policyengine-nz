@@ -25,9 +25,10 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
     This class holds the model's rules: income tax, the independent earner
     tax credit, FamilyBoost, student loan repayments, the ACC Earners' Levy,
     KiwiSaver contributions, the Working for Families credits, Jobseeker
-    Support, Sole Parent Support, NZ Superannuation, the Accommodation
-    Supplement and the Winter Energy Payment, with the GST rate as a
-    parameter that no formula uses yet.
+    Support, Sole Parent Support, Supported Living Payment, Youth Payment,
+    Young Parent Payment, NZ Superannuation, the Accommodation Supplement and
+    the Winter Energy Payment, with the GST rate as a parameter that no
+    formula uses yet.
     """
 
     entities = entities
@@ -133,6 +134,12 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
                     "kiwisaver_member",
                     "kiwisaver_pre_2009_member",
                     "kiwisaver_on_savings_suspension",
+                    "supported_living_payment",
+                    "supported_living_payment_tax",
+                    "youth_payment",
+                    "youth_payment_tax",
+                    "young_parent_payment",
+                    "young_parent_payment_tax",
                 ),
             )
             situation = NewZealandTaxBenefitSystem._mark_partial_explicit_flags(
@@ -348,7 +355,12 @@ class NewZealandTaxBenefitSystem(TaxBenefitSystem):
             partial_periods = {
                 ckey: explicit_ids
                 for ckey, explicit_ids in explicit_by_period.items()
-                if 0 < len(explicit_ids) < len(person_ids)
+                # The youth payments' formulas also check the grants of people
+                # with an entered amount, so they run when everybody has one.
+                if (
+                    len(explicit_ids) < len(person_ids)
+                    or var_name.startswith(("youth_payment", "young_parent_payment"))
+                )
                 and (
                     getattr(var, "end", None) is None
                     or periods.period(ckey).start.date <= var.end

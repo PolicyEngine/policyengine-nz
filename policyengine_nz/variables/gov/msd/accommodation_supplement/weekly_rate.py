@@ -15,6 +15,7 @@ from policyengine_nz.model_api import (
 from policyengine_nz.working_for_families import orphans_or_unsupported_child_paid
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    dependent_child_age_and_status,
     has_asset_dependent_child,
     partner_value,
     schedule_4_included_children,
@@ -50,7 +51,13 @@ class accommodation_supplement_is_partnered(Variable):
     label = "Accommodation Supplement applicant is in a relationship"
 
     def formula(person, period, parameters):
-        return entity_values(person, "has_partner", period)
+        from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+            partnered_with_youth_grant,
+            youth_payment_grant_mask,
+        )
+
+        youth = youth_payment_grant_mask(person, period, parameters)
+        return partnered_with_youth_grant(person, period, youth)
 
 
 class accommodation_supplement_is_community_spouse(Variable):
@@ -97,8 +104,9 @@ class accommodation_supplement_dependent_children(Variable):
         "or unsupported child's benefit"
     )
     documentation = (
-        "Count every dependent child. Linked members under 18 in the benefit "
-        "unit's child role are also counted automatically when this input is "
+        "Count every dependent child. Members under 18 in the benefit "
+        "unit's child role, except a financially independent one of 16 or 17, "
+        "are also counted automatically when this input is "
         "lower. Regulation 15 counts them all for the cash assets limit. "
         "Schedule 4, Part 7, clause 7 excludes children covered by an orphan's "
         "or unsupported child's benefit from cap selection. From period 2027 "
@@ -127,7 +135,7 @@ class accommodation_supplement_excluded_children(Variable):
     def formula_2026_04_01(person, period, parameters):
         excluded = (
             person.has_role(BenefitUnit.CHILD)
-            & (entity_values(person, "age", period) < 18)
+            & dependent_child_age_and_status(person, period)
             & orphans_or_unsupported_child_paid(person, period)
         )
         return where(
@@ -164,7 +172,9 @@ class accommodation_supplement_receives_supported_living_payment(Variable):
         "Report the person's own receipt under Schedule 4 Part 7 clause 6B(a) to (c). "
         "This covers restricted work capacity or total blindness, caring for another "
         "person, or an emergency benefit equivalent under section 63(4) to either "
-        "payment. The model does not calculate these payments. A partner's receipt "
+        "payment. The threshold also counts a positive supported_living_payment, so "
+        "this input is needed only for a payment that the model does not "
+        "calculate. A partner's receipt "
         "counts only if the partner is the other adult in the applicant's benefit "
         "unit, so include a partner who receives one of these payments there."
     )
@@ -203,11 +213,20 @@ class accommodation_supplement_is_specified_person(Variable):
                 "accommodation_supplement_receives_supported_living_payment",
                 period,
             )
+            | (entity_values(person, "supported_living_payment", period) > 0)
             | (entity_values(person, "nz_superannuation", period) > 0)
             | entity_values(person, "receiving_veterans_pension", period)
         )
-        partner = (partner_value(person, own.astype(int)) > 0) | entity_values(
-            person, "jobseeker_partner_has_super_or_veterans_pension", period
+        partner = (
+            (partner_value(person, own.astype(int)) > 0)
+            | entity_values(
+                person, "jobseeker_partner_has_super_or_veterans_pension", period
+            )
+            | entity_values(
+                person,
+                "supported_living_payment_partner_has_super_or_veterans_pension",
+                period,
+            )
         )
         partnered = entity_values(
             person, "accommodation_supplement_is_partnered", period

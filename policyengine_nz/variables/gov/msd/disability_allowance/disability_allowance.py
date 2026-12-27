@@ -10,6 +10,10 @@ from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
     has_explicit_input,
 )
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    AMOUNTS as YOUTH_PAYMENTS,
+    independent_from_16,
+)
 from policyengine_nz.working_for_families import entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
@@ -151,12 +155,13 @@ class disability_allowance_receiving_main_benefit(Variable):
         "Receiving an unmodelled SSA main benefit (Disability Allowance s 85(2)(c)(i))"
     )
     documentation = (
-        "Positive Jobseeker Support and Sole Parent Support payments waive "
-        "the income test automatically under section 85(2)(c)(i). Use this "
-        "flag for Youth Payment, Young Parent Payment, emergency benefits and "
-        "Supported Living Payment until the model calculates it. A recipient aged "
-        "16 or over is financially independent under Schedule 2, so they are not "
-        "a dependent child even in the unit's child role. Period-specific."
+        "Jobseeker Support, Sole Parent Support, Supported Living Payment, Youth "
+        "Payment and Young Parent Payment above $0 waive the income test by "
+        "themselves under section 85(2)(c)(i). Use this flag for an emergency "
+        "benefit. A recipient aged 16 or over is financially independent under "
+        "Schedule 2, so they are not a dependent child even in the unit's child "
+        "role. For the two youth payments that takes a payment that covers more "
+        "than half of the days on which they are 16 or 17. Period-specific."
     )
     reference = SSA + "DLM6783280.html"
 
@@ -218,13 +223,8 @@ class disability_allowance_weekly_assessable_income(Variable):
     unit = NZD
 
 
-def _receives_modelled_main_benefit(person, period) -> np.ndarray:
-    """Combine the flag with positive Jobseeker or Sole Parent Support.
-
-    The flag covers youth, young parent and emergency payments, and Supported
-    Living Payment until its formula is available for the same positive test.
-    """
-    tbs_vars = person.simulation.tax_benefit_system.variables
+def _receives_adult_main_benefit(person, period) -> np.ndarray:
+    """Combine the flag with the main benefits above $0 that aren't youth payments."""
     receiving = np.asarray(
         _period_only_values(
             person, "disability_allowance_receiving_main_benefit", period, False
@@ -236,11 +236,17 @@ def _receives_modelled_main_benefit(person, period) -> np.ndarray:
         "sole_parent_support",
         "supported_living_payment",
     ):
-        if var_name not in tbs_vars:
-            continue
         vals = calculation_amount(entity_values(person, var_name, period))
         with np.errstate(invalid="ignore"):
             receiving |= np.isfinite(vals) & (vals > 0.0)
+    return receiving
+
+
+def _receives_main_benefit(person, period) -> np.ndarray:
+    """Whether each person receives any main benefit in the year."""
+    receiving = _receives_adult_main_benefit(person, period)
+    for name in YOUTH_PAYMENTS:
+        receiving = receiving | (entity_values(person, name, period) > 0)
     return receiving
 
 
@@ -254,15 +260,14 @@ def _child_masks(person, period):
     """Identify linked-role dependants and possible dependants in any role."""
     age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
     child_role = person.has_role(BenefitUnit.CHILD)
-    fin_indep = np.asarray(
-        entity_values(person, "is_financially_independent", period), dtype=bool
-    )
+    # As marked, or by a youth payment, as for the other benefits.
+    fin_indep = np.asarray(independent_from_16(person, period), dtype=bool)
     # Schedule 2 "financially independent": receiving a main benefit, or in the
     # full-time work that ended a Jobseeker Support grant.
     ended = entity_values(person, "jobseeker_support_ended_by_full_time_work", period)
     with np.errstate(invalid="ignore"):
         fin_indep = fin_indep | (
-            (_receives_modelled_main_benefit(person, period) | ended)
+            (_receives_adult_main_benefit(person, period) | ended)
             & (age >= FINANCIAL_INDEPENDENCE_MINIMUM_AGE)
         )
     dep_18 = np.asarray(
@@ -573,7 +578,7 @@ class disability_allowance(Variable):
         if not np.any(active):
             return np.zeros(person.count, dtype=np.float64)
 
-        on_main = _receives_modelled_main_benefit(person, period)
+        on_main = _receives_main_benefit(person, period)
         partnered = np.asarray(entity_values(person, "has_partner", period), dtype=bool)
         explicit_bu = np.asarray(
             entity_values(person, "benefit_unit_is_explicit", ETERNITY), dtype=bool

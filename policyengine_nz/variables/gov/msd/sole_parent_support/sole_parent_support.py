@@ -12,6 +12,10 @@ SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
 SCH4_PT2 = (
     "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118467/"
 )
+SSR = (
+    "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/"
+    "en/latest/"
+)
 
 
 class receiving_sole_parent_support(Variable):
@@ -25,7 +29,10 @@ class receiving_sole_parent_support(Variable):
         "entitlement (including dependent children under ss 30-31, living-apart "
         "or partner-sentencing grounds under s 30(d)-(e), split-care allocation "
         "under s 32, or expiry when the youngest child turns 14 under s 33), "
-        "but pays nothing to a person aged under 20 (section 29(d))."
+        "but pays nothing to a person aged under 20 (section 29(d)). Any paid "
+        "amount stops the In-Work Tax Credit, so a family with income near the "
+        "cut-out may be better off without the benefit: leave this false to "
+        "model a family that does not take it."
     )
     reference = SSA + "DLM6783166.html"
 
@@ -103,9 +110,13 @@ class sole_parent_support_weekly_income_test_reduction(Variable):
     documentation = (
         "Weekly reduction under Schedule 2 Income Test 1 applied to assessable "
         "weekly income after subtracting the Schedule 4 Part 2 clause 2 "
-        "childcare earnings disregard."
+        "childcare earnings disregard. Regulation 205 and Schedule 6 of the "
+        "Social Security Regulations 2018 assess income over 52 weeks, so the "
+        "test drops part-dollars once, from the year's income. The Act names no "
+        "rounding: this follows Work and Income's yearly assessment example for "
+        "NZ Superannuation."
     )
-    reference = (SSA + "DLM6784552.html", SCH4_PT2)
+    reference = (SSA + "DLM6784552.html", SCH4_PT2, SSR)
     unit = NZD
 
     def formula_2022_04_01(person, period, parameters):
@@ -194,11 +205,8 @@ class sole_parent_support_weekly_income_test_reduction(Variable):
                     own_nonneg,
                 )
                 derived_weekly = combined_annual / WEEKS_IN_YEAR
-        disregard = np.asarray(
-            entity_values(
-                person, "sole_parent_support_weekly_income_disregard", period
-            ),
-            dtype=np.float64,
+        disregard = calculation_amount(
+            entity_values(person, "sole_parent_support_weekly_income_disregard", period)
         )
         with np.errstate(invalid="ignore"):
             weekly_income = np.where(has_override, raw_override, derived_weekly)
@@ -209,7 +217,13 @@ class sole_parent_support_weekly_income_test_reduction(Variable):
                 0.0,
                 np.maximum(0.0, weekly_income - disregard),
             )
-        reduction = np.asarray(p.income_test_1.calc(finite_net), dtype=np.float64)
+        # Regulation 205 and Schedule 6 of the Social Security Regulations 2018
+        # assess income over 52 weeks, so part-dollars drop once a year. The test's
+        # weekly limits are whole dollars, so this equals dropping them from the
+        # income over the limit. Rounding to cents first removes storage noise.
+        annual_net = np.round(finite_net * WEEKS_IN_YEAR, 2)
+        counted = np.floor(annual_net) / WEEKS_IN_YEAR
+        reduction = np.asarray(p.income_test_1.calc(counted), dtype=np.float64)
         return np.where(is_nan, np.nan, np.where(is_posinf, np.inf, reduction))
 
 
@@ -221,9 +235,10 @@ class sole_parent_support(Variable):
     documentation = (
         "52 times the weekly Sole Parent Support MSD pays the person under "
         "sections 29-33 and Schedule 4 Part 2 of the Social Security Act 2018, "
-        "at the rate in force on the period's start date. The amount is net "
-        "cash; sole_parent_support_tax models the income tax the model assumes "
-        "MSD pays to Inland Revenue on top of it under section 350(2)-(3). "
+        "at the rate in force on the period's start date. Income Test 1 counts "
+        "whole dollars of the year's income after the childcare disregard. The "
+        "amount is net cash; sole_parent_support_tax models the income tax the "
+        "model assumes MSD pays to Inland Revenue on top of it under section 350(2)-(3). "
         "Rates start on 1 April 2022, so the first bare year is 2023. A NaN "
         "assessable income gives no payment."
     )

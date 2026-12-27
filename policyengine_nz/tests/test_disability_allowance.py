@@ -937,3 +937,67 @@ def test_insurance_and_total_income():
     assert list(sim.calculate("disability_allowance", 2027)) == pytest.approx(
         [3640, 2600, 0]
     )
+
+
+@pytest.mark.parametrize(
+    "teen,income,limit,parent,own",
+    [
+        # Section 85(2)(c)(i): the Youth Payment is a main benefit. The parent has
+        # no dependent child, and 1,000 a week is over 870.
+        ({"age": 17, "receiving_youth_payment": True}, 52000, 870, 0, 2600),
+        # 14 weeks are less than half of the days at 17, so still a child.
+        (
+            {
+                "age": 17,
+                "receiving_youth_payment": True,
+                "youth_payment_weeks_payable": 14,
+            },
+            46800,
+            971.51,
+            2600,
+            2600,
+        ),
+        # Income stops the payment, so the parent's 1,000 a week counts.
+        (
+            {"age": 17, "receiving_youth_payment": True, "employment_income": 17500},
+            52000,
+            971.51,
+            0,
+            0,
+        ),
+        # The mark ends a child's place at 16 only.
+        ({"age": 16, "is_financially_independent": True}, 46800, 870, 0, 2600),
+        ({"age": 15, "is_financially_independent": True}, 46800, 971.51, 2600, 2600),
+    ],
+)
+def test_a_teenagers_own_youth_payment(teen, income, limit, parent, own):
+    sim = _sim(
+        {
+            "people": {
+                "parent": _claim(45, employment_income=income),
+                "teen": _claim(**teen),
+            },
+            "benefit_units": {"u": {"adults": ["parent"], "children": ["teen"]}},
+        }
+    )
+    limits = sim.calculate("disability_allowance_weekly_income_limit", 2027)
+    assert limits[0] == pytest.approx(limit)
+    assert sim.calculate("disability_allowance", 2027) == pytest.approx([parent, own])
+
+
+def test_a_young_parent_payment_waives_the_income_test():
+    young = {"disability_allowance_weekly_assessable_income": 2000}
+    sim = _sim(
+        {
+            "people": {
+                "with": _claim(19, receiving_young_parent_payment=True, **young),
+                "baby": _claim(1, 0),
+                "without": _claim(19, **young),
+            },
+            "benefit_units": {
+                "u": {"adults": ["with"], "children": ["baby"]},
+                "v": {"adults": ["without"]},
+            },
+        }
+    )
+    assert sim.calculate("disability_allowance", 2027).tolist() == [2600, 0, 0]

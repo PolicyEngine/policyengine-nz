@@ -34,3 +34,71 @@
         receiving_sole_parent_support: true
   output:
     sole_parent_support: 0
+
+- name: Sole Parent Support counts 19,551 whole dollars of annual earnings
+  period: 2027
+  absolute_error_margin: 0.005
+  input:
+    age: 30
+    receiving_sole_parent_support: true
+    employment_income: 19551
+  output:
+    sole_parent_support: 21129.34
+
+- name: The last dollar of Sole Parent Support prevents supplement abatement and stops the IWTC
+  period: 2027
+  absolute_error_margin: 0.005
+  input:
+    people:
+      parent:
+        age: 30
+        receiving_sole_parent_support: true
+        employment_income: 49735
+        accommodation_supplement_area: 2
+        accommodation_supplement_weekly_costs: 300
+        accommodation_supplement_cash_assets: 0
+        in_work_tax_credit_earner: true
+      child:
+        age: 5
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+    benefit_units:
+      unit:
+        adults: [parent]
+        children: [child]
+  output:
+    sole_parent_support: [0.54, 0]
+    winter_energy_payment: [700.04, 0]
+    accommodation_supplement: [4836, 0]
+    in_work_tax_credit: 0
+
+- name: At $49,763.48 a year no Sole Parent Support is left and the IWTC is payable
+  period: 2027
+  absolute_error_margin: 0.005
+  input:
+    people:
+      parent:
+        age: 30
+        receiving_sole_parent_support: true
+        employment_income: 49763.48
+        accommodation_supplement_area: 2
+        accommodation_supplement_weekly_costs: 300
+        accommodation_supplement_cash_assets: 0
+        in_work_tax_credit_earner: true
+      child:
+        age: 5
+    families:
+      family:
+        parents: [parent]
+        children: [child]
+    benefit_units:
+      unit:
+        adults: [parent]
+        children: [child]
+  output:
+    sole_parent_support: [0, 0]
+    winter_energy_payment: [0, 0]
+    accommodation_supplement: [4160, 0]
+    in_work_tax_credit: 7670

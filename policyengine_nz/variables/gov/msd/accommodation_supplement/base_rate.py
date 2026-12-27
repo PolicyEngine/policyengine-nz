@@ -1,5 +1,7 @@
 """Regulation 17 base rates for Accommodation Supplement."""
 
+from datetime import date
+
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import (
@@ -10,9 +12,11 @@ from policyengine_nz.model_api import (
     Enum,
     Person,
     Variable,
+    np,
     where,
 )
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
+    dependent_child_age_and_status,
     has_explicit_input,
     partner_jobseeker_awards,
     partner_value,
@@ -38,9 +42,10 @@ class accommodation_supplement_beneficiary_status(Variable):
     quantity_type = QuantityType.STOCK
     label = "Override for whether the applicant is being paid a benefit"
     documentation = (
-        "Set for an unmodelled main benefit (such as Sole Parent Support or "
-        "Supported Living Payment) or to override status per person in a mixed "
-        "population. AUTOMATIC infers status from modelled benefits."
+        "Set for an unmodelled main benefit (such as an emergency benefit) or "
+        "to override status per person in a mixed population. AUTOMATIC infers "
+        "status from modelled benefits, including Sole Parent Support, "
+        "Supported Living Payment, Youth Payment and Young Parent Payment."
     )
     reference = "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2018/202/en/latest/sections/LMS96264/"
 
@@ -55,8 +60,10 @@ class accommodation_supplement_is_beneficiary(Variable):
     )
     documentation = (
         "Uses accommodation_supplement_beneficiary_status when set, and "
-        "otherwise counts a positive Jobseeker Support or NZ Super payment, or "
-        "receipt of a veteran's pension. For Jobseeker Support, set "
+        "otherwise counts a positive Jobseeker Support, Sole Parent Support, "
+        "Supported Living Payment, Youth Payment, Young Parent Payment or NZ "
+        "Super payment, or receipt of a "
+        "veteran's pension. For Jobseeker Support, set "
         "jobseeker_weekly_assessable_income on the benefit unit to assess the "
         "actual payment after its own income test. Supply "
         "accommodation_supplement_beneficiary_status and "
@@ -81,6 +88,9 @@ class accommodation_supplement_is_beneficiary(Variable):
         automatic = (
             (entity_values(person, "jobseeker_support", period) > 0)
             | (entity_values(person, "sole_parent_support", period) > 0)
+            | (entity_values(person, "supported_living_payment", period) > 0)
+            | (entity_values(person, "youth_payment", period) > 0)
+            | (entity_values(person, "young_parent_payment", period) > 0)
             | (entity_values(person, "nz_superannuation", period) > 0)
             | entity_values(person, "receiving_veterans_pension", period)
         )
@@ -118,12 +128,21 @@ class accommodation_supplement_weekly_base_rate(Variable):
     label = "Applicant's assessed weekly base rate under regulation 17"
     documentation = (
         "Uses accommodation_supplement_assessed_weekly_base_rate when at least "
-        "0, and otherwise uses the maximum Jobseeker Support or gross NZ Super "
-        "rates from April 2022 plus the maximum annual eldest-child Family Tax "
-        "Credit divided by 52 where applicable. A single Jobseeker beneficiary "
+        "0, and otherwise uses the maximum Jobseeker Support, Sole Parent "
+        "Support or gross NZ Super rates from April 2022, or Supported Living "
+        "Payment, Youth Payment or Young Parent Payment rates from April 2026, "
+        "plus the maximum annual eldest-child "
+        "Family Tax Credit divided by 52 where applicable. A single Jobseeker "
+        "beneficiary "
         "under 25 uses the rate at age 25, while a single non-beneficiary uses "
         "the appropriate Jobseeker rate including clause 1(a) under age 20 "
-        "with a parent. Paragraphs (b), (f) and (h)(ii) omit the words 'if "
+        "with a parent. A single person on a Youth Payment also uses the "
+        "Jobseeker rate at age 25 (paragraph (a)), because nobody of 25 can have "
+        "a Youth Payment. Keeping the $324.50 of the Youth Payment instead "
+        "would add $8.41 a week for a renter in 2026-27, before rounding. For a "
+        "Young Parent Payment, link the child or count it in "
+        "accommodation_supplement_dependent_children, so that the Family Tax "
+        "Credit counts too. Paragraphs (b), (f) and (h)(ii) omit the words 'if "
         "any' and always include the under-16 eldest-child Family Tax Credit "
         "benchmark rate for an applicant with a dependent child; paragraph "
         "(d)(ii) adds it for a partnered beneficiary only if the benefit unit "
@@ -170,6 +189,13 @@ class accommodation_supplement_weekly_base_rate(Variable):
         ) & beneficiary
         sps_paid = (
             entity_values(person, "sole_parent_support", period) > 0
+        ) & beneficiary
+        slp_paid = (
+            entity_values(person, "supported_living_payment", period) > 0
+        ) & beneficiary
+        youth_paid = (
+            (entity_values(person, "youth_payment", period) > 0)
+            | (entity_values(person, "young_parent_payment", period) > 0)
         ) & beneficiary
         super_paid = (
             entity_values(person, "nz_superannuation", period) > 0
@@ -221,10 +247,42 @@ class accommodation_supplement_weekly_base_rate(Variable):
             living_alone, super_rates.single_living_alone, super_rates.single_sharing
         )
         sps_weekly = float(p.msd.sole_parent_support.payment_rates.rates.weekly)
+        if period.start.date >= date(2026, 4, 1) and (
+            np.any(slp_paid) or np.any(partner_value(person, slp_paid.astype(int)) > 0)
+        ):
+            from policyengine_nz.variables.gov.msd.supported_living_payment.supported_living_payment import (
+                slp_regulation_17_weekly_rate,
+            )
+
+            slp_weekly = slp_regulation_17_weekly_rate(person, period, parameters)
+        else:
+            slp_weekly = np.zeros(person.count, dtype=np.float64)
+        if period.start.date >= date(2026, 4, 1) and np.any(youth_paid):
+            from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+                youth_payment_regulation_17_weekly_rate,
+            )
+
+            youth_weekly = youth_payment_regulation_17_weekly_rate(
+                person, period, parameters, partnered_for_rate
+            )
+        else:
+            youth_weekly = np.zeros(person.count, dtype=np.float64)
+        # Nobody has two main benefits (section 18), so one amount carries
+        # these three.
+        scheduled_weekly = where(
+            slp_paid & (slp_weekly > 0),
+            slp_weekly,
+            where(youth_paid, youth_weekly, 0.0),
+        )
+        scheduled_paid = scheduled_weekly > 0
         single_rate = where(
             super_paid,
             single_super,
-            where(sps_paid, sps_weekly, single_jobseeker),
+            where(
+                scheduled_paid,
+                scheduled_weekly,
+                where(sps_paid, sps_weekly, single_jobseeker),
+            ),
         )
 
         # Clauses 1(g) and (h) are individual rates, while 1(j) covers both
@@ -237,6 +295,8 @@ class accommodation_supplement_weekly_base_rate(Variable):
         )
         partner_jobseeker_paid = partner_value(person, jobseeker_paid.astype(int)) > 0
         partner_sps_paid = partner_value(person, sps_paid.astype(int)) > 0
+        partner_scheduled_paid = partner_value(person, scheduled_paid.astype(int)) > 0
+        partner_scheduled_rate = partner_value(person, scheduled_weekly)
         partner_super_paid = partner_value(person, super_paid.astype(int)) > 0
         # Clause 6 changes only that adult's rate. Regulation 17(2)(d)
         # includes each paid partner's own maximum before abatement.
@@ -251,7 +311,10 @@ class accommodation_supplement_weekly_base_rate(Variable):
         )
         partnered_jobseeker = where(
             partner_main,
-            clause_g + partner_jobseeker_paid_rate + sps_weekly * partner_sps_paid,
+            clause_g
+            + partner_jobseeker_paid_rate
+            + sps_weekly * partner_sps_paid
+            + partner_scheduled_rate,
             where(
                 partner_super,
                 clause_h + super_rates.couple_each * partner_super_paid,
@@ -267,26 +330,40 @@ class accommodation_supplement_weekly_base_rate(Variable):
             sole_parent_rate
             + partner_jobseeker_paid_rate
             + sps_weekly * partner_sps_paid
+            + partner_scheduled_rate
             + super_rates.couple_each * partner_super_paid,
             partnered_jobseeker,
         )
         partnered_sps = (
             sps_weekly * (1 + partner_sps_paid)
             + partner_jobseeker_paid_rate
+            + partner_scheduled_rate
+            + super_rates.couple_each * partner_super_paid
+        )
+        partnered_scheduled = (
+            scheduled_weekly
+            + partner_scheduled_rate
+            + partner_jobseeker_paid_rate
+            + sps_weekly * partner_sps_paid
             + super_rates.couple_each * partner_super_paid
         )
         partnered_super = (
             super_rates.couple_each * (1 + partner_super_paid)
             + partner_jobseeker_paid_rate
             + sps_weekly * partner_sps_paid
+            + partner_scheduled_rate
         )
         couple_rate = where(
             super_paid,
             partnered_super,
             where(
-                sps_paid,
-                partnered_sps,
-                where(jobseeker_paid, partnered_jobseeker, clause_j),
+                scheduled_paid,
+                partnered_scheduled,
+                where(
+                    sps_paid,
+                    partnered_sps,
+                    where(jobseeker_paid, partnered_jobseeker, clause_j),
+                ),
             ),
         )
         base_rate = where(partnered_for_rate, couple_rate, single_rate)
@@ -296,8 +373,9 @@ class accommodation_supplement_weekly_base_rate(Variable):
         # under-16 Family Tax Credit benchmark whenever there is a child. With
         # only a child count, assume a child under 16.
         unit = person.benefit_unit
-        linked_under_18 = unit.sum(ages < 18, role=BenefitUnit.CHILD)
-        included_16_to_17 = (ages >= 16) & (ages < 18) & (excluded == 0)
+        dependent = dependent_child_age_and_status(person, period)
+        linked_under_18 = unit.sum(dependent, role=BenefitUnit.CHILD)
+        included_16_to_17 = (ages >= 16) & dependent & (excluded == 0)
         has_child_16_to_17 = (
             unit.sum(included_16_to_17, role=BenefitUnit.CHILD) > 0
         ) & (linked_under_18 > excluded)
@@ -324,12 +402,15 @@ class accommodation_supplement_weekly_base_rate(Variable):
             (partner_value(person, beneficiary.astype(int)) > 0)
             & ~partner_jobseeker_paid
             & ~partner_sps_paid
+            & ~partner_scheduled_paid
             & ~partner_super_paid
         )
         partner_explicit_non_beneficiary = (
             partner_value(person, explicit_non_beneficiary.astype(int)) > 0
         )
-        unknown_benefit = beneficiary & ~(jobseeker_paid | sps_paid | super_paid)
+        unknown_benefit = beneficiary & ~(
+            jobseeker_paid | sps_paid | scheduled_paid | super_paid
+        )
         unknown_partner_rate = (
             partnered_for_rate
             & beneficiary
@@ -340,6 +421,7 @@ class accommodation_supplement_weekly_base_rate(Variable):
                     & partner_main
                     & ~partner_jobseeker_paid
                     & ~partner_sps_paid
+                    & ~partner_scheduled_paid
                     & ~partner_sps_grant
                     & ~partner_explicit_non_beneficiary
                 )

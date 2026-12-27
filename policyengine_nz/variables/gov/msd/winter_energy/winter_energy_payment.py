@@ -1,17 +1,27 @@
 """Winter Energy Payment calculation (Social Security Act 2018, ss 70-75, 220, Sch 4 Pt 8)."""
 
+from datetime import date
+
 from policyengine_core.periods import Instant
 from policyengine_core.variables import QuantityType
 
 from policyengine_nz.model_api import *
 from policyengine_nz.variables.gov.msd.accommodation_supplement.income import (
     calculation_amount,
+    has_explicit_input,
+)
+from policyengine_nz.variables.gov.msd.youth_payment.youth_payment import (
+    has_young_parent_payment,
+    independent_from_16,
 )
 from policyengine_nz.working_for_families import entity_values
 
 SSA = "https://www.legislation.govt.nz/act/public/2018/0032/latest/"
 SCH4_PT8 = (
     "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS118454/"
+)
+SECTION_74 = (
+    "https://www.legislation.govt.nz/act/public/2018/32/en/latest/sections/LMS4446/"
 )
 DEPENDENT_CHILD_AGE_LIMIT = 18
 DAYS_PER_WEEK = 7.0
@@ -72,7 +82,7 @@ class WinterEnergyQualifyingBenefitStatus(Enum):
 class WinterEnergyDependentChildStatus(Enum):
     AUTOMATIC = (
         "Inferred from non-independent benefit unit children under 18 in the "
-        "same household or is_sole_parent"
+        "same household, is_sole_parent or a Young Parent Payment"
     )
     HAS_CHILDREN = "Has one or more dependent children"
     NO_CHILDREN = "Has no dependent children"
@@ -86,8 +96,10 @@ class winter_energy_payment_receiving_other_qualifying_benefit(Variable):
     documentation = (
         "Whether the person receives a payable qualifying main benefit not yet "
         "individually modelled in policyengine-nz (such as "
-        "Supported Living Payment, Youth Payment, Young Parent Payment, or "
-        "Emergency Benefit) under section 71 and section 72(1)."
+        "an emergency benefit) under section 71 and "
+        "section 72(1). Until 1 April 2026 that includes the Youth Payment and "
+        "Young Parent Payment, unless their amount is entered for a period from "
+        "1 April 2022. From 1 April 2026 the model calculates both."
     )
     reference = (SSA + "DLM6783232.html", SSA + "DLM6783233.html")
 
@@ -102,9 +114,14 @@ class winter_energy_payment_qualifying_benefit_status(Variable):
     documentation = (
         "Whether the person receives a qualifying benefit that is payable "
         "(section 72(1)). From 1 April 2022, AUTOMATIC checks for a positive "
-        "amount of nz_superannuation, jobseeker_support or sole_parent_support. "
-        "For earlier periods it checks receiving_nz_super, "
-        "receiving_jobseeker_support or receiving_sole_parent_support. "
+        "amount of nz_superannuation, jobseeker_support, sole_parent_support, "
+        "supported_living_payment, youth_payment or young_parent_payment. For "
+        "earlier periods it checks "
+        "receiving_nz_super, receiving_jobseeker_support, "
+        "receiving_sole_parent_support or receiving_supported_living_payment. "
+        "Supported Living Payment rates start on 1 April 2026, so from 1 April "
+        "2022 until then its flag counts too, unless anyone in the run has an "
+        "entered amount: enter amounts for all recipients or for none. "
         "In all periods it also checks receiving_veterans_pension and "
         "winter_energy_payment_receiving_other_qualifying_benefit."
     )
@@ -121,9 +138,11 @@ class winter_energy_payment_dependent_child_status(Variable):
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
         "Part 8 clause 1(b). AUTOMATIC treats an adult in a benefit unit with "
-        "a child-role member aged under 18 in the same household who is not "
-        "marked is_financially_independent, or anyone with "
-        "is_sole_parent=True, as having dependent children."
+        "a child-role member aged under 18 in the same household, and anyone with "
+        "is_sole_parent=True or a Young Parent Payment, as having dependent "
+        "children. It leaves out a "
+        "member of 16 or 17 who is financially independent, as entered or by "
+        "their own youth payment."
     )
     reference = SCH4_PT8
 
@@ -318,15 +337,14 @@ class winter_energy_payment_has_dependent_children(Variable):
     label = "Has dependent children for Winter Energy Payment"
     documentation = (
         "Whether the person has one or more dependent children for Schedule 4 "
-        "Part 8. Set winter_energy_payment_dependent_child_status to override."
+        "Part 8. A person with a Young Parent Payment has one. Set "
+        "winter_energy_payment_dependent_child_status to override."
     )
     reference = SCH4_PT8
 
     def formula(person, period, parameters):
         age = np.asarray(entity_values(person, "age", period), dtype=np.float64)
-        fin_indep = np.asarray(
-            entity_values(person, "is_financially_independent", period), dtype=bool
-        )
+        fin_indep = np.asarray(independent_from_16(person, period), dtype=bool)
         adult = person.has_role(BenefitUnit.ADULT)
         child_role = person.has_role(BenefitUnit.CHILD)
         with np.errstate(invalid="ignore"):
@@ -345,7 +363,10 @@ class winter_energy_payment_has_dependent_children(Variable):
         sole_parent = np.asarray(
             entity_values(person, "is_sole_parent", period), dtype=bool
         )
-        auto = (adult & has_same_bu_hh_dep_child) | sole_parent
+        # Section 56 grants a Young Parent Payment only to somebody with a
+        # dependent child, whether or not the child is in the run.
+        young_parent = has_young_parent_payment(person, period)
+        auto = (adult & has_same_bu_hh_dep_child) | sole_parent | young_parent
         status = entity_values(
             person, "winter_energy_payment_dependent_child_status", period
         )
@@ -493,11 +514,22 @@ def _payable_winter_days(person, period, parameters):
     return days, winter_days
 
 
-def _qualifying_benefit_payable(person, period, use_modelled_amounts):
-    """Determine whether each person receives a payable qualifying benefit."""
+def _receives_pension(person, period):
+    """Check whether the payee receives NZ Super or a veteran pension."""
+    if period.start >= Instant((2022, 4, 1)):
+        with np.errstate(invalid="ignore"):
+            nzs = entity_values(person, "nz_superannuation", period) > 0
+    else:
+        nzs = entity_values(person, "receiving_nz_super", period)
     veterans = np.asarray(
         entity_values(person, "receiving_veterans_pension", period), dtype=bool
     )
+    return nzs | veterans
+
+
+def _qualifying_benefit_payable(person, period, use_modelled_amounts):
+    """Determine whether each person receives a payable qualifying benefit."""
+    pension = _receives_pension(person, period)
     other = np.asarray(
         entity_values(
             person, "winter_energy_payment_receiving_other_qualifying_benefit", period
@@ -505,28 +537,62 @@ def _qualifying_benefit_payable(person, period, use_modelled_amounts):
         dtype=bool,
     )
     if use_modelled_amounts:
-        nzs = np.asarray(
-            entity_values(person, "nz_superannuation", period), dtype=np.float64
-        )
         js = np.asarray(
             entity_values(person, "jobseeker_support", period), dtype=np.float64
         )
         sps = np.asarray(
             entity_values(person, "sole_parent_support", period), dtype=np.float64
         )
-        with np.errstate(invalid="ignore"):
-            auto = (nzs > 0.0) | (js > 0.0) | (sps > 0.0) | veterans | other
-    else:
-        nzs_flag = np.asarray(
-            entity_values(person, "receiving_nz_super", period), dtype=bool
+        yp = np.asarray(
+            entity_values(person, "youth_payment", period), dtype=np.float64
         )
+        ypp = np.asarray(
+            entity_values(person, "young_parent_payment", period), dtype=np.float64
+        )
+        if period.start.date >= date(2026, 4, 1):
+            slp = np.asarray(
+                entity_values(person, "supported_living_payment", period),
+                dtype=np.float64,
+            )
+            with np.errstate(invalid="ignore"):
+                slp_qual = slp > 0.0
+        else:
+            slp_direct = np.asarray(
+                entity_values(person, "supported_living_payment", period),
+                dtype=np.float64,
+            )
+            if has_explicit_input(person, "supported_living_payment", period):
+                with np.errstate(invalid="ignore"):
+                    slp_qual = slp_direct > 0.0
+            else:
+                slp_flag = np.asarray(
+                    entity_values(person, "receiving_supported_living_payment", period),
+                    dtype=bool,
+                )
+                with np.errstate(invalid="ignore"):
+                    slp_qual = (slp_direct > 0.0) | slp_flag
+        with np.errstate(invalid="ignore"):
+            auto = (
+                (js > 0.0)
+                | (sps > 0.0)
+                | slp_qual
+                | (yp > 0.0)
+                | (ypp > 0.0)
+                | pension
+                | other
+            )
+    else:
         js_flag = np.asarray(
             entity_values(person, "receiving_jobseeker_support", period), dtype=bool
         )
         sps_flag = np.asarray(
             entity_values(person, "receiving_sole_parent_support", period), dtype=bool
         )
-        auto = nzs_flag | js_flag | sps_flag | veterans | other
+        slp_flag = np.asarray(
+            entity_values(person, "receiving_supported_living_payment", period),
+            dtype=bool,
+        )
+        auto = js_flag | sps_flag | slp_flag | pension | other
 
     status = entity_values(
         person, "winter_energy_payment_qualifying_benefit_status", period
@@ -706,7 +772,10 @@ class winter_energy_payment(Variable):
         "in 2018) under sections 70-75, 220, and Schedule 4 Part 8 of the "
         "Social Security Act 2018. Exempt from income tax under section "
         "CW 33(1)(a) of the Income Tax Act 2007 and excluded from family scheme "
-        "income. Reports the nominal Schedule 4 winter rate pro-rated by "
+        "income. From winter 2019, section 74 rounds each of 11 fortnightly "
+        "instalments for NZ Super and veteran pension recipients or 22 weekly "
+        "instalments for other recipients up to the nearest cent. The sum (the "
+        "Schedule 4 rate in 2018) is prorated by "
         "payable winter days under section 220 (absences over 28 days reduce "
         "payable days beyond day 28). For a linked couple, the full partnered "
         "amount is assigned to the single entitled partner under section "
@@ -717,6 +786,7 @@ class winter_energy_payment(Variable):
     reference = (
         SSA + "DLM6783231.html",
         SSA + "DLM6783233.html",
+        SECTION_74,
         SCH4_PT8,
         "https://www.legislation.govt.nz/act/public/2007/0097/latest/DLM1513426.html",
     )
@@ -727,16 +797,31 @@ class winter_energy_payment(Variable):
             entity_values(person, "entitled_to_winter_energy_payment", period),
             dtype=bool,
         )
-        rate = np.asarray(
-            entity_values(person, "winter_energy_payment_rate", period),
-            dtype=np.float64,
-        )
+        if _winter_instant(period) < Instant((2019, 5, 1)):
+            total = calculation_amount(
+                entity_values(person, "winter_energy_payment_rate", period)
+            )
+        else:
+            p = _wep_params(parameters, period)
+            weekly = calculation_amount(
+                entity_values(person, "winter_energy_payment_weekly_instalment", period)
+            )
+            fortnightly = calculation_amount(
+                entity_values(
+                    person, "winter_energy_payment_fortnightly_instalment", period
+                )
+            )
+            total = np.where(
+                _receives_pension(person, period),
+                fortnightly * p.winter_period_fortnights,
+                weekly * p.winter_period_weeks,
+            )
         payable_days, winter_days = _payable_winter_days(person, period, parameters)
         with np.errstate(invalid="ignore"):
             share = np.where(
                 entitled & (payable_days > 0.0), payable_days / winter_days, 0.0
             )
-            amount = np.where(share == 1.0, rate, np.round(rate * share, 2))
+            amount = np.round(total * share, 2)
         return amount
 
 
@@ -752,7 +837,7 @@ class winter_energy_payment_weekly_instalment(Variable):
         "section 74(3) ($20.46 single without children; $31.82 couple or with "
         "dependent children; $0 when not payable)."
     )
-    reference = SSA + "DLM6783236.html"
+    reference = SECTION_74
     unit = NZD
 
     def formula(person, period, parameters):
@@ -779,7 +864,7 @@ class winter_energy_payment_fortnightly_instalment(Variable):
         "the nearest cent under section 74(3) ($40.91 single without children; "
         "$63.64 couple or with dependent children; $0 when not payable)."
     )
-    reference = SSA + "DLM6783236.html"
+    reference = SECTION_74
     unit = NZD
 
     def formula(person, period, parameters):
